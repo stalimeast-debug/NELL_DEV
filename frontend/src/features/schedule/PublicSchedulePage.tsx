@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
@@ -65,6 +66,8 @@ function coverageAccent(status: CoverageStatus): CardAccent {
   }
 }
 
+const POLL_INTERVAL_MS = 20_000;
+
 export function PublicSchedulePage() {
   const toast = useToast();
 
@@ -83,12 +86,12 @@ export function PublicSchedulePage() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     else setRefreshing(true);
-    setError(null);
     try {
       const res = await getPublicSchedule();
       setData(res);
+      if (!silent) setError(null);
     } catch (err) {
-      setError(err);
+      if (!silent) setError(err);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -96,7 +99,28 @@ export function PublicSchedulePage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
+  }, [load]);
+
+  // 20-second visibility-aware polling
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [load]);
 
   const { days, posts } = useMemo(() => {
@@ -199,6 +223,14 @@ export function PublicSchedulePage() {
     downloadCsv("volunteer-schedule.csv", headers, rows);
     toast.success("Exported volunteer-schedule.csv.");
   };
+
+  const liveUnderstaffedCount = useMemo(
+    () =>
+      (data?.shifts ?? []).filter(
+        (s) => Boolean(s.is_understaffed_live) && (s.absent_count ?? 0) > 0
+      ).length,
+    [data]
+  );
 
   if (loading) return <LoadingState label="Loading public schedule..." />;
 
@@ -355,6 +387,25 @@ export function PublicSchedulePage() {
         onDismiss={() => setError(null)}
         onRetry={() => void load()}
       />
+
+      {liveUnderstaffedCount > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
+            aria-hidden="true"
+          />
+          <p>
+            <strong>
+              {liveUnderstaffedCount} shift
+              {liveUnderstaffedCount === 1 ? "" : "s"} currently understaffed live
+            </strong>{" "}
+            due to reported absences. Active counts are shown on each shift card below.
+          </p>
+        </div>
+      )}
 
       {/* Filter Bar (hidden in print) */}
       <Card padding="sm" className="no-print space-y-3">
@@ -546,9 +597,40 @@ export function PublicSchedulePage() {
                               Coverage: {shift.assigned_count} /{" "}
                               {shift.min_volunteers}–{shift.max_volunteers}{" "}
                               volunteers ({shift.coverage_percent}%)
+                              {(shift.absent_count ?? 0) > 0 && (
+                                <>
+                                  {" "}
+                                  · Active:{" "}
+                                  <strong
+                                    className={
+                                      shift.is_understaffed_live
+                                        ? "text-[var(--danger)]"
+                                        : "text-[var(--text)]"
+                                    }
+                                  >
+                                    {shift.active_count ??
+                                      Math.max(
+                                        0,
+                                        shift.assigned_count -
+                                          (shift.absent_count ?? 0)
+                                      )}
+                                  </strong>
+                                  {" "}({shift.absent_count} absent)
+                                </>
+                              )}
                             </p>
                           </div>
-                          <div className="hidden sm:block">
+                          <div className="hidden items-center gap-1.5 sm:flex">
+                            {Boolean(shift.is_understaffed_live) &&
+                              (shift.absent_count ?? 0) > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--danger)]">
+                                  <AlertTriangle
+                                    className="h-3 w-3"
+                                    aria-hidden="true"
+                                  />
+                                  <span>Understaffed live</span>
+                                </span>
+                              )}
                             <StatusBadge status={shift.coverage_status} />
                           </div>
                         </div>

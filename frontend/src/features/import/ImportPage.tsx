@@ -44,6 +44,7 @@ import { ShiftCrudModal } from "./ShiftCrudModal";
 import { StatsOverviewPanel } from "./StatsOverviewPanel";
 import { VolunteerCrudModal } from "./VolunteerCrudModal";
 import { VolunteersDirectory } from "./VolunteersDirectory";
+import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 type ConsoleTab = "directory" | "action_required" | "shifts" | "stats";
 
@@ -233,6 +234,7 @@ export function ImportPage() {
         subtitle="Import CSVs safely, resolve availability exceptions, manage shifts and volunteers, and export timesheets."
         actions={
           <>
+            <NotificationsDrawerButton />
             <Button
               variant="secondary"
               size="sm"

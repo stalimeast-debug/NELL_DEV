@@ -17,6 +17,7 @@ import { MetricCard } from "../../shared/ui/MetricCard";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
+import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 function countAttendance(shift: ShiftWithAssignments) {
   let present = 0;
@@ -171,14 +172,17 @@ export function CheckinShiftsPage() {
         title="Mobile Check-in"
         subtitle="Select a shift to mark volunteer attendance or scan QR passes."
         actions={
-          <Button
-            variant="secondary"
-            loading={refreshing}
-            leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => void load(true)}
-          >
-            Refresh
-          </Button>
+          <>
+            <NotificationsDrawerButton />
+            <Button
+              variant="secondary"
+              loading={refreshing}
+              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => void load(true)}
+            >
+              Refresh
+            </Button>
+          </>
         }
       />
 
