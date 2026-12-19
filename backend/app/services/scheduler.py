@@ -227,8 +227,8 @@ class SchedulerService:
         shifts_by_id = {s.id: s for s in shifts}
 
         existing_map: dict[tuple[str, str], Assignment] = {}
-        if not reset_existing:
-            for existing in self._repo.list_assignments():
+        for existing in self._repo.list_assignments():
+            if not reset_existing or existing.checkin_status != CheckinStatus.PENDING:
                 key = (existing.shift_id, existing.volunteer_id)
                 if key not in existing_map:
                     existing_map[key] = existing
@@ -241,11 +241,9 @@ class SchedulerService:
         for s_id, v_id in sorted(locked_pairs):
             if s_id in shift_vols:
                 shift_vols[s_id].add(v_id)
-            if v_id in vol_shifts:
+            if v_id in vol_shifts and s_id in shifts_by_id:
                 vol_shifts[v_id].add(s_id)
-                shift_obj = shifts_by_id.get(s_id)
-                if shift_obj is not None:
-                    vol_hours[v_id] += shift_obj.duration_hours
+                vol_hours[v_id] += shifts_by_id[s_id].duration_hours
 
         avail_map: dict[str, list[str]] = {
             s.id: [v.id for v in volunteers if v.is_available_for(s)]
