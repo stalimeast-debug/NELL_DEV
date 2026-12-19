@@ -104,12 +104,20 @@ async def withdraw_my_application(
 async def list_notifications(
     unread_only: bool = Query(default=False),
     limit: int = Query(default=50),
+    event_id: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
     user: UserContext = Depends(
         require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
     ),
     service: M2LiveService = Depends(get_m2_live_service),
 ) -> dict[str, Any]:
-    return service.list_notifications(user, unread_only=unread_only, limit=limit)
+    return service.list_notifications(
+        user,
+        unread_only=unread_only,
+        limit=limit,
+        event_id=event_id,
+        category=category,
+    )
 
 
 @router.post("/notifications/read-all")

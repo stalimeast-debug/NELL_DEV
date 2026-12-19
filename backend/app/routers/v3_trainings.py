@@ -13,6 +13,8 @@ from app.dependencies import (
 )
 from app.v3_events.auth_compat import ADMIN_ROLE_VALUE, CallerContext
 from app.v3_trainings.schemas import (
+    ShiftConfirmRequest,
+    ShiftReminderRequest,
     TrainingCompleteRequest,
     TrainingCreateRequest,
     TrainingReviewRequest,
@@ -85,3 +87,23 @@ async def complete_training(
     service: V3TrainingsService = Depends(get_v3_trainings_service),
 ) -> dict[str, Any]:
     return service.complete_training(training_id, payload, caller)
+
+
+@router.post("/shifts/{shift_id}/reminders")
+async def send_shift_reminders(
+    shift_id: str,
+    payload: ShiftReminderRequest,
+    _caller: CallerContext = Depends(require_v3_roles(ADMIN_ROLE_VALUE, "organizer")),
+    service: V3TrainingsService = Depends(get_v3_trainings_service),
+) -> dict[str, Any]:
+    return service.send_shift_reminders(shift_id, payload)
+
+
+@router.post("/volunteer/shifts/{shift_id}/confirm")
+async def confirm_volunteer_shift(
+    shift_id: str,
+    payload: ShiftConfirmRequest,
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3TrainingsService = Depends(get_v3_trainings_service),
+) -> dict[str, Any]:
+    return service.confirm_volunteer_shift(shift_id, payload, caller)

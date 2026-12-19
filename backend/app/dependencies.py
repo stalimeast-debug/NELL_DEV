@@ -73,7 +73,14 @@ _import_service = ImportService(
     CsvParser(),
     on_volunteers_imported=_v3_accounts_service.reconcile_imported_volunteers,
 )
-_schedule_view = ScheduleViewService(_repo, _scheduler, _security)
+# V3 W2 Trainings & Reminders (store needed before ScheduleViewService)
+_v3_trainings_store = V3TrainingsStore(_repo)
+_schedule_view = ScheduleViewService(
+    _repo,
+    _scheduler,
+    _security,
+    confirmation_lookup=_v3_trainings_store,
+)
 # M2 Organizer
 _m2_organizer_store = M2OrganizerStore(_repo)
 _m2_organizer_service = M2OrganizerService(
@@ -88,7 +95,6 @@ _m2_live_service = M2LiveService(_m2_live_store, _scheduler)
 _v3_events_store = V3EventsStore(_repo)
 _v3_events_service = V3EventsService(_v3_events_store)
 # V3 W2 Trainings & Reminders
-_v3_trainings_store = V3TrainingsStore(_repo)
 _v3_trainings_service = V3TrainingsService(_v3_trainings_store, _m2_live_store)
 
 
