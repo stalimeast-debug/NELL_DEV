@@ -114,8 +114,12 @@ def _row_to_assignment(row: sqlite3.Row) -> Assignment:
 
 
 def _row_to_notification(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
     return {
         "id": int(row["id"]),
+        "event_id": str(row["event_id"]) if "event_id" in keys and row["event_id"] is not None else DEFAULT_EVENT_ID,
+        "category": str(row["category"]) if "category" in keys and row["category"] is not None else "shift",
+        "shift_id": str(row["shift_id"]) if "shift_id" in keys and row["shift_id"] is not None else None,
         "recipient_role": str(row["recipient_role"]),
         "recipient_volunteer_id": row["recipient_volunteer_id"],
         "event_log_id": row["event_log_id"],
@@ -232,6 +236,24 @@ class M2LiveStore:
             )
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_notifications_event_id ON notifications(event_id)"
+            )
+            # V3 Wave 2 idempotent notification category, account recipient, and shift_id columns.
+            notif_cols = self._table_columns("notifications")
+            if "category" not in notif_cols:
+                self._conn.execute(
+                    "ALTER TABLE notifications ADD COLUMN category TEXT NOT NULL DEFAULT 'shift'"
+                )
+            if "recipient_account_id" not in notif_cols:
+                self._conn.execute(
+                    "ALTER TABLE notifications ADD COLUMN recipient_account_id TEXT NULL"
+                )
+            if "shift_id" not in notif_cols:
+                self._conn.execute(
+                    "ALTER TABLE notifications ADD COLUMN shift_id TEXT NULL"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_notifications_event_category "
+                "ON notifications(event_id, category)"
             )
 
     # ------------------------------------------------------------------
@@ -777,6 +799,9 @@ class M2LiveStore:
         event_log_id: Optional[int],
         title: str,
         message: str,
+        category: str = "shift",
+        shift_id: Optional[str] = None,
+        recipient_account_id: Optional[str] = None,
     ) -> int:
         event_id = get_active_event_id()
         created_at = datetime.now(timezone.utc).isoformat()
@@ -785,12 +810,14 @@ class M2LiveStore:
             if recipient_volunteer_id
             else None
         )
+        scoped_shift_id = scope_entity_id(shift_id, event_id) if shift_id else None
         cursor = self._conn.execute(
             """
             INSERT INTO notifications (
                 recipient_role, recipient_volunteer_id, event_log_id,
-                title, message, is_read, created_at, event_id
-            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                title, message, is_read, created_at, event_id,
+                category, shift_id, recipient_account_id
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
             """,
             (
                 recipient_role,
@@ -800,6 +827,9 @@ class M2LiveStore:
                 message,
                 created_at,
                 event_id,
+                category,
+                scoped_shift_id,
+                recipient_account_id,
             ),
         )
         return int(cursor.lastrowid or 0)
@@ -825,20 +855,28 @@ class M2LiveStore:
         volunteer_id: Optional[str],
         unread_only: bool,
         limit: int,
+        event_id: Optional[str] = None,
+        category: Optional[str] = None,
     ) -> tuple[int, list[dict[str, Any]]]:
-        event_id = get_active_event_id()
+        target_event_id = (event_id or "").strip() or get_active_event_id()
         scope_sql, scope_params = self._notification_scope_clause(
-            actor_role, volunteer_id, event_id
+            actor_role, volunteer_id, target_event_id
         )
+        filter_sql = scope_sql
+        filter_params = list(scope_params)
+        if category:
+            filter_sql += " AND category = ?"
+            filter_params.append(category)
+
         with self.lock:
             unread_count = int(
                 self._conn.execute(
-                    f"SELECT COUNT(*) FROM notifications WHERE {scope_sql} AND is_read = 0",
-                    scope_params,
+                    f"SELECT COUNT(*) FROM notifications WHERE {filter_sql} AND is_read = 0",
+                    filter_params,
                 ).fetchone()[0]
             )
-            where_sql = scope_sql
-            params = list(scope_params)
+            where_sql = filter_sql
+            params = list(filter_params)
             if unread_only:
                 where_sql += " AND is_read = 0"
             params.append(int(limit))

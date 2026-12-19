@@ -4,13 +4,27 @@ from __future__ import annotations
 
 import json
 import secrets
+from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.domain.errors import ForbiddenError, ValidationDomainError
+from app.domain.errors import (
+    AssignmentNotFoundError,
+    ForbiddenError,
+    ShiftNotFoundError,
+    ValidationDomainError,
+    VolunteerNotFoundError,
+)
+from app.domain.models import CheckinStatus
 from app.m2_live.store import M2LiveStore
+from app.repositories.event_scope import get_active_event_id
 from app.v3_events.auth_compat import CallerContext
-from app.v3_trainings.errors import TrainingNotFoundError
+from app.v3_trainings.errors import (
+    ConfirmationLockedError,
+    TrainingNotFoundError,
+)
 from app.v3_trainings.schemas import (
+    ShiftConfirmRequest,
+    ShiftReminderRequest,
     TrainingCompleteRequest,
     TrainingCreateRequest,
     TrainingReviewRequest,
@@ -369,4 +383,170 @@ class V3TrainingsService:
             "quiz_score": quiz_score,
             "quiz_total": quiz_total,
             "completion_count": completion_count,
+        }
+
+    # ------------------------------------------------------------------
+    # 72h Confirmation / 24h Reminders & Volunteer Confirmation Tracking
+    # ------------------------------------------------------------------
+
+    def send_shift_reminders(
+        self,
+        shift_id: str,
+        payload: ShiftReminderRequest,
+    ) -> dict[str, Any]:
+        active_event_id = get_active_event_id()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._store.transaction():
+            shift = self._m2_live_store.get_shift(shift_id)
+            if shift is None:
+                raise ShiftNotFoundError(
+                    f"Shift '{shift_id}' was not found.",
+                    {"shift_id": shift_id},
+                )
+            assignments = self._m2_live_store.list_assignments(shift_id=shift.id)
+            self._store.mark_shift_reminders_sent_in_tx(
+                event_id=active_event_id,
+                shift_id=shift.id,
+                kind=payload.kind,
+                sent_at=now,
+            )
+            if payload.kind == "confirmation_72h":
+                notif_category = "confirmation"
+                notif_title = f"Please confirm shift {shift.id}"
+                notif_message = (
+                    f"Please confirm your attendance for shift {shift.id} "
+                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time})."
+                )
+                digest_subject = (
+                    f"[Confirmation needed] Shift {shift.id} — "
+                    f"{shift.post_name} ({shift.day.value} {shift.start_time}-{shift.end_time})"
+                )
+                digest_body = (
+                    f"Hello volunteers,\n\n"
+                    f"Please confirm your attendance for shift {shift.id} "
+                    f"at {shift.post_name} on {shift.day.value} "
+                    f"from {shift.start_time} to {shift.end_time} using the Event Shifts app.\n\n"
+                    f"Thank you for volunteering!"
+                )
+            else:
+                notif_category = "shift"
+                notif_title = f"Reminder: shift {shift.id} coming up"
+                notif_message = (
+                    f"Friendly reminder: shift {shift.id} "
+                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}) "
+                    f"starts within 24 hours. Please arrive 10 minutes early."
+                )
+                digest_subject = (
+                    f"[24h Reminder] Shift {shift.id} — "
+                    f"{shift.post_name} ({shift.day.value} {shift.start_time}-{shift.end_time})"
+                )
+                digest_body = (
+                    f"Hello volunteers,\n\n"
+                    f"This is a 24-hour reminder for shift {shift.id} "
+                    f"at {shift.post_name} on {shift.day.value} "
+                    f"from {shift.start_time} to {shift.end_time}. "
+                    f"Please arrive 10 minutes early for check-in.\n\n"
+                    f"Thank you!"
+                )
+
+            for assignment in assignments:
+                self._m2_live_store.insert_notification(
+                    recipient_role="volunteer",
+                    recipient_volunteer_id=assignment.volunteer_id,
+                    event_log_id=None,
+                    title=notif_title,
+                    message=notif_message,
+                    category=notif_category,
+                    shift_id=shift.id,
+                )
+
+        # Strictly PII-free digest (zero emails, phones, names, or ages).
+        return {
+            "shift_id": shift.id,
+            "kind": payload.kind,
+            "sent_count": len(assignments),
+            "mailto_digest": {
+                "subject": digest_subject,
+                "body": digest_body,
+                "recipients_count": len(assignments),
+            },
+        }
+
+    def confirm_volunteer_shift(
+        self,
+        shift_id: str,
+        payload: ShiftConfirmRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        active_event_id = get_active_event_id()
+        now = datetime.now(timezone.utc).isoformat()
+        with self._store.transaction():
+            volunteer_id = self._store.find_volunteer_id_for_caller(
+                active_event_id,
+                volunteer_id=caller.volunteer_id,
+                account_ids=caller.account_candidate_ids(),
+            )
+            if not volunteer_id:
+                raise VolunteerNotFoundError(
+                    "This volunteer account is not linked to a volunteer profile in this event."
+                )
+
+            shift = self._m2_live_store.get_shift(shift_id)
+            if shift is None:
+                raise ShiftNotFoundError(
+                    f"Shift '{shift_id}' was not found.",
+                    {"shift_id": shift_id},
+                )
+
+            assignment = self._m2_live_store.get_assignment(shift.id, volunteer_id)
+            if assignment is None:
+                raise AssignmentNotFoundError(
+                    f"Volunteer '{volunteer_id}' is not assigned to shift '{shift.id}'.",
+                    {"shift_id": shift.id, "volunteer_id": volunteer_id},
+                )
+
+            if assignment.checkin_status != CheckinStatus.PENDING:
+                raise ConfirmationLockedError(
+                    f"Cannot change confirmation status after check-in status is "
+                    f"'{assignment.checkin_status.value}'.",
+                    {
+                        "shift_id": shift.id,
+                        "checkin_status": assignment.checkin_status.value,
+                    },
+                )
+
+            self._store.update_assignment_confirmation_in_tx(
+                event_id=active_event_id,
+                shift_id=shift.id,
+                volunteer_id=volunteer_id,
+                status=payload.status,
+                confirmed_at=now,
+            )
+
+            alert_emitted = False
+            if payload.status == "declined":
+                alert_emitted = True
+                alert_title = f"Volunteer declined shift {shift.id}"
+                alert_message = (
+                    f"A volunteer declined shift {shift.id} "
+                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}). "
+                    f"Consider using Quick Swap to arrange coverage."
+                )
+                for role_name in ("organizer", "coordinator"):
+                    self._m2_live_store.insert_notification(
+                        recipient_role=role_name,
+                        recipient_volunteer_id=None,
+                        event_log_id=None,
+                        title=alert_title,
+                        message=alert_message,
+                        category="staffing_alert",
+                        shift_id=shift.id,
+                    )
+
+        return {
+            "shift_id": shift.id,
+            "volunteer_id": volunteer_id,
+            "confirmation_status": payload.status,
+            "confirmed_at": now,
+            "alert_emitted": alert_emitted,
         }
