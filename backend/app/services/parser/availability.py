@@ -48,7 +48,9 @@ _WINDOW_VOCAB: tuple[tuple[re.Pattern[str], Window], ...] = (
 
 # Day-only markers meaning "every event day" (they imply ALL_DAY if no time is given).
 _ALL_EVENT_DAYS_RE = re.compile(
-    r"\bambele zile\b|\bweekend\w*|\boricand\b|\banytime\b|\bboth days\b|\bin ambele\b|выходн\w*|в любое время|оба дня"
+    r"\bambele zile\b|\btoate zilele\b|\borice zi\b|\bfiecare zi\b|\bweekend\w*|\boricand\b"
+    r"|\banytime\b|\bboth days\b|\ball days\b|\bevery ?day\b|\bany day\b|\bin ambele\b"
+    r"|выходн\w*|в любое время|оба дня|все дни|каждый день|в любой день"
 )
 
 _UNKNOWN_RE = re.compile(
