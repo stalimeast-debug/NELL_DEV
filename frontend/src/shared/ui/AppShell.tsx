@@ -5,12 +5,15 @@ import {
   CalendarCheck,
   CheckSquare,
   ClipboardList,
+  Compass,
   LogIn,
   LogOut,
   Radio,
+  ShieldCheck,
   Upload,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
+import { useActiveEvent } from "../auth/EventContext";
 import type { Role } from "../types/api";
 
 interface NavItem {
@@ -20,7 +23,29 @@ interface NavItem {
 }
 
 const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
+  admin: [
+    {
+      to: "/admin/accounts",
+      label: "Accounts",
+      icon: <ShieldCheck className="h-4 w-4" />,
+    },
+    {
+      to: "/events",
+      label: "Events",
+      icon: <Compass className="h-4 w-4" />,
+    },
+    {
+      to: "/schedule",
+      label: "Schedule",
+      icon: <Calendar className="h-4 w-4" />,
+    },
+  ],
   organizer: [
+    {
+      to: "/events",
+      label: "Events",
+      icon: <Compass className="h-4 w-4" />,
+    },
     { to: "/import", label: "Import", icon: <Upload className="h-4 w-4" /> },
     {
       to: "/shifts",
@@ -40,6 +65,11 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
   ],
   coordinator: [
     {
+      to: "/events",
+      label: "Events",
+      icon: <Compass className="h-4 w-4" />,
+    },
+    {
       to: "/checkin",
       label: "Check-in",
       icon: <CheckSquare className="h-4 w-4" />,
@@ -51,6 +81,11 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
     },
   ],
   volunteer: [
+    {
+      to: "/events",
+      label: "Events",
+      icon: <Compass className="h-4 w-4" />,
+    },
     {
       to: "/my-schedule",
       label: "My Shifts",
@@ -64,6 +99,11 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
   ],
   public: [
     {
+      to: "/events",
+      label: "Events",
+      icon: <Compass className="h-4 w-4" />,
+    },
+    {
       to: "/schedule",
       label: "Schedule",
       icon: <Calendar className="h-4 w-4" />,
@@ -73,6 +113,7 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
 };
 
 const ROLE_LABELS: Record<Role | "public", string> = {
+  admin: "Admin",
   organizer: "Organizer",
   coordinator: "Coordinator",
   volunteer: "Volunteer",
@@ -81,6 +122,7 @@ const ROLE_LABELS: Record<Role | "public", string> = {
 
 export function AppShell() {
   const { user, logout } = useAuth();
+  const { activeEventId, activeEventTitle, isDefaultEvent } = useActiveEvent();
   const navigate = useNavigate();
   const roleKey: Role | "public" = user ? user.role : "public";
   const items = NAV_BY_ROLE[roleKey];
@@ -110,6 +152,15 @@ export function AppShell() {
             <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
               {ROLE_LABELS[roleKey]}
             </span>
+            {!isDefaultEvent && (
+              <Link
+                to="/events"
+                title={`Active event: ${activeEventTitle ?? activeEventId} (click to switch)`}
+                className="hidden max-w-[140px] shrink-0 truncate rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info)] hover:underline sm:inline-flex"
+              >
+                {activeEventTitle ?? activeEventId}
+              </Link>
+            )}
           </div>
 
           <nav

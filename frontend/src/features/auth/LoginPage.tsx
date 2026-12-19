@@ -7,6 +7,7 @@ import {
   Mail,
   RotateCcw,
   Shield,
+  ShieldCheck,
   Smartphone,
   User,
   UserPlus,
@@ -17,7 +18,7 @@ import {
   volunteerLogin,
 } from "../../shared/api/endpoints";
 import { homePathForRole, useAuth } from "../../shared/auth/AuthContext";
-import type { DemoVolunteerOption } from "../../shared/types/api";
+import type { DemoVolunteerOption, Role } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
@@ -34,6 +35,14 @@ interface LocationState {
 type AuthTab = "demo" | "volunteer_contact";
 
 const DEMO_ROLES = [
+  {
+    username: "admin",
+    password: "admin123",
+    title: "Admin",
+    badge: "Governance",
+    description: "Platform accounts, event approvals, staff curation",
+    icon: ShieldCheck,
+  },
   {
     username: "organizer",
     password: "organizer123",
@@ -114,7 +123,7 @@ export function LoginPage() {
     return <Navigate to={homePathForRole(user.role)} replace />;
   }
 
-  const navigateAfterLogin = (role: "organizer" | "coordinator" | "volunteer") => {
+  const navigateAfterLogin = (role: Role) => {
     const fromPath = state?.from?.pathname;
     const target =
       fromPath && fromPath !== "/login" ? fromPath : homePathForRole(role);

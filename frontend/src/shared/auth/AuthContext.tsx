@@ -24,6 +24,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function homePathForRole(role: Role): string {
   switch (role) {
+    case "admin":
+      return "/admin/accounts";
     case "organizer":
       return "/shifts";
     case "coordinator":
