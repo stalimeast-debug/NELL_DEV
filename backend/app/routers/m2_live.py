@@ -8,7 +8,12 @@ from fastapi import APIRouter, Body, Depends
 
 from app.dependencies import get_m2_live_service, require_roles
 from app.domain.models import Role, UserContext
-from app.m2_live.schemas import DropShiftRequest, SwapRequest
+from app.m2_live.schemas import (
+    AvailabilityUpdateRequest,
+    DropShiftRequest,
+    SwapRequest,
+    WalkInApplyRequest,
+)
 from app.m2_live.service import M2LiveService
 
 router = APIRouter(tags=["m2-live"])
@@ -68,3 +73,28 @@ async def drop_shift(
         payload.reason if payload is not None else None,
         user,
     )
+
+
+@router.put("/volunteer/me/availability")
+async def update_my_availability(
+    payload: AvailabilityUpdateRequest,
+    user: UserContext = Depends(require_roles(Role.VOLUNTEER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.update_my_availability(payload.availability_slots, user)
+
+
+@router.post("/volunteers/apply", status_code=201)
+async def apply_walk_in(
+    payload: WalkInApplyRequest,
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.apply_walk_in(payload)
+
+
+@router.delete("/volunteer/me/application")
+async def withdraw_my_application(
+    user: UserContext = Depends(require_roles(Role.VOLUNTEER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.withdraw_my_application(user)
