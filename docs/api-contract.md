@@ -260,3 +260,39 @@ Additive endpoints and fields introduced by `feat/m2-be-organizer`. All existing
 - `POST /api/v1/import/shifts/apply` (`200`): JSON `{ preview_id, resolutions?: Record<string, "skip" | "overwrite"> }`. Runs atomically under `RLock` with `db_version` check. Returns `{ shifts_count, applied, skipped, warnings }`. Errors: `404 PREVIEW_NOT_FOUND`, `409 STALE_PREVIEW`, `410 PREVIEW_EXPIRED`.
 - `POST /api/v1/import/volunteers/preview` (`200`): multipart `file` + form `mode: "replace" | "merge"` (default `"merge"`). Does not mutate DB. Returns `{ preview_id, mode, expires_at, summary, additions, conflicts, conflicts_total, conflicts_truncated, merged_groups, warnings }` (30-min TTL, conflicts capped at 200). Errors: `400 INVALID_CSV`.
 - `POST /api/v1/import/volunteers/apply` (`200`): JSON `{ preview_id, resolutions?: Record<string, "skip" | "overwrite" | "merge_fields" | "create_new">, split_group_ids?: string[] }`. Runs atomically under `RLock` with `db_version` check; preserves existing `volunteer_id`, assignments, check-ins, and `availability_source="manual"` rows unless `"overwrite"` is explicitly chosen. Returns `{ volunteers_count, applied, skipped, created, updated, warnings }`. Errors: `404 PREVIEW_NOT_FOUND`, `409 STALE_PREVIEW`, `410 PREVIEW_EXPIRED`.
+
+## M2 Live Endpoints
+
+Additive endpoints introduced by `feat/m2-be-live`. All existing M0/M1 endpoints and response shapes remain backward compatible.
+
+### Security Guarantee
+`GET /api/v1/shifts/{shift_id}/swap-candidates`, `POST /api/v1/shifts/{shift_id}/swap`, `GET /api/v1/notifications`, and `GET /api/v1/events/log` physically omit `pii`, `email`, `phone`, `age`, and `is_minor` for every role (including `organizer`). Notification texts and `event_log` payloads never store email addresses, phone numbers, or ages.
+
+### Additional Error Codes
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 409 | `CHECKIN_LOCKED` | Volunteer cannot release a shift whose `checkin_status != "pending"` |
+| 409 | `ACTIVE_SHIFT_CONFLICT` | New availability leaves assigned shift(s) uncovered (`details.conflicting_shift_ids`) |
+| 409 | `HAS_CHECKINS` | Volunteer cannot withdraw application after check-in history exists |
+| 409 | `AMBIGUOUS_CONTACT` | Multiple existing profiles match the walk-in email/phone (no PII disclosed) |
+
+### Endpoints
+
+#### Quick Swap & PII-Free Swap Candidates (`organizer`, `coordinator`)
+- `GET /api/v1/shifts/{shift_id}/swap-candidates` (`200`): returns `{ shift_id, items: Array<{ id, full_name, preferred_post, matches_preferred_post, current_shifts_count }> }` sorted by `(not matches_preferred_post, current_shifts_count, id)`. Zero PII for both roles. Errors: `404 SHIFT_NOT_FOUND`.
+- `POST /api/v1/shifts/{shift_id}/swap` (`200`): body `{ out_volunteer_id, in_volunteer_id, reason? }`. Atomically swaps outgoing volunteer for incoming volunteer under `RLock`, records outgoing prior check-in status and reason in `event_log` (`"quick_swap"`), and notifies `organizer`, `out_volunteer_id`, and `in_volunteer_id`. Returns `{ shift_id, removed_volunteer_id, assigned_volunteer_id, assigned_volunteer_name, shift_coverage, event_log_id }`. Errors: `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`, `404 VOLUNTEER_NOT_FOUND`, `409 ALREADY_ASSIGNED`, `409 SHIFT_OVERLAP`, `422 NOT_AVAILABLE`.
+
+#### Volunteer Self-Signup, Self-Release, Availability, Walk-in & Withdrawal
+- `GET /api/v1/volunteer/open-shifts` (`volunteer`, `200`): returns `{ volunteer_id, items }` of eligible non-overlapping shifts with `assigned_count < max_volunteers`, sorted uncovered first then `(day, start_time, id)`.
+- `POST /api/v1/volunteer/shifts/{shift_id}/signup` (`volunteer`, `201`): TOCTOU-safe self-signup under `RLock`. Returns `{ assignment, shift_coverage, event_log_id }`. Errors: `404 SHIFT_NOT_FOUND`, `404 VOLUNTEER_NOT_FOUND`, `409 ALREADY_ASSIGNED`, `409 SHIFT_FULL`, `409 SHIFT_OVERLAP`, `422 NOT_AVAILABLE`.
+- `POST /api/v1/volunteer/shifts/{shift_id}/drop` (`volunteer`, `200`): optional body `{ reason? }`. Forbidden when `checkin_status != "pending"`. Returns `{ shift_id, volunteer_id, shift_coverage, event_log_id }`. Errors: `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`, `409 CHECKIN_LOCKED`.
+- `PUT /api/v1/volunteer/me/availability` (`volunteer`, `200`): body `{ availability_slots: AvailabilitySlot[] }` (max 28 slots, `start_time < end_time`). Rejects narrowing/removing windows covering assigned shifts. Returns `{ volunteer_id, availability_status, availability_slots, event_log_id }`. Errors: `409 ACTIVE_SHIFT_CONFLICT`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/volunteers/apply` (Public, `201`): body `{ full_name, email?, phone?, age?, preferred_post?, availability_slots?, availability_raw?, notes? }`. Claims existing profile on unique normalized email/phone match (`claimed_existing: true`) or creates new walk-in volunteer (`claimed_existing: false`), issuing a fresh volunteer session token. Returns `{ token, user, volunteer_id, claimed_existing }`. Errors: `409 AMBIGUOUS_CONTACT`, `422 VALIDATION_ERROR`.
+- `DELETE /api/v1/volunteer/me/application` (`volunteer`, `200`): forbidden if any check-in exists; otherwise withdraws (archives when `archived` column exists, else deletes) volunteer and invalidates active sessions. Returns `{ volunteer_id, withdrawn, archived, event_log_id }`. Errors: `409 HAS_CHECKINS`.
+
+#### Offline In-App Notifications & Event Log
+- `GET /api/v1/notifications` (`organizer`, `coordinator`, `volunteer`, `200`): query `unread_only: bool = false`, `limit: int = 50` (max `100`). Strictly scoped to caller role / `volunteer_id`. Returns `{ unread_count, items }`.
+- `POST /api/v1/notifications/{notification_id}/read` (`organizer`, `coordinator`, `volunteer`, `200`): marks notification read only inside caller's scope. Returns `404 NOT_FOUND` for missing or foreign IDs.
+- `POST /api/v1/notifications/read-all` (`organizer`, `coordinator`, `volunteer`, `200`): marks all unread notifications in caller's scope read. Returns `{ updated_count }`.
+- `GET /api/v1/events/log` (`organizer`, `200`): query `event_type?`, `shift_id?`, `limit: int = 100` (max `200`). Returns `{ total, items }` ordered newest first, strictly without PII.
