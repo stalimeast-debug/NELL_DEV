@@ -16,6 +16,8 @@ export interface AuthContextValue {
   loading: boolean;
   login: (username: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
+  applySession: (token: string, user: User) => void;
+  clearLocalSession: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -79,9 +81,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const applySession = useCallback((token: string, nextUser: User) => {
+    setToken(token);
+    setUser(nextUser);
+  }, []);
+
+  const clearLocalSession = useCallback(() => {
+    clearToken();
+    setUser(null);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, loading, login, logout }),
-    [user, loading, login, logout]
+    () => ({ user, loading, login, logout, applySession, clearLocalSession }),
+    [user, loading, login, logout, applySession, clearLocalSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

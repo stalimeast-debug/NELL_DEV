@@ -49,7 +49,7 @@ export function clearToken(): void {
 }
 
 export interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   json?: unknown;
   formData?: FormData;
   query?: Record<string, string | number | boolean | undefined | null>;
@@ -123,4 +123,67 @@ export async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+function parseContentDispositionFilename(
+  header: string | null
+): string | null {
+  if (!header) return null;
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      return utf8Match[1].trim().replace(/^"|"$/g, "");
+    }
+  }
+  const match = header.match(/filename="?([^";]+)"?/i);
+  return match?.[1]?.trim() || null;
+}
+
+export async function apiRequestBlob(
+  path: string,
+  options: Pick<RequestOptions, "query"> = {}
+): Promise<{ blob: Blob; filename: string | null }> {
+  const headers = new Headers();
+  const token = getToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, options.query), {
+      method: "GET",
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      "Could not reach the server. Please check your connection and make sure the backend is running."
+    );
+  }
+
+  if (!response.ok) {
+    let parsed: Partial<ApiErrorPayload> | null = null;
+    try {
+      parsed = (await response.json()) as Partial<ApiErrorPayload>;
+    } catch {
+      parsed = null;
+    }
+    const err = parsed?.error;
+    throw new ApiError(
+      response.status,
+      err?.code ?? `HTTP_${response.status}`,
+      err?.message ?? "Request failed. Please try again.",
+      err?.details ?? {}
+    );
+  }
+
+  const blob = await response.blob();
+  const filename = parseContentDispositionFilename(
+    response.headers.get("Content-Disposition")
+  );
+  return { blob, filename };
 }

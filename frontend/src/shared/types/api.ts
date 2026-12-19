@@ -69,6 +69,10 @@ export interface Assignment {
 }
 
 export interface ShiftWithAssignments extends Shift, ShiftCoverage {
+  absent_count?: number;
+  active_count?: number;
+  is_understaffed_live?: boolean;
+  source?: string;
   assignments: Assignment[];
 }
 
@@ -108,6 +112,9 @@ export interface Volunteer {
   assigned_shift_ids: string[];
   total_worked_hours: number;
   pii?: VolunteerPII;
+  is_minor?: boolean;
+  source?: string;
+  availability_source?: string;
 }
 
 export interface VolunteerDetail extends Volunteer {
@@ -217,4 +224,414 @@ export interface MyScheduleResponse {
   total_planned_hours: number;
   total_worked_hours: number;
   shifts: MyScheduleShift[];
+}
+
+// --- M2 Organizer Types ---
+
+export interface ShiftCreateRequest {
+  id: string;
+  day: DayCode;
+  start_time: string;
+  end_time: string;
+  post_key?: string | null;
+  post_name: string;
+  min_volunteers: number;
+  max_volunteers: number;
+}
+
+export interface ShiftUpdateRequest {
+  day?: DayCode;
+  start_time?: string;
+  end_time?: string;
+  post_key?: string | null;
+  post_name?: string;
+  min_volunteers?: number;
+  max_volunteers?: number;
+  recalculate_hours?: boolean;
+  force_unassign_conflicting?: boolean;
+}
+
+export interface ShiftUpdateResponse extends ShiftWithAssignments {
+  unassigned_volunteer_ids?: string[];
+}
+
+export interface DeleteShiftResponse {
+  shift_id: string;
+  deleted: boolean;
+  archived: boolean;
+  preserved_checkins: number;
+}
+
+export interface VolunteerPIIInput {
+  email?: string | null;
+  all_emails?: string[] | null;
+  phone?: string | null;
+  age?: number | null;
+}
+
+export interface VolunteerCreateRequest {
+  full_name: string;
+  preferred_post?: string | null;
+  notes?: string[];
+  availability_slots?: AvailabilitySlot[];
+  availability_raw?: string | null;
+  pii?: VolunteerPIIInput | null;
+  allow_duplicate?: boolean;
+}
+
+export interface VolunteerUpdateRequest {
+  full_name?: string;
+  preferred_post?: string | null;
+  notes?: string[];
+  availability_raw?: string | null;
+  availability_slots?: AvailabilitySlot[];
+  pii?: VolunteerPIIInput | null;
+  force_unassign_conflicting?: boolean;
+}
+
+export interface DeleteVolunteerResponse {
+  volunteer_id: string;
+  deleted: boolean;
+  archived: boolean;
+  preserved_checkins: number;
+}
+
+export interface VolunteerMergeRequest {
+  primary_id: string;
+  secondary_id: string;
+}
+
+export interface VolunteerMergeResponse {
+  primary: VolunteerDetail;
+  merged_secondary_id: string;
+  transferred_assignments: number;
+}
+
+export interface EventResetRequest {
+  confirm: boolean;
+  mode?: "empty" | "fixtures";
+}
+
+export interface EventResetResponse {
+  reset: boolean;
+  mode: "empty" | "fixtures";
+  shifts_count: number;
+  volunteers_count: number;
+}
+
+export interface VolunteerLoginRequest {
+  identifier: string;
+}
+
+export interface DemoVolunteerOption {
+  id: string;
+  full_name: string;
+}
+
+export interface DemoVolunteersResponse {
+  items: DemoVolunteerOption[];
+}
+
+export interface AttendanceBreakdown {
+  pending: number;
+  present: number;
+  late: number;
+  absent: number;
+}
+
+export interface PostCoverageStat {
+  post_key: string;
+  post_name: string;
+  total_shifts: number;
+  covered_shifts: number;
+  uncovered_shifts: number;
+  understaffed_live_shifts: number;
+  assigned_count: number;
+  active_count: number;
+  min_required: number;
+  max_capacity: number;
+  worked_hours: number;
+}
+
+export interface StatsOverviewResponse {
+  total_shifts: number;
+  covered_shifts: number;
+  uncovered_shifts: number;
+  understaffed_live_shifts: number;
+  total_volunteers: number;
+  action_required_volunteers: number;
+  unassigned_volunteers: number;
+  overloaded_volunteers: number;
+  attendance_breakdown: AttendanceBreakdown;
+  total_planned_hours: number;
+  total_worked_hours: number;
+  coverage_by_post: PostCoverageStat[];
+}
+
+export type CsvImportMode = "replace" | "merge";
+
+export type ShiftResolutionAction = "skip" | "overwrite";
+
+export type VolunteerResolutionAction =
+  | "skip"
+  | "overwrite"
+  | "merge_fields"
+  | "create_new";
+
+export interface ShiftsPreviewSummary {
+  incoming_total: number;
+  additions_count: number;
+  conflicts_count: number;
+  unchanged_count: number;
+  removals_count: number;
+}
+
+export interface ShiftConflictItem {
+  conflict_id: string;
+  shift_id: string;
+  changed_fields: string[];
+  has_checkins: boolean;
+  existing_source: string;
+  existing_archived: boolean;
+  existing: Shift;
+  incoming: Shift;
+  default_resolution: ShiftResolutionAction;
+}
+
+export interface ShiftsPreviewResponse {
+  preview_id: string;
+  mode: CsvImportMode;
+  expires_at: string;
+  summary: ShiftsPreviewSummary;
+  additions: Shift[];
+  conflicts: ShiftConflictItem[];
+  conflicts_total: number;
+  conflicts_truncated: boolean;
+  warnings: string[];
+}
+
+export interface ShiftsApplyRequest {
+  preview_id: string;
+  resolutions?: Record<string, ShiftResolutionAction>;
+}
+
+export interface ShiftsApplyResponse {
+  shifts_count: number;
+  applied: number;
+  skipped: number;
+  warnings: string[];
+}
+
+export interface VolunteersPreviewSummary {
+  incoming_groups: number;
+  additions_count: number;
+  conflicts_count: number;
+  unchanged_count: number;
+}
+
+export interface VolunteerAdditionItem {
+  group_id: string;
+  full_name: string;
+  availability_raw: string | null;
+  availability_status: AvailabilityStatus;
+  preferred_post: string | null;
+  merged_count: number;
+}
+
+export interface VolunteerConflictItem {
+  conflict_id: string;
+  group_id: string;
+  existing_volunteer_id: string;
+  matched_volunteer_ids: string[];
+  match_reasons: string[];
+  changed_fields: string[];
+  existing_availability_source: string;
+  has_checkins: boolean;
+  existing: {
+    id: string;
+    full_name: string;
+    availability_raw: string | null;
+    availability_status: AvailabilityStatus;
+    preferred_post: string | null;
+  };
+  incoming: {
+    full_name: string;
+    availability_raw: string | null;
+    availability_status: AvailabilityStatus;
+    preferred_post: string | null;
+    merged_count: number;
+  };
+  default_resolution: VolunteerResolutionAction;
+}
+
+export interface MergedGroupRow {
+  row_number: number;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  availability_raw: string | null;
+}
+
+export interface MergedGroupItem {
+  group_id: string;
+  merged_full_name: string;
+  row_count: number;
+  match_reasons: string[];
+  rows: MergedGroupRow[];
+}
+
+export interface VolunteersPreviewResponse {
+  preview_id: string;
+  mode: CsvImportMode;
+  expires_at: string;
+  summary: VolunteersPreviewSummary;
+  additions: VolunteerAdditionItem[];
+  conflicts: VolunteerConflictItem[];
+  conflicts_total: number;
+  conflicts_truncated: boolean;
+  merged_groups: MergedGroupItem[];
+  warnings: string[];
+}
+
+export interface VolunteersApplyRequest {
+  preview_id: string;
+  resolutions?: Record<string, VolunteerResolutionAction>;
+  split_group_ids?: string[];
+}
+
+export interface VolunteersApplyResponse {
+  volunteers_count: number;
+  applied: number;
+  skipped: number;
+  created: number;
+  updated: number;
+  warnings: string[];
+}
+
+// --- M2 Live Types ---
+
+export interface SwapCandidate {
+  id: string;
+  full_name: string;
+  preferred_post: string | null;
+  matches_preferred_post: boolean;
+  current_shifts_count: number;
+}
+
+export interface SwapCandidatesResponse {
+  shift_id: string;
+  items: SwapCandidate[];
+}
+
+export interface SwapRequest {
+  out_volunteer_id: string;
+  in_volunteer_id: string;
+  reason?: string | null;
+}
+
+export interface SwapResponse {
+  shift_id: string;
+  removed_volunteer_id: string;
+  assigned_volunteer_id: string;
+  assigned_volunteer_name: string;
+  shift_coverage: ShiftCoverage;
+  event_log_id: number;
+}
+
+export interface OpenShiftItem extends Shift, ShiftCoverage {}
+
+export interface OpenShiftsResponse {
+  volunteer_id: string;
+  items: OpenShiftItem[];
+}
+
+export interface VolunteerSignupResponse {
+  assignment: Assignment;
+  shift_coverage: ShiftCoverage;
+  event_log_id: number;
+}
+
+export interface DropShiftRequest {
+  reason?: string | null;
+}
+
+export interface DropShiftResponse {
+  shift_id: string;
+  volunteer_id: string;
+  shift_coverage: ShiftCoverage;
+  event_log_id: number;
+}
+
+export interface UpdateAvailabilityRequest {
+  availability_slots: AvailabilitySlot[];
+}
+
+export interface UpdateAvailabilityResponse {
+  volunteer_id: string;
+  availability_status: AvailabilityStatus;
+  availability_slots: AvailabilitySlot[];
+  event_log_id: number;
+}
+
+export interface WalkInApplyRequest {
+  full_name: string;
+  email?: string | null;
+  phone?: string | null;
+  age?: number | null;
+  preferred_post?: string | null;
+  availability_slots?: AvailabilitySlot[] | null;
+  availability_raw?: string | null;
+  notes?: string | string[] | null;
+}
+
+export interface WalkInApplyResponse {
+  token: string;
+  user: User;
+  volunteer_id: string;
+  claimed_existing: boolean;
+}
+
+export interface WithdrawApplicationResponse {
+  volunteer_id: string;
+  withdrawn: boolean;
+  archived: boolean;
+  event_log_id: number;
+}
+
+export interface NotificationItem {
+  id: number;
+  recipient_role: Role;
+  recipient_volunteer_id: string | null;
+  event_log_id: number | null;
+  title: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface NotificationsResponse {
+  unread_count: number;
+  items: NotificationItem[];
+}
+
+export interface ReadAllNotificationsResponse {
+  updated_count: number;
+}
+
+export interface EventLogItem {
+  id: number;
+  event_type: string;
+  shift_id: string | null;
+  actor_role: Role | null;
+  actor_id: string | null;
+  subject_volunteer_id: string | null;
+  related_volunteer_id: string | null;
+  summary: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface EventLogResponse {
+  total: number;
+  items: EventLogItem[];
 }
