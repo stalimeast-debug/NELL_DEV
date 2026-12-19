@@ -587,17 +587,17 @@ class V3EventsStore:
             has_account_id = "account_id" in vol_cols
 
             candidates_vol_ids: list[str] = []
-            base_vid = self._base_volunteer_id(volunteer_id)
-            if base_vid:
-                scoped_vid = scope_entity_id(base_vid, event_id)
-                candidates_vol_ids.append(scoped_vid)
+            acc_list = [aid for aid in account_ids if aid]
+            if event_id == DEFAULT_EVENT_ID:
+                base_vid = self._base_volunteer_id(volunteer_id)
+                if base_vid:
+                    candidates_vol_ids.append(base_vid)
                 if volunteer_id and volunteer_id not in candidates_vol_ids:
                     candidates_vol_ids.append(volunteer_id)
-            acc_list = [aid for aid in account_ids if aid]
             for aid in acc_list:
-                fallback_vid = scope_entity_id(f"acc_{aid}", event_id)
-                if fallback_vid not in candidates_vol_ids:
-                    candidates_vol_ids.append(fallback_vid)
+                enr_vid = scope_entity_id(f"enr_{aid}", event_id)
+                if enr_vid not in candidates_vol_ids:
+                    candidates_vol_ids.append(enr_vid)
 
             match_parts: list[str] = []
             params: list[Any] = []
@@ -664,10 +664,10 @@ class V3EventsStore:
 
             candidate_ids: list[str] = []
             for eid in event_ids:
-                if base_vid:
-                    candidate_ids.append(scope_entity_id(base_vid, eid))
+                if eid == DEFAULT_EVENT_ID and base_vid:
+                    candidate_ids.append(base_vid)
                 for aid in acc_list:
-                    candidate_ids.append(scope_entity_id(f"acc_{aid}", eid))
+                    candidate_ids.append(scope_entity_id(f"enr_{aid}", eid))
             if candidate_ids:
                 unique_ids = list(dict.fromkeys(candidate_ids))
                 ph = ",".join("?" for _ in unique_ids)
