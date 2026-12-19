@@ -227,3 +227,8 @@ node_modules/
 frontend/dist/
 .vite/
 backend/.venv/
+
+# M1 runtime SQLite files
+backend/data/*.db
+backend/data/*.db-wal
+backend/data/*.db-shm

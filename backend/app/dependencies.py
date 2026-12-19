@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import atexit
+import os
+from pathlib import Path
 from typing import Callable, Optional
 
 from fastapi import Depends, Request
 
 from app.domain.models import Role, UserContext
-from app.repositories.in_memory_repo import InMemoryRepository
 from app.repositories.port import StoragePort
+from app.repositories.sqlite_repo import SQLiteRepository
 from app.services.checkin import CheckinService
 from app.services.import_service import ImportService
 from app.services.parser.csv_parser import CsvParser
@@ -23,10 +26,19 @@ from app.services.schedule_view import ScheduleViewService
 from app.services.scheduler import SchedulerService
 from app.services.security import SecurityService
 
-# To switch to SQLiteRepository later:
-#   from app.repositories.sqlite_repo import SQLiteRepository
-#   _repo: StoragePort = SQLiteRepository("data/app.db")
-_repo = InMemoryRepository()
+
+def _resolve_db_path() -> str | Path:
+    """Resolve SQLite database path from VOLUNTEER_DB_PATH or default backend/data/event.db."""
+    configured = os.environ.get("VOLUNTEER_DB_PATH", "").strip()
+    if configured:
+        return configured
+    return Path(__file__).resolve().parents[1] / "data" / "event.db"
+
+
+_repo: SQLiteRepository = SQLiteRepository(
+    db_path=_resolve_db_path(),
+    seed_fixtures_if_empty=True,
+)
 _security = SecurityService(_repo)
 _scheduler = SchedulerService(_repo)
 _checkin = CheckinService(_repo)
@@ -60,8 +72,16 @@ def get_schedule_view_service() -> ScheduleViewServicePort:
 
 
 def reset_state() -> None:
-    """Reset in-memory fixtures while preserving active sessions."""
+    """Reset persisted fixtures while preserving active sessions."""
     _repo.reset_to_fixtures()
+
+
+def close_repository() -> None:
+    """Close the active SQLite repository connection cleanly on shutdown."""
+    _repo.close()
+
+
+atexit.register(close_repository)
 
 
 def get_bearer_token(request: Request) -> Optional[str]:
