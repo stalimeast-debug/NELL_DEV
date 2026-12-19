@@ -14,6 +14,7 @@ from app.domain.errors import (
     AlreadyAssignedError,
     AssignmentNotFoundError,
     NotAvailableError,
+    NotFoundError,
     ShiftFullError,
     ShiftNotFoundError,
     ShiftOverlapError,
@@ -893,3 +894,64 @@ class M2LiveService:
                 "archived": self._store.has_volunteers_archived,
                 "event_log_id": event_log_id,
             }
+
+    # ------------------------------------------------------------------
+    # Workstream 4: Offline In-App Notifications & Event Log API
+    # ------------------------------------------------------------------
+
+    def list_notifications(
+        self,
+        actor: UserContext,
+        *,
+        unread_only: bool = False,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        capped_limit = max(1, min(100, int(limit)))
+        unread_count, items = self._store.list_notifications(
+            actor_role=actor.role.value,
+            volunteer_id=actor.volunteer_id,
+            unread_only=unread_only,
+            limit=capped_limit,
+        )
+        return {"unread_count": unread_count, "items": items}
+
+    def mark_notification_read(
+        self,
+        notification_id: int,
+        actor: UserContext,
+    ) -> dict[str, Any]:
+        with self._store.transaction():
+            updated = self._store.mark_notification_read(
+                notification_id=notification_id,
+                actor_role=actor.role.value,
+                volunteer_id=actor.volunteer_id,
+            )
+            if updated is None:
+                raise NotFoundError(
+                    f"Notification '{notification_id}' was not found.",
+                    {"notification_id": notification_id},
+                )
+            return updated
+
+    def mark_all_notifications_read(self, actor: UserContext) -> dict[str, Any]:
+        with self._store.transaction():
+            updated_count = self._store.mark_all_notifications_read(
+                actor_role=actor.role.value,
+                volunteer_id=actor.volunteer_id,
+            )
+            return {"updated_count": updated_count}
+
+    def list_event_log(
+        self,
+        *,
+        event_type: Optional[str] = None,
+        shift_id: Optional[str] = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        capped_limit = max(1, min(200, int(limit)))
+        items = self._store.list_event_log(
+            event_type=event_type,
+            shift_id=shift_id,
+            limit=capped_limit,
+        )
+        return {"total": len(items), "items": items}
