@@ -479,14 +479,14 @@ class V3EventsService:
                 "id": event_id,
                 "slug": slug,
                 "title": payload.title,
-                "description": payload.description.strip(),
-                "category": payload.category.strip() or "general",
-                "location_name": payload.location_name.strip(),
-                "address": payload.address.strip(),
+                "description": (payload.description or "").strip(),
+                "category": (payload.category or "").strip() or "general",
+                "location_name": (payload.location_name or "").strip(),
+                "address": (payload.address or "").strip(),
                 "lat": payload.lat,
                 "lng": payload.lng,
-                "maps_query": payload.maps_query.strip(),
-                "assembly_point": payload.assembly_point.strip(),
+                "maps_query": (payload.maps_query or "").strip(),
+                "assembly_point": (payload.assembly_point or "").strip(),
                 "start_date": payload.start_date,
                 "end_date": payload.end_date,
                 "beginner_friendly": bool(payload.beginner_friendly),
@@ -531,8 +531,10 @@ class V3EventsService:
 
             fields_set = payload.model_fields_set
             updates: dict[str, Any] = {}
+            if "title" in fields_set and payload.title is not None:
+                updates["title"] = payload.title.strip()
+
             for str_field in (
-                "title",
                 "description",
                 "category",
                 "location_name",
@@ -542,11 +544,10 @@ class V3EventsService:
             ):
                 if str_field in fields_set:
                     raw_val = getattr(payload, str_field)
-                    if raw_val is not None:
-                        cleaned = raw_val.strip()
-                        if str_field == "category" and not cleaned:
-                            cleaned = "general"
-                        updates[str_field] = cleaned
+                    cleaned = "" if raw_val is None else raw_val.strip()
+                    if str_field == "category" and not cleaned:
+                        cleaned = "general"
+                    updates[str_field] = cleaned
 
             for nullable_field in ("lat", "lng", "start_date", "end_date"):
                 if nullable_field in fields_set:
