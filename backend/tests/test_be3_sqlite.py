@@ -781,18 +781,18 @@ def test_e2e_all_services_over_sqlite_repository(tmp_path: Path) -> None:
     assert org_user.role == Role.ORGANIZER
     assert coord_user.role == Role.COORDINATOR
 
-    # 2. Smoke-check ImportService over SQLiteRepository.
+    # 2. Smoke-check ImportService persistence over SQLiteRepository.
     shifts_csv = (
-        "id,day,start_time,end_time,post_key,min_volunteers,max_volunteers\n"
-        "T01,sat,09:00,13:00,inregistrare,4,8\n"
+        "id,day,start_time,end_time,post,min_volunteers,max_volunteers\n"
+        "T01,sat,09:00,13:00,Înregistrare,1,4\n"
     ).encode("utf-8")
     volunteers_csv = (
-        "nume,email,disponibilitate\n"
-        "Ana Popescu,ana@example.com,sâmbătă\n"
+        "nume,email,telefon,disponibilitate\n"
+        "Ana Popescu,ana@example.com,+37369100001,sâmbătă\n"
     ).encode("utf-8")
     shifts_imp = import_svc1.import_shifts(shifts_csv)
     vols_imp = import_svc1.import_volunteers(volunteers_csv)
-    assert shifts_imp.shifts_count >= 1
+    assert shifts_imp.shifts_count == 1
     assert vols_imp.unique_volunteers == 1
 
     # 3. Auto-assign shifts and record a LATE (15 min) check-in.
@@ -836,9 +836,9 @@ def test_e2e_all_services_over_sqlite_repository(tmp_path: Path) -> None:
         # Public schedule confirms persisted worked hours and zero PII leakage.
         pub_after = view2.get_public_schedule()
         assert pub_after["summary"]["total_worked_hours"] == expected_worked
-        assert pub_after["summary"]["total_shifts"] == 14
+        assert pub_after["summary"]["total_shifts"] == 1
         raw_pub_json = json.dumps(pub_after)
-        for forbidden in ('"pii"', "@gmail.com", "+373"):
+        for forbidden in ('"pii"', "ana@example.com", "@gmail.com", "+373"):
             assert forbidden not in raw_pub_json
 
         # Volunteer schedule confirms persisted hours for the checked-in volunteer.
