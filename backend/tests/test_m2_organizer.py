@@ -510,3 +510,107 @@ def test_live_coverage_checkin_freeze_and_action_required(tmp_path: Path) -> Non
         )
         assert rec[3] == "manual"
 
+
+def test_claimable_profile_volunteer_login_demo_fallback_and_zero_pii(tmp_path: Path) -> None:
+    db_file = tmp_path / "claimable.db"
+    with _wired_client(db_file) as (client, repo, _org_store):
+        org_token = _login(client, "organizer", "organizer123")
+
+        # Unique login via primary email, secondary all_emails, and phone variants
+        r_email = client.post(
+            "/api/v1/auth/volunteer-login",
+            json={"identifier": "  EUGEN.CUCU@gmail.com  "},
+        )
+        assert r_email.status_code == 200, r_email.text
+        assert r_email.json()["user"]["role"] == "volunteer"
+        assert r_email.json()["user"]["volunteer_id"] == "v_002"
+
+        r_alt = client.post(
+            "/api/v1/auth/volunteer-login",
+            json={"identifier": "eugen.cucu2008@mail.md"},
+        )
+        assert r_alt.status_code == 200
+        assert r_alt.json()["user"]["volunteer_id"] == "v_002"
+
+        r_phone = client.post(
+            "/api/v1/auth/volunteer-login",
+            json={"identifier": "069 100 002"},
+        )
+        assert r_phone.status_code == 200
+        assert r_phone.json()["user"]["volunteer_id"] == "v_002"
+
+        # Token works against /api/v1/volunteer/my-schedule
+        my_sched = client.get(
+            "/api/v1/volunteer/my-schedule",
+            headers=_auth(r_email.json()["token"]),
+        )
+        assert my_sched.status_code == 200
+        assert my_sched.json()["volunteer_id"] == "v_002"
+
+        # Add a second volunteer sharing the same phone (ambiguous family phone)
+        dup_phone = client.post(
+            "/api/v1/volunteers",
+            headers=_auth(org_token),
+            json={
+                "full_name": "Shared Phone Family",
+                "pii": {"phone": "+37369100002", "age": 22},
+                "allow_duplicate": True,
+            },
+        )
+        assert dup_phone.status_code == 201
+
+        # Uniform 401 INVALID_CREDENTIALS for unknown email and ambiguous shared phone
+        err_unknown = client.post(
+            "/api/v1/auth/volunteer-login",
+            json={"identifier": "nobody@example.md"},
+        )
+        err_ambig = client.post(
+            "/api/v1/auth/volunteer-login",
+            json={"identifier": "+37369100002"},
+        )
+        assert err_unknown.status_code == 401
+        assert err_ambig.status_code == 401
+        assert err_unknown.json() == err_ambig.json()
+        assert err_unknown.json()["error"]["code"] == "INVALID_CREDENTIALS"
+
+        # demo-volunteers capped at 25 and zero PII keys
+        for i in range(10):
+            client.post(
+                "/api/v1/volunteers",
+                headers=_auth(org_token),
+                json={
+                    "full_name": f"Extra Volunteer {i}",
+                    "pii": {"email": f"extra{i}@example.md", "phone": f"+3736950000{i}", "age": 20},
+                },
+            )
+        demo_res = client.get("/api/v1/auth/demo-volunteers")
+        assert demo_res.status_code == 200
+        demo_items = demo_res.json()["items"]
+        assert len(demo_items) == 25
+        for item in demo_items:
+            assert set(item.keys()) == {"id", "full_name"}
+        for forbidden in ('"pii"', '"email"', '"phone"', '"age"', '"is_minor"', "@", "+373"):
+            assert forbidden not in demo_res.text
+
+        # Demo volunteer fallback when v_001 is absent (e.g. archived or replaced by import)
+        arch = client.delete(
+            "/api/v1/volunteers/v_001",
+            params={"archive_if_checked_in": True},
+            headers=_auth(org_token),
+        )
+        assert arch.status_code == 200
+        fallback_login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "volunteer", "password": "volunteer123"},
+        )
+        assert fallback_login.status_code == 200
+        fb_user = fallback_login.json()["user"]
+        assert fb_user["volunteer_id"] == "v_002"
+        fb_sched = client.get(
+            "/api/v1/volunteer/my-schedule",
+            headers=_auth(fallback_login.json()["token"]),
+        )
+        assert fb_sched.status_code == 200
+        assert fb_sched.json()["volunteer_id"] == "v_002"
+
+

@@ -13,6 +13,7 @@ from app.m2_organizer.schemas import (
     ShiftCreateRequest,
     ShiftUpdateRequest,
     VolunteerCreateRequest,
+    VolunteerLoginRequest,
     VolunteerMergeRequest,
     VolunteerUpdateRequest,
 )
@@ -111,3 +112,18 @@ async def reset_event(
     service: M2OrganizerService = Depends(get_m2_organizer_service),
 ) -> dict[str, Any]:
     return service.reset_event(confirm=payload.confirm, mode=payload.mode)
+
+
+@router.post("/auth/volunteer-login")
+async def volunteer_login(
+    payload: VolunteerLoginRequest,
+    service: M2OrganizerService = Depends(get_m2_organizer_service),
+) -> dict[str, Any]:
+    return service.volunteer_login(payload.identifier)
+
+
+@router.get("/auth/demo-volunteers")
+async def list_demo_volunteers(
+    service: M2OrganizerService = Depends(get_m2_organizer_service),
+) -> dict[str, Any]:
+    return service.list_demo_volunteers(limit=25)
