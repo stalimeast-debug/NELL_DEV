@@ -2,8 +2,8 @@
 
 > **Hard Guards (read before planning):**
 > - **Design Non-Interference Protocol (strictly frozen theme layer):** `frontend/src/index.css` and all visual styles, color tokens, typography, spacing, and layout CSS inside `frontend/src/shared/ui/` (`AppShell.tsx`, `ErrorBanner.tsx`, `LoadingState.tsx`, `PageHeader.tsx`, `StatusBadge.tsx`, and any UI primitives added during `feat/frontend`) belong exclusively to the human designer. Do NOT edit `frontend/src/index.css` or restyle `frontend/src/shared/ui/`. Compose every new M2 modal, tab, drawer, and banner strictly from existing `shared/ui/` primitives with zero custom hex colors, zero inline theme overrides, and zero new palette classes.
-> - **Prerequisite gate:** Start branch `feat/m2-fe-upgrade` from `main` ONLY after `feat/frontend`, `feat/m2-be-organizer`, and `feat/m2-be-live` have all been merged into `main`. If any of those 3 PRs is not merged yet, stop immediately and report which prerequisite is missing.
-> - **Responsibility boundary:** You own `frontend/src/shared/types/api.ts`, `frontend/src/shared/api/endpoints.ts`, and feature modules inside `frontend/src/features/` (`auth`, `import`, `shifts`, `checkin`, `schedule`). Do NOT touch `backend/**`, `frontend/src/index.css`, `frontend/src/shared/ui/` styling, `frontend/vite.config.ts`, `frontend/tsconfig.json`, `frontend/package.json`, `start.py`, or `docs/**`.
+> - **Prerequisite gate:** All 3 prerequisites (`feat/m2-be-organizer`, `feat/m2-be-live`, and `feat/frontend`) are **merged on `main` (`16dc70f`)**. Branch `feat/m2-fe-upgrade` directly from latest `main`.
+> - **Responsibility boundary:** You own `frontend/src/shared/types/api.ts`, `frontend/src/shared/api/endpoints.ts`, minimal additive helpers in `frontend/src/shared/api/client.ts` (`"PATCH"` method + `apiRequestBlob`) and `frontend/src/shared/auth/AuthContext.tsx` (`applySession` + `clearLocalSession`), and feature modules inside `frontend/src/features/` (`auth`, `import`, `shifts`, `checkin`, `schedule`). Do NOT touch `backend/**`, `frontend/src/index.css`, `frontend/src/shared/ui/` styling, `frontend/vite.config.ts`, `frontend/tsconfig.json`, `frontend/package.json`, `start.py`, or `docs/**`.
 > - **Zero new packages and strict PII barrier:** Install zero new npm packages. Never read or render `.pii`, `email`, `phone`, `age`, or `is_minor` inside `frontend/src/features/checkin/`, `frontend/src/features/schedule/`, QR badges, or notification drawers.
 
 **Repository:** `NELL_DEV` (local monorepo, `origin` on GitHub)
@@ -20,7 +20,9 @@ Read first: `docs/api-contract.md` (including `## M2 Organizer Endpoints` and `#
 
 - **Owned paths (you may edit or create additive components/hooks):**
   - `frontend/src/shared/types/api.ts` (additive TypeScript types mirroring merged M2 API contract)
+  - `frontend/src/shared/api/client.ts` (strictly additive: allow `"PATCH"` in `RequestOptions["method"]` and add an authenticated `apiRequestBlob` helper for `GET /api/v1/export/timesheet.csv` while keeping `apiRequest`, `API_BASE`, `ApiError`, and token helpers backward compatible)
   - `frontend/src/shared/api/endpoints.ts` (additive typed fetch wrappers; keep all existing M0/M1 functions intact)
+  - `frontend/src/shared/auth/AuthContext.tsx` (strictly additive: expose `applySession(token: string, user: User): void` for `POST /api/v1/auth/volunteer-login` and `POST /api/v1/volunteers/apply`, plus `clearLocalSession(): void` after `DELETE /api/v1/volunteer/me/application`, without changing existing `login`, `logout`, or `homePathForRole`)
   - `frontend/src/features/auth/` (Claimable Profile login, dynamic demo volunteer picker, walk-in application modal)
   - `frontend/src/features/import/` (`Action Required` queue, shift/volunteer CRUD modals, `< 18` badge for organizer only, manual merge modal, two-step `Preview -> Resolve -> Apply` CSV merge modal, stats overview panel, `timesheet.csv` download, confirmed event reset modal)
   - `frontend/src/features/shifts/` (upgrade `QuickSwapModal` to atomic `POST /api/v1/shifts/{id}/swap`, `active_count` / `is_understaffed_live` banner, frozen check-in notice on `Auto-Assign`)
@@ -47,7 +49,8 @@ Wire the finished M2 backend capabilities (`feat/m2-be-organizer` and `feat/m2-b
 
 ### Baseline Snapshot
 
-- **Expected prerequisite state on `main`:** `feat/frontend` MVP (including client-side QR Check-in, client-side `schedule.csv` export/print, `QuickSwapModal`, `ToastProvider`, and designer theme), `feat/m2-be-organizer`, and `feat/m2-be-live` are all merged and green.
+- **Verified baseline on `main` (`16dc70f`):** `feat/m2-be-organizer` (PR #3), `feat/m2-be-live` (PR #4), and `feat/frontend` (PR #5, including client-side QR Check-in, client-side `schedule.csv` export/print, `QuickSwapModal`, `ToastProvider`, bee mascot, and designer theme) are all merged into `main` (`70 passed` backend pytest with real CSVs, `tsc --noEmit` and `vite build` green).
+- **Verified `AppShell.tsx` note:** `AppShell.tsx` does **not** expose a `headerActions` slot, so mount the Notifications drawer trigger inside `PageHeader` actions in the feature pages without touching `frontend/src/shared/ui/`.
 - **M0/M1 frontend behaviors upgraded by this contract:**
   1. `QuickSwapModal` replaces 2-step `DELETE + POST` rollback logic with atomic `POST /api/v1/shifts/{id}/swap`.
   2. Volunteer demo login stops assuming hardcoded `v_001` exists after real CSV import.
@@ -63,11 +66,13 @@ Wire the finished M2 backend capabilities (`feat/m2-be-organizer` and `feat/m2-b
 
 Execute in strict order: `0 -> 1 -> 2 -> 3 -> 4 -> 5`. Commit after each numbered workstream.
 
-### 0. API Types and Client Endpoint Sync
+### 0. API Client, Session Helpers, Types, and Endpoint Sync
 
 - Inspect merged `docs/api-contract.md` (`## M2 Organizer Endpoints` and `## M2 Live Endpoints`).
+- Update `frontend/src/shared/api/client.ts` additively: add `"PATCH"` to `RequestOptions["method"]` and add an authenticated `apiRequestBlob` helper for downloading `GET /api/v1/export/timesheet.csv` (preserving `API_BASE`, `ApiError`, `apiRequest`, and token helpers unchanged).
+- Update `frontend/src/shared/auth/AuthContext.tsx` additively: expose `applySession(token: string, user: User): void` (for `volunteer-login` and walk-in `apply`) and `clearLocalSession(): void` (for post-withdrawal cleanup after `DELETE /api/v1/volunteer/me/application`), leaving `login`, `logout`, and `homePathForRole` intact.
 - Add exact additive TypeScript interfaces to `frontend/src/shared/types/api.ts` (including optional `absent_count`, `active_count`, `is_understaffed_live`, optional `is_minor`, CRUD payloads, preview/apply payloads, swap payloads, open shifts, notifications, and event log types).
-- Add typed wrapper functions to `frontend/src/shared/api/endpoints.ts` using existing `apiRequest`.
+- Add typed wrapper functions to `frontend/src/shared/api/endpoints.ts` using existing `apiRequest` (and `apiRequestBlob` for `timesheet.csv`).
 - Verify `npx tsc --noEmit` from `frontend/` passes before starting Workstream 1.
 
 ### 1. Auth: Claimable Profile and Walk-in Application (`frontend/src/features/auth/`)
@@ -98,7 +103,7 @@ Execute in strict order: `0 -> 1 -> 2 -> 3 -> 4 -> 5`. Commit after each numbere
 
 ### 4. Coordinator Check-in: Reset, PII-Free Swap, Live Warning, and Polling (`frontend/src/features/checkin/`)
 
-- Add `Reset` action setting `checkin_status: "pending"` (reusing existing `PUT .../checkin`).
+- Preserve the existing `Reset` action in `CheckinDetailPage.tsx` (sets `checkin_status: "pending"` via existing `PUT .../checkin`; already implemented in `feat/frontend` — do not duplicate it).
 - Add `Swap` action on assigned rows (especially `absent` or understaffed shifts) reusing the PII-free `GET /api/v1/shifts/{id}/swap-candidates` and `POST /api/v1/shifts/{id}/swap` flow. Zero `.pii` references inside `frontend/src/features/checkin/`.
 - Display `active_count` / `is_understaffed_live` warning when live staffing drops below `min_volunteers`.
 - Add 20-second polling (`setInterval`, paused when `document.hidden === true`, cleaned up on unmount) plus a manual `Refresh` button. On `404` or `409` during check-in or swap, automatically reload the shift and show a plain-English toast/banner explaining the update.
