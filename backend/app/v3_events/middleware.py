@@ -12,10 +12,11 @@ from urllib.parse import parse_qs
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import API_PREFIX
+from app.domain.errors import DomainError
 from app.errors import error_response
 from app.repositories.event_scope import DEFAULT_EVENT_ID, use_event_id
 from app.services.ports import SecurityServicePort
-from app.v3_events.auth_compat import AccountSuspendedError, resolve_caller_optional
+from app.v3_events.auth_compat import resolve_caller_optional
 from app.v3_events.store import V3EventsStore
 
 _PUBLIC_OR_AUTH_EXACT_PATHS: frozenset[str] = frozenset(
@@ -138,7 +139,7 @@ class EventScopeMiddleware:
             if token:
                 try:
                     caller = resolve_caller_optional(token, security, store)
-                except AccountSuspendedError as exc:
+                except DomainError as exc:
                     resp = error_response(exc.http_status, exc.code, exc.message, exc.details)
                     await resp(scope, receive, send)
                     return

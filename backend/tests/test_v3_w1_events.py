@@ -22,6 +22,7 @@ from app.dependencies import (
     get_schedule_view_service,
     get_scheduler_service,
     get_security_service,
+    get_v3_accounts_service,
     get_v3_events_service,
     get_v3_events_store,
 )
@@ -40,6 +41,8 @@ from app.services.parser.csv_parser import CsvParser
 from app.services.schedule_view import ScheduleViewService
 from app.services.scheduler import SchedulerService
 from app.services.security import SecurityService
+from app.v3_accounts.service import V3AccountsService
+from app.v3_accounts.store import V3AccountsStore
 from app.v3_events.auth_compat import DEMO_ADMIN_TOKEN
 from app.v3_events.service import COMPLETENESS_CHECKS, V3EventsService
 from app.v3_events.store import V3EventsStore
@@ -811,3 +814,129 @@ def test_zero_pii_on_event_endpoints_and_ast_boundaries(tmp_path: Path) -> None:
             assert not node.module.startswith("app.repositories"), (
                 f"{router_file} directly imports repository '{node.module}'"
             )
+
+
+# ---------------------------------------------------------------------------
+# 8. Cross-module integration: suspended organizer via EventScopeMiddleware
+#    + full EventDetail response on PUT /api/v1/events/{id}/staff
+# ---------------------------------------------------------------------------
+
+
+def test_suspended_organizer_through_middleware_and_put_staff_event_detail(
+    tmp_path: Path,
+) -> None:
+    repo = SQLiteRepository(db_path=tmp_path / "cross_mod.db", seed_fixtures_if_empty=True)
+    acc_store = V3AccountsStore(repo)
+    acc_svc = V3AccountsService(acc_store)
+    security = SecurityService(repo, account_lookup=acc_store)
+    import_svc = ImportService(
+        repo,
+        CsvParser(),
+        on_volunteers_imported=acc_svc.reconcile_imported_volunteers,
+    )
+    scheduler = SchedulerService(repo)
+    checkin = CheckinService(repo)
+    schedule_view = ScheduleViewService(repo, scheduler, security)
+    events_store = V3EventsStore(repo)
+    events_svc = V3EventsService(events_store)
+
+    app.dependency_overrides[get_security_service] = lambda: security
+    app.dependency_overrides[get_import_service] = lambda: import_svc
+    app.dependency_overrides[get_scheduler_service] = lambda: scheduler
+    app.dependency_overrides[get_checkin_service] = lambda: checkin
+    app.dependency_overrides[get_schedule_view_service] = lambda: schedule_view
+    app.dependency_overrides[get_v3_accounts_service] = lambda: acc_svc
+    app.dependency_overrides[get_v3_events_store] = lambda: events_store
+    app.dependency_overrides[get_v3_events_service] = lambda: events_svc
+
+    try:
+        client = TestClient(app)
+
+        # Admin creates a dedicated DB organizer account
+        acc_res = client.post(
+            "/api/v1/admin/accounts",
+            headers=ADMIN_AUTH,
+            json={
+                "username": "org.susp",
+                "password": "OrgPass!23",
+                "role": "organizer",
+                "display_name": "Suspended Organizer",
+            },
+        )
+        assert acc_res.status_code == 201, acc_res.text
+        org_account_id = acc_res.json()["id"]
+
+        # Admin creates an event and assigns the organizer via PUT /staff
+        ev_res = client.post(
+            "/api/v1/events",
+            headers=ADMIN_AUTH,
+            json={
+                "id": "evt_susp",
+                "title": "Suspension Test Event",
+                "location_name": "Chișinău",
+                "status": "published",
+            },
+        )
+        assert ev_res.status_code == 201, ev_res.text
+
+        staff_res = client.put(
+            "/api/v1/events/evt_susp/staff",
+            headers=ADMIN_AUTH,
+            json={
+                "staff": [
+                    {"account_id": org_account_id, "staff_role": "organizer"},
+                ]
+            },
+        )
+        assert staff_res.status_code == 200, staff_res.text
+        staff_body = staff_res.json()
+        detail_body = client.get("/api/v1/events/evt_susp", headers=ADMIN_AUTH).json()
+
+        # PUT /staff returns full EventDetail + event_id key
+        assert staff_body["event_id"] == "evt_susp"
+        assert {k: v for k, v in staff_body.items() if k != "event_id"} == detail_body
+        _assert_zero_volunteer_pii(staff_body)
+
+        # Organizer logs in and accesses event-scoped operational route -> 200
+        login_res = client.post(
+            "/api/v1/auth/login",
+            json={"username": "org.susp", "password": "OrgPass!23"},
+        )
+        assert login_res.status_code == 200, login_res.text
+        org_headers = {"Authorization": f"Bearer {login_res.json()['token']}"}
+
+        ok_res = client.get("/api/v1/shifts?event_id=evt_susp", headers=org_headers)
+        assert ok_res.status_code == 200, ok_res.text
+
+        # Admin suspends the organizer account
+        susp_res = client.patch(
+            f"/api/v1/admin/accounts/{org_account_id}",
+            headers=ADMIN_AUTH,
+            json={"status": "suspended"},
+        )
+        assert susp_res.status_code == 200, susp_res.text
+        assert susp_res.json()["status"] == "suspended"
+
+        # Suspended organizer hitting middleware-guarded routes gets 403 ACCOUNT_SUSPENDED (never 500)
+        blocked_scoped = client.get("/api/v1/shifts?event_id=evt_susp", headers=org_headers)
+        assert blocked_scoped.status_code == 403, blocked_scoped.text
+        assert blocked_scoped.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+
+        blocked_default = client.get("/api/v1/volunteers", headers=org_headers)
+        assert blocked_default.status_code == 403, blocked_default.text
+        assert blocked_default.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+
+        # Static demo organizer token also returns 403 ACCOUNT_SUSPENDED when suspended
+        susp_demo = client.patch(
+            "/api/v1/admin/accounts/acc_demo_organizer",
+            headers=ADMIN_AUTH,
+            json={"status": "suspended"},
+        )
+        assert susp_demo.status_code == 200, susp_demo.text
+
+        blocked_demo = client.get("/api/v1/shifts", headers=ORG_AUTH)
+        assert blocked_demo.status_code == 403, blocked_demo.text
+        assert blocked_demo.json()["error"]["code"] == "ACCOUNT_SUSPENDED"
+    finally:
+        app.dependency_overrides.clear()
+        repo.close()
