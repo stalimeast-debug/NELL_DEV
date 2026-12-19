@@ -281,9 +281,11 @@ class SchedulerService:
             vol_hours[vol_id] -= shifts_by_id[shift_id].duration_hours
 
         # Phase 1 — Dynamic MRV closure of minimum staffing with LCV tie-breaking.
+        # Prioritize feasible shifts (len(elig) >= deficit) over mathematically
+        # infeasible shifts so an impossible deficit cannot starve a coverable shift.
         while True:
             best_shift: Optional[Shift] = None
-            best_shift_key: Optional[tuple[int, int, str]] = None
+            best_shift_key: Optional[tuple[int, int, int, str]] = None
             best_elig: list[str] = []
             uncovered_ids: list[str] = []
 
@@ -297,7 +299,9 @@ class SchedulerService:
                 if not elig:
                     continue
                 deficit = target - assigned_count
-                key = (len(elig) - deficit, len(elig), shift.id)
+                slack = len(elig) - deficit
+                infeasible = 0 if slack >= 0 else 1
+                key = (infeasible, slack, len(elig), shift.id)
                 if best_shift_key is None or key < best_shift_key:
                     best_shift_key = key
                     best_shift = shift

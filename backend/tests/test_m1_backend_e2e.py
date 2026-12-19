@@ -466,3 +466,118 @@ def test_negative_security_and_dirty_data_e2e(tmp_path: Path) -> None:
         assert err["error"]["code"] == "VALIDATION_ERROR"
         assert isinstance(err["error"]["message"], str)
         assert isinstance(err["error"]["details"], dict)
+
+
+# ---------------------------------------------------------------------------
+# 4. Regression tests for QA findings (all-event-days phrases & MRV feasibility)
+# ---------------------------------------------------------------------------
+
+
+def test_all_event_days_phrases_multi_day_e2e(tmp_path: Path) -> None:
+    db_file = tmp_path / "all_days_e2e.db"
+    shifts_csv = (
+        "ID,Day,Start,End,Post,Min,Max\n"
+        "W01,Mon,09:00,12:00,Info,1,3\n"
+        "W02,Tue,09:00,12:00,Info,1,3\n"
+        "W03,Wed,09:00,12:00,Info,1,3\n"
+        "W04,Thu,09:00,12:00,Info,1,3\n"
+        "W05,Fri,09:00,12:00,Info,1,3\n"
+    ).encode("utf-8")
+    volunteers_csv = (
+        "Nume,Email,Telefon,Disponibilitate\n"
+        "Radu Ionescu,radu@test.md,+37369100001,toate zilele\n"
+        "Dorian Vrabie,dorian@test.md,+37369100002,every day\n"
+        "Elena Orlova,elena@test.md,+37369100003,все дни\n"
+        "Mădălina Chiriac,madalina@test.md,+37369100004,\"nu pot luni; toate zilele\"\n"
+    ).encode("utf-8")
+
+    with _wired_sqlite_client(db_file, seed_fixtures_if_empty=True) as (client, _repo):
+        org_token = _login(client, "organizer", "organizer123")
+
+        r_shifts = client.post(
+            "/api/v1/import/shifts",
+            headers=_auth(org_token),
+            files={"file": ("shifts.csv", shifts_csv, "text/csv")},
+        )
+        assert r_shifts.status_code == 200, r_shifts.text
+
+        r_vols = client.post(
+            "/api/v1/import/volunteers",
+            headers=_auth(org_token),
+            files={"file": ("volunteers.csv", volunteers_csv, "text/csv")},
+        )
+        assert r_vols.status_code == 200, r_vols.text
+        breakdown = r_vols.json()["availability_breakdown"]
+        assert breakdown["valid"] == 4
+        assert breakdown["unknown"] == 0
+
+        items = client.get("/api/v1/volunteers", headers=_auth(org_token)).json()["items"]
+        by_name = {v["full_name"]: v for v in items}
+        for name in ("Radu Ionescu", "Dorian Vrabie", "Elena Orlova"):
+            assert [s["day"] for s in by_name[name]["availability_slots"]] == [
+                "mon",
+                "tue",
+                "wed",
+                "thu",
+                "fri",
+            ]
+        assert [s["day"] for s in by_name["Mădălina Chiriac"]["availability_slots"]] == [
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+        ]
+
+
+def test_infeasible_shift_does_not_starve_feasible_competitor_e2e(tmp_path: Path) -> None:
+    db_file = tmp_path / "shortage_e2e.db"
+    shifts_csv = (
+        "ID,Day,Start,End,Post,Min,Max\n"
+        "CR1,Mon,09:00,13:00,Security,4,6\n"
+        "CR2,Mon,10:00,14:00,Entry,1,1\n"
+        "CR3,Tue,09:00,13:00,Info,1,2\n"
+    ).encode("utf-8")
+    volunteers_csv = (
+        "Nume,Email,Telefon,Disponibilitate\n"
+        "Boris Leca,boris@crisis.md,+37369202001,luni 08:00-16:00\n"
+        "Tamara Cucu,tamara@crisis.md,+37369202002,luni 08:00-16:00\n"
+        "Nicu Răileanu,nicu@crisis.md,+37369202003,marți 08:00-16:00\n"
+    ).encode("utf-8")
+
+    with _wired_sqlite_client(db_file, seed_fixtures_if_empty=True) as (client, _repo):
+        org_token = _login(client, "organizer", "organizer123")
+
+        assert (
+            client.post(
+                "/api/v1/import/shifts",
+                headers=_auth(org_token),
+                files={"file": ("shifts.csv", shifts_csv, "text/csv")},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/import/volunteers",
+                headers=_auth(org_token),
+                files={"file": ("volunteers.csv", volunteers_csv, "text/csv")},
+            ).status_code
+            == 200
+        )
+
+        auto_res = client.post(
+            "/api/v1/shifts/auto-assign",
+            headers=_auth(org_token),
+            json={"reset_existing": True},
+        )
+        assert auto_res.status_code == 200, auto_res.text
+        auto_body = auto_res.json()
+        assert auto_body["uncovered_shift_ids"] == ["CR1"]
+        assert auto_body["uncovered_shifts_count"] == 1
+
+        shifts_by_id = {
+            s["id"]: s
+            for s in client.get("/api/v1/shifts", headers=_auth(org_token)).json()["items"]
+        }
+        assert len(shifts_by_id["CR2"]["assignments"]) == 1
+        assert len(shifts_by_id["CR3"]["assignments"]) == 1
+        assert len(shifts_by_id["CR1"]["assignments"]) == 1
