@@ -205,3 +205,58 @@ Planned and worked hour totals are rounded to 2 decimals.
 ### 16. `POST /api/v1/dev/reset` (Public dev helper)
 - Resets in-memory fixtures (shifts, volunteers, assignments) to initial state while preserving active auth sessions.
 - `200`: `{ reset: true }`
+
+## M2 Organizer Endpoints
+
+Additive endpoints and fields introduced by `feat/m2-be-organizer`. All existing M0/M1 endpoints and response shapes remain backward compatible.
+
+### Additive Fields on Existing Payloads
+- `ShiftWithAssignments` (`GET /api/v1/shifts`, `GET /api/v1/public/schedule`):
+  - `absent_count: int`
+  - `active_count: int` (`assigned_count - absent_count`)
+  - `is_understaffed_live: bool` (`active_count < min_volunteers`)
+- `Volunteer` / `VolunteerDetail` (when `role == "organizer"` **only**; physically omitted for all other roles):
+  - `is_minor: bool` (`age is not None and age < 18`)
+- `POST /api/v1/shifts/auto-assign`: when `reset_existing: true`, assignments with `checkin_status != "pending"` stay frozen and count toward `max_volunteers` and volunteer overlap checks.
+
+### Additional Error Codes
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 404 | `PREVIEW_NOT_FOUND` | Unknown `preview_id` for CSV import apply |
+| 409 | `SHIFT_EXISTS` | Shift with the requested `id` already exists |
+| 409 | `HAS_CHECKINS` | Operation would affect or remove non-`pending` check-ins without explicit `recalculate_hours` / `archive_if_checked_in` |
+| 409 | `SHIFT_UPDATE_CONFLICT` | Shift edit breaks availability, overlap, or `max_volunteers` (`details.conflicting_volunteer_ids`) |
+| 409 | `DUPLICATE_CONTACT` | Normalized email or phone matches an existing volunteer (`details.existing_volunteer_id`) |
+| 409 | `ACTIVE_SHIFT_CONFLICT` | Availability update leaves assigned shift(s) uncovered (`details.shift_ids`) |
+| 409 | `MERGE_OVERLAP_CONFLICT` | Manual merge involves overlapping or identical shift assignments |
+| 409 | `STALE_PREVIEW` | Database changed between CSV `preview` and `apply` (`details.refreshed_summary`) |
+| 410 | `PREVIEW_EXPIRED` | Import preview exceeded its 30-minute TTL |
+| 422 | `CONFIRMATION_REQUIRED` | `POST /api/v1/event/reset` called without `confirm: true` |
+
+### Endpoints
+
+#### Shift & Volunteer CRUD, Manual Merge, and Event Reset (`organizer` only)
+- `POST /api/v1/shifts` (`201`): create manual shift (`source="manual"`). Body: `{ id, day, start_time, end_time, post_key?, post_name, min_volunteers, max_volunteers }`. Errors: `409 SHIFT_EXISTS`, `422 VALIDATION_ERROR`.
+- `PATCH /api/v1/shifts/{shift_id}` (`200`): edit shift fields; optional `recalculate_hours` and `force_unassign_conflicting` (body or query). Errors: `404 SHIFT_NOT_FOUND`, `409 HAS_CHECKINS`, `409 SHIFT_UPDATE_CONFLICT`, `422 VALIDATION_ERROR`.
+- `DELETE /api/v1/shifts/{shift_id}` (`200`): query `archive_if_checked_in: bool = false`. Archives (`archived=1`) instead of deleting when check-ins exist and flag is true. Returns `{ shift_id, deleted, archived, preserved_checkins }`. Errors: `404 SHIFT_NOT_FOUND`, `409 HAS_CHECKINS`.
+- `POST /api/v1/volunteers` (`201`): create manual volunteer (`source="manual"`, `availability_source="manual"`). Body: `{ full_name, preferred_post?, notes?, availability_slots?, availability_raw?, pii?, allow_duplicate? }`. Errors: `409 DUPLICATE_CONTACT`, `422 VALIDATION_ERROR`.
+- `PATCH /api/v1/volunteers/{volunteer_id}` (`200`): edit metadata, `notes`, `pii`, and/or `availability_slots` (sets `availability_status="valid"` when non-empty and `availability_source="manual"`); optional `force_unassign_conflicting`. Errors: `404 VOLUNTEER_NOT_FOUND`, `409 ACTIVE_SHIFT_CONFLICT`, `409 HAS_CHECKINS`, `422 VALIDATION_ERROR`.
+- `DELETE /api/v1/volunteers/{volunteer_id}` (`200`): query `archive_if_checked_in: bool = false`. Returns `{ volunteer_id, deleted, archived, preserved_checkins }`. Errors: `404 VOLUNTEER_NOT_FOUND`, `409 HAS_CHECKINS`.
+- `POST /api/v1/volunteers/merge` (`200`): body `{ primary_id, secondary_id }`. Atomically merges notes, `all_emails`, missing contact fields, availability slots, and non-conflicting assignments. Returns `{ primary, merged_secondary_id, transferred_assignments }`. Errors: `404 VOLUNTEER_NOT_FOUND`, `409 MERGE_OVERLAP_CONFLICT`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/event/reset` (`200`): body `{ confirm: bool, mode: "empty" | "fixtures" = "empty" }`. Preserves active auth sessions and clears `import_previews`. Errors: `422 CONFIRMATION_REQUIRED`.
+
+#### Claimable Profile Authentication (Public)
+- `POST /api/v1/auth/volunteer-login` (`200`): body `{ identifier: string }` (matches normalized `email`, `all_emails`, or `phone`). Returns `{ token, user }`. Returns identical `401 INVALID_CREDENTIALS` when not found or ambiguous (shared phone).
+- `GET /api/v1/auth/demo-volunteers` (`200`): returns `{ items: Array<{ id, full_name }> }` capped at `25` non-archived volunteers with zero PII fields.
+
+#### Statistics & CSV Exports
+- `GET /api/v1/stats/overview` (`organizer`, `200`): returns `{ total_shifts, covered_shifts, uncovered_shifts, understaffed_live_shifts, total_volunteers, action_required_volunteers, unassigned_volunteers, overloaded_volunteers, attendance_breakdown, total_planned_hours, total_worked_hours, coverage_by_post }`.
+- `GET /api/v1/export/timesheet.csv` (`organizer`, `200`): `text/csv; charset=utf-8` with UTF-8 BOM, attachment `timesheet.csv`, formula-injection sanitized (preserving readable numeric phone numbers). Columns: `volunteer_id,full_name,email,phone,age,shift_id,day,start_time,end_time,post_name,checkin_status,late_minutes,worked_hours`.
+- `GET /api/v1/export/schedule.csv` (Public / any role, `200`): `text/csv; charset=utf-8` with UTF-8 BOM, attachment `schedule.csv`, strictly zero PII. Columns: `shift_id,day,day_label,start_time,end_time,post_name,assigned_count,min_volunteers,max_volunteers,active_count,coverage_status,volunteers`.
+
+#### Two-Step CSV Import (`Preview -> Resolve -> Apply`, `organizer` only)
+- `POST /api/v1/import/shifts/preview` (`200`): multipart `file` + form `mode: "replace" | "merge"` (default `"merge"`). Does not mutate DB. Returns `{ preview_id, mode, expires_at, summary, additions, conflicts, conflicts_total, conflicts_truncated, warnings }` (30-min TTL, conflicts capped at 200). Errors: `400 INVALID_CSV`.
+- `POST /api/v1/import/shifts/apply` (`200`): JSON `{ preview_id, resolutions?: Record<string, "skip" | "overwrite"> }`. Runs atomically under `RLock` with `db_version` check. Returns `{ shifts_count, applied, skipped, warnings }`. Errors: `404 PREVIEW_NOT_FOUND`, `409 STALE_PREVIEW`, `410 PREVIEW_EXPIRED`.
+- `POST /api/v1/import/volunteers/preview` (`200`): multipart `file` + form `mode: "replace" | "merge"` (default `"merge"`). Does not mutate DB. Returns `{ preview_id, mode, expires_at, summary, additions, conflicts, conflicts_total, conflicts_truncated, merged_groups, warnings }` (30-min TTL, conflicts capped at 200). Errors: `400 INVALID_CSV`.
+- `POST /api/v1/import/volunteers/apply` (`200`): JSON `{ preview_id, resolutions?: Record<string, "skip" | "overwrite" | "merge_fields" | "create_new">, split_group_ids?: string[] }`. Runs atomically under `RLock` with `db_version` check; preserves existing `volunteer_id`, assignments, check-ins, and `availability_source="manual"` rows unless `"overwrite"` is explicitly chosen. Returns `{ volunteers_count, applied, skipped, created, updated, warnings }`. Errors: `404 PREVIEW_NOT_FOUND`, `409 STALE_PREVIEW`, `410 PREVIEW_EXPIRED`.
