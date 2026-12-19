@@ -172,6 +172,13 @@ export function ShiftsPage() {
 
   const summary = data?.summary;
   const uncoveredCount = summary?.uncovered_shifts ?? 0;
+  const liveUnderstaffedShifts = useMemo(
+    () =>
+      (data?.items ?? []).filter(
+        (s) => Boolean(s.is_understaffed_live) && (s.absent_count ?? 0) > 0
+      ),
+    [data]
+  );
 
   return (
     <div className="space-y-5">
@@ -194,6 +201,35 @@ export function ShiftsPage() {
         onDismiss={() => setError(null)}
         onRetry={() => void loadShifts()}
       />
+
+      {/* Live understaffed banner triggered by absences */}
+      {liveUnderstaffedShifts.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold">
+              {liveUnderstaffedShifts.length} shift
+              {liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live due to absences
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Active staffing dropped below minimum on:{" "}
+              {liveUnderstaffedShifts
+                .map(
+                  (s) =>
+                    `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
+                )
+                .join(", ")}
+              .
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Uncovered shifts alert banner OR All-covered celebration */}
       {summary && uncoveredCount > 0 ? (
@@ -458,11 +494,11 @@ export function ShiftsPage() {
 
           <div className="rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3.5 text-sm">
             <p className="font-semibold text-[var(--text)]">
-              Reset and reassign all shifts
+              Reset and reassign all pending shifts
             </p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Clears existing shift assignments and recomputes the schedule from
-              scratch.
+              Clears pending assignments and recomputes the schedule from scratch.
+              Checked-in assignments (present, late, absent) stay frozen and count toward capacity and overlap checks.
             </p>
             <Button
               variant="danger"
