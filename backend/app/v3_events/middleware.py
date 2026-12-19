@@ -71,6 +71,19 @@ def _is_middleware_excluded_path(path: str) -> bool:
         return False
     if path == f"{API_PREFIX}/events" or path.startswith(f"{API_PREFIX}/events/"):
         return True
+    # V3 Wave 2/3 global (non-event-scoped) prefixes
+    if path == f"{API_PREFIX}/charter":
+        return True
+    if path == f"{API_PREFIX}/complaints" or path.startswith(f"{API_PREFIX}/complaints/"):
+        return True
+    if path == f"{API_PREFIX}/trainings" or path.startswith(f"{API_PREFIX}/trainings/"):
+        return True
+    if path.startswith(f"{API_PREFIX}/staff/"):
+        return True
+    if path.startswith(f"{API_PREFIX}/community/"):
+        return True
+    if path == f"{API_PREFIX}/volunteer/me/certificate":
+        return True
     return False
 
 
@@ -78,6 +91,9 @@ def _is_staff_check_exempt_path(path: str) -> bool:
     if path in _PUBLIC_OR_AUTH_EXACT_PATHS:
         return True
     if path.startswith(f"{API_PREFIX}/auth/"):
+        return True
+    # Dossier performs its own organizer event_staff scoping in V3GovernanceService
+    if path.startswith(f"{API_PREFIX}/volunteers/") and path.endswith("/dossier"):
         return True
     return False
 
