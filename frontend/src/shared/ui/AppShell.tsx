@@ -1,30 +1,74 @@
+import type { ReactNode } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import {
+  Calendar,
+  CalendarCheck,
+  CheckSquare,
+  ClipboardList,
+  LogIn,
+  LogOut,
+  Radio,
+  Upload,
+} from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { Role } from "../types/api";
 
 interface NavItem {
   to: string;
   label: string;
+  icon: ReactNode;
 }
 
 const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
   organizer: [
-    { to: "/import", label: "Import" },
-    { to: "/shifts", label: "Shifts" },
-    { to: "/checkin", label: "Check-in" },
-    { to: "/schedule", label: "Public" },
+    { to: "/import", label: "Import", icon: <Upload className="h-4 w-4" /> },
+    {
+      to: "/shifts",
+      label: "Shifts",
+      icon: <ClipboardList className="h-4 w-4" />,
+    },
+    {
+      to: "/checkin",
+      label: "Check-in",
+      icon: <CheckSquare className="h-4 w-4" />,
+    },
+    {
+      to: "/schedule",
+      label: "Schedule",
+      icon: <Calendar className="h-4 w-4" />,
+    },
   ],
   coordinator: [
-    { to: "/checkin", label: "Check-in" },
-    { to: "/schedule", label: "Public" },
+    {
+      to: "/checkin",
+      label: "Check-in",
+      icon: <CheckSquare className="h-4 w-4" />,
+    },
+    {
+      to: "/schedule",
+      label: "Schedule",
+      icon: <Calendar className="h-4 w-4" />,
+    },
   ],
   volunteer: [
-    { to: "/my-schedule", label: "My Shifts" },
-    { to: "/schedule", label: "Public" },
+    {
+      to: "/my-schedule",
+      label: "My Shifts",
+      icon: <CalendarCheck className="h-4 w-4" />,
+    },
+    {
+      to: "/schedule",
+      label: "Schedule",
+      icon: <Calendar className="h-4 w-4" />,
+    },
   ],
   public: [
-    { to: "/schedule", label: "Public Schedule" },
-    { to: "/login", label: "Sign In" },
+    {
+      to: "/schedule",
+      label: "Schedule",
+      icon: <Calendar className="h-4 w-4" />,
+    },
+    { to: "/login", label: "Sign In", icon: <LogIn className="h-4 w-4" /> },
   ],
 };
 
@@ -47,17 +91,23 @@ export function AppShell() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2">
-          <div className="flex min-w-0 items-center gap-3">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <header className="no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/schedule"
-              className="flex min-h-[44px] items-center text-base font-bold tracking-tight text-slate-900"
+              className="flex min-h-[44px] items-center gap-2 truncate text-base font-bold tracking-tight text-[var(--text)]"
             >
-              Event Shifts
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                aria-hidden="true"
+              >
+                <Radio className="h-4 w-4" />
+              </span>
+              <span className="truncate">Event Shifts</span>
             </Link>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+            <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
               {ROLE_LABELS[roleKey]}
             </span>
           </div>
@@ -71,64 +121,80 @@ export function AppShell() {
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `inline-flex min-h-[44px] items-center rounded-lg px-3 text-base font-medium transition ${
+                  `inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] px-3.5 text-sm font-semibold transition-colors ${
                     isActive
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-700 hover:bg-slate-100"
+                      ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
                   }`
                 }
               >
-                {item.label}
+                <span aria-hidden="true">{item.icon}</span>
+                <span>{item.label}</span>
               </NavLink>
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {user ? (
               <button
                 type="button"
-                onClick={handleLogout}
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3 text-base font-medium text-slate-800 hover:bg-slate-100"
+                onClick={() => void handleLogout()}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)] active:scale-[0.985]"
               >
-                Sign Out
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>Sign Out</span>
               </button>
             ) : (
               <Link
                 to="/login"
-                className="inline-flex min-h-[44px] items-center rounded-lg bg-slate-900 px-4 text-base font-medium text-white hover:bg-slate-800"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent)] px-3.5 text-sm font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] active:scale-[0.985]"
               >
-                Sign In
+                <LogIn className="h-4 w-4" aria-hidden="true" />
+                <span>Sign In</span>
               </Link>
             )}
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 pb-24 md:pb-8">
+      <main className="mx-auto max-w-5xl px-3 py-5 pb-24 sm:px-4 md:py-7 md:pb-12">
         <Outlet />
       </main>
 
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white md:hidden"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md md:hidden"
       >
         <div
           className="grid"
-          style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+          }}
         >
           {items.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
-                `flex min-h-[52px] items-center justify-center px-1 text-center text-sm font-medium transition ${
+                `relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 text-center text-xs font-medium transition-colors ${
                   isActive
-                    ? "bg-slate-100 text-slate-900 font-semibold"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-[var(--accent-soft)]/50 font-semibold text-[var(--accent)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text)]"
                 }`
               }
             >
-              {item.label}
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <span
+                      className="absolute inset-x-3 top-0 h-0.5 rounded-b-full bg-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span aria-hidden="true">{item.icon}</span>
+                  <span className="truncate">{item.label}</span>
+                </>
+              )}
             </NavLink>
           ))}
         </div>

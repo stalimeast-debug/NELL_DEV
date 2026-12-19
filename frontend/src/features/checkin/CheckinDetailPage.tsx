@@ -1,22 +1,88 @@
-// M0 live-wired stub — replace/expand in feat/mobile-checkin
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  QrCode,
+  RotateCcw,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { checkin, listShifts } from "../../shared/api/endpoints";
-import type { CheckinStatus, ShiftWithAssignments } from "../../shared/types/api";
-import { ErrorBanner } from "../../shared/ui/ErrorBanner";
+import type {
+  Assignment,
+  CheckinStatus,
+  ShiftWithAssignments,
+} from "../../shared/types/api";
+import { Button } from "../../shared/ui/Button";
+import { Card, type CardAccent } from "../../shared/ui/Card";
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { Input } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
+import { useToast } from "../../shared/ui/ToastProvider";
+import { formatHours, formatTime } from "../../shared/utils/format";
+import { QrCheckinModal } from "./QrCheckinModal";
+
+const LATE_MINUTE_CHIPS = [5, 10, 15, 30, 45, 60] as const;
+
+const STATUS_FILTER_OPTIONS: Array<{
+  value: CheckinStatus | "all";
+  label: string;
+}> = [
+  { value: "all", label: "All" },
+  { value: "pending", label: "Pending" },
+  { value: "present", label: "Present" },
+  { value: "late", label: "Late" },
+  { value: "absent", label: "Absent" },
+];
+
+function checkinCardAccent(status: CheckinStatus): CardAccent {
+  switch (status) {
+    case "present":
+      return "success";
+    case "late":
+      return "warning";
+    case "absent":
+      return "danger";
+    case "pending":
+      return "neutral";
+  }
+}
 
 export function CheckinDetailPage() {
   const { shiftId = "" } = useParams();
+  const toast = useToast();
+
   const [shift, setShift] = useState<ShiftWithAssignments | null>(null);
   const [eventHours, setEventHours] = useState<number | null>(null);
+  const [volunteerTotals, setVolunteerTotals] = useState<Record<string, number>>(
+    {}
+  );
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
+  // Filters
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<CheckinStatus | "all">("all");
+
+  // Inline late-minute adjustment controls
+  const [openLateId, setOpenLateId] = useState<string | null>(null);
+  const [customLateByVol, setCustomLateByVol] = useState<Record<string, string>>(
+    {}
+  );
+
+  // QR modal
+  const [qrOpen, setQrOpen] = useState(false);
+
   const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await listShifts();
       setShift(res.items.find((s) => s.id === shiftId) ?? null);
@@ -31,87 +97,501 @@ export function CheckinDetailPage() {
     void load();
   }, [load]);
 
-  const mark = async (volunteerId: string, status: CheckinStatus) => {
-    setError(null);
-    setBusyId(volunteerId);
-    try {
-      const payload =
-        status === "late"
-          ? { checkin_status: status, late_minutes: 15 }
-          : { checkin_status: status };
-      const res = await checkin(shiftId, volunteerId, payload);
-      setEventHours(res.event_total_worked_hours);
-      setShift((prev) =>
-        prev
-          ? {
-              ...prev,
-              assignments: prev.assignments.map((a) =>
-                a.volunteer_id === volunteerId ? res.assignment : a
-              ),
-            }
-          : prev
-      );
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusyId(null);
+  const submitCheckin = useCallback(
+    async (
+      assignment: Assignment,
+      status: CheckinStatus,
+      lateMinutes?: number,
+      options?: { fromQr?: boolean }
+    ) => {
+      setError(null);
+      setBusyId(assignment.volunteer_id);
+      try {
+        const payload =
+          status === "late"
+            ? { checkin_status: status, late_minutes: lateMinutes ?? 15 }
+            : { checkin_status: status };
+        const res = await checkin(shiftId, assignment.volunteer_id, payload);
+
+        setEventHours(res.event_total_worked_hours);
+        setVolunteerTotals((prev) => ({
+          ...prev,
+          [assignment.volunteer_id]: res.volunteer_total_worked_hours,
+        }));
+        setShift((prev) =>
+          prev
+            ? {
+                ...prev,
+                assignments: prev.assignments.map((a) =>
+                  a.volunteer_id === assignment.volunteer_id ? res.assignment : a
+                ),
+              }
+            : prev
+        );
+
+        if (status === "late") {
+          setOpenLateId(assignment.volunteer_id);
+          setCustomLateByVol((prev) => ({
+            ...prev,
+            [assignment.volunteer_id]: String(res.assignment.late_minutes),
+          }));
+        } else if (openLateId === assignment.volunteer_id) {
+          setOpenLateId(null);
+        }
+
+        if (options?.fromQr && status === "present") {
+          toast.success(`${assignment.volunteer_name} checked in as Present`, {
+            label: "Mark Late",
+            onClick: () => {
+              void submitCheckin(res.assignment, "late", 15);
+            },
+          });
+        } else {
+          const statusText =
+            status === "late"
+              ? `Late (${res.assignment.late_minutes} min)`
+              : status.charAt(0).toUpperCase() + status.slice(1);
+          toast.success(
+            `${assignment.volunteer_name}: ${statusText} (${formatHours(
+              res.assignment.worked_hours
+            )})`
+          );
+        }
+      } catch (err) {
+        setError(err);
+        toast.error(extractErrorMessage(err));
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [shiftId, openLateId, toast]
+  );
+
+  const stats = useMemo(() => {
+    const list = shift?.assignments ?? [];
+    let present = 0;
+    let late = 0;
+    let absent = 0;
+    let pending = 0;
+    let shiftWorkedHours = 0;
+
+    for (const a of list) {
+      shiftWorkedHours += a.worked_hours;
+      if (a.checkin_status === "present") present += 1;
+      else if (a.checkin_status === "late") late += 1;
+      else if (a.checkin_status === "absent") absent += 1;
+      else pending += 1;
     }
-  };
+
+    const total = list.length;
+    const marked = present + late + absent;
+    const pct = total > 0 ? Math.round((marked / total) * 100) : 0;
+
+    return {
+      present,
+      late,
+      absent,
+      pending,
+      total,
+      marked,
+      pct,
+      shiftWorkedHours: Math.round(shiftWorkedHours * 100) / 100,
+    };
+  }, [shift]);
+
+  const filteredAssignments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (shift?.assignments ?? []).filter((a) => {
+      if (statusFilter !== "all" && a.checkin_status !== statusFilter) {
+        return false;
+      }
+      if (q && !a.volunteer_name.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [shift, search, statusFilter]);
 
   if (loading) return <LoadingState label="Loading shift roster..." />;
 
   return (
-    <div className="space-y-4">
+    <div className="animate-ui-in space-y-4">
       <PageHeader
         title={shift ? `${shift.id} · ${shift.post_name}` : `Shift ${shiftId}`}
         subtitle={
           shift
-            ? `${shift.day_label} ${shift.start_time}–${shift.end_time} (${shift.duration_hours}h)`
+            ? `${shift.day_label} · ${shift.start_time}–${shift.end_time} (${formatHours(
+                shift.duration_hours
+              )})`
             : "Shift not found."
         }
         actions={
-          <Link to="/checkin" className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 text-base font-medium text-slate-800 hover:bg-slate-100">
-            All shifts
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {shift && (
+              <Button
+                variant="primary"
+                leftIcon={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setQrOpen(true)}
+              >
+                Scan QR
+              </Button>
+            )}
+            <Link
+              to="/checkin"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>All shifts</span>
+            </Link>
+          </div>
         }
       />
-      <ErrorBanner error={error} onDismiss={() => setError(null)} />
-      {eventHours !== null && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-base text-emerald-900">
-          Updated event worked hours: <strong>{eventHours}h</strong>
-        </div>
-      )}
-      {shift && shift.assignments.length === 0 && (
-        <p className="rounded-xl border border-slate-200 bg-white p-4 text-base text-slate-600">
-          No volunteers assigned to this shift yet.
-        </p>
-      )}
-      <div className="space-y-3">
-        {shift?.assignments.map((a) => (
-          <div key={a.volunteer_id} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-base font-semibold text-slate-900">{a.volunteer_name}</p>
-                <p className="text-sm text-slate-600">
-                  Worked: {a.worked_hours}h{a.late_minutes > 0 ? ` (late ${a.late_minutes} min)` : ""}
+
+      <ErrorBanner
+        error={error}
+        onDismiss={() => setError(null)}
+        onRetry={() => void load()}
+      />
+
+      {!shift ? (
+        <EmptyState
+          icon={<Users className="h-5 w-5" />}
+          title={`Shift ${shiftId} was not found`}
+          description="Return to the check-in list to pick an active shift."
+          action={
+            <Link
+              to="/checkin"
+              className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)]"
+            >
+              Back to shifts
+            </Link>
+          }
+        />
+      ) : (
+        <>
+          {/* Compact Field Dispatch Progress Console */}
+          <Card padding="md" className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex items-baseline gap-2">
+                <span className="text-xl font-bold tabular-nums text-[var(--text)]">
+                  {stats.marked}/{stats.total}
+                </span>
+                <span className="text-sm font-medium text-[var(--text-muted)]">
+                  checked in ({stats.pct}%)
+                </span>
+              </div>
+              <div className="text-right text-sm tabular-nums">
+                <span className="font-bold text-[var(--text)]">
+                  {formatHours(stats.shiftWorkedHours)}
+                </span>{" "}
+                <span className="text-[var(--text-muted)]">shift</span>
+                {eventHours !== null && (
+                  <span className="ml-2 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--success)]">
+                    Event: {formatHours(eventHours)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+              <div
+                className="h-full rounded-full bg-[var(--success)] transition-all duration-300"
+                style={{ width: `${stats.pct}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-4 gap-2 pt-0.5 text-center">
+              <div className="rounded-[var(--radius-sm)] border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-1.5">
+                <p className="text-base font-bold tabular-nums text-[var(--success)]">
+                  {stats.present}
+                </p>
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Present
                 </p>
               </div>
-              <StatusBadge status={a.checkin_status} />
+              <div className="rounded-[var(--radius-sm)] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-1.5">
+                <p className="text-base font-bold tabular-nums text-[var(--warning)]">
+                  {stats.late}
+                </p>
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Late
+                </p>
+              </div>
+              <div className="rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-1.5">
+                <p className="text-base font-bold tabular-nums text-[var(--danger)]">
+                  {stats.absent}
+                </p>
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Absent
+                </p>
+              </div>
+              <div className="rounded-[var(--radius-sm)] border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-1.5">
+                <p className="text-base font-bold tabular-nums text-[var(--text)]">
+                  {stats.pending}
+                </p>
+                <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Pending
+                </p>
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button type="button" disabled={busyId === a.volunteer_id} onClick={() => void mark(a.volunteer_id, "present")} className="min-h-[44px] rounded-lg bg-emerald-600 px-2 text-base font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
-                Present
-              </button>
-              <button type="button" disabled={busyId === a.volunteer_id} onClick={() => void mark(a.volunteer_id, "late")} className="min-h-[44px] rounded-lg bg-amber-500 px-2 text-base font-semibold text-white hover:bg-amber-600 disabled:opacity-60">
-                Late (15m)
-              </button>
-              <button type="button" disabled={busyId === a.volunteer_id} onClick={() => void mark(a.volunteer_id, "absent")} className="min-h-[44px] rounded-lg bg-rose-600 px-2 text-base font-semibold text-white hover:bg-rose-700 disabled:opacity-60">
-                Absent
-              </button>
+          </Card>
+
+          {/* Search & Status Filters */}
+          {shift.assignments.length > 0 && (
+            <Card padding="sm" className="space-y-3">
+              <Input
+                id="checkin-roster-search"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search volunteer by name..."
+                aria-label="Search volunteer by name"
+                leftIcon={<Search className="h-4 w-4" />}
+              />
+
+              <div className="flex flex-wrap gap-2">
+                {STATUS_FILTER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setStatusFilter(opt.value)}
+                    className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 text-sm font-semibold transition-colors ${
+                      statusFilter === opt.value
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {/* Roster Cards */}
+          {shift.assignments.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-5 w-5" />}
+              title="No volunteers assigned to this shift"
+              description="Once an organizer assigns volunteers to this shift, they will appear here for check-in."
+            />
+          ) : filteredAssignments.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-5 w-5" />}
+              title="No matching volunteers"
+              description="Clear the search text or choose All to view the full roster."
+              action={
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {filteredAssignments.map((a) => {
+                const isBusy = busyId === a.volunteer_id;
+                const checkedAt = formatTime(a.checked_in_at);
+                const volunteerTotal = volunteerTotals[a.volunteer_id];
+                const showLateChips =
+                  a.checkin_status === "late" || openLateId === a.volunteer_id;
+                const customInputValue =
+                  customLateByVol[a.volunteer_id] ??
+                  String(a.late_minutes > 0 ? a.late_minutes : 15);
+
+                return (
+                  <Card
+                    key={a.volunteer_id}
+                    padding="md"
+                    accent={checkinCardAccent(a.checkin_status)}
+                    className="space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-base font-bold text-[var(--text)]">
+                          {a.volunteer_name}
+                        </p>
+                        <p className="mt-0.5 text-sm tabular-nums text-[var(--text-muted)]">
+                          Worked:{" "}
+                          <strong className="text-[var(--text)]">
+                            {formatHours(a.worked_hours)}
+                          </strong>
+                          {a.late_minutes > 0
+                            ? ` · Late ${a.late_minutes} min`
+                            : ""}
+                          {checkedAt ? ` · ${checkedAt}` : ""}
+                        </p>
+                        {volunteerTotal !== undefined && (
+                          <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--success)]">
+                            Volunteer total worked:{" "}
+                            {formatHours(volunteerTotal)}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <StatusBadge status={a.checkin_status} />
+                        {a.checkin_status !== "pending" && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void submitCheckin(a, "pending")}
+                            className="inline-flex min-h-[44px] items-center gap-1 px-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3 equal 1-tap tactile buttons (>= 50px height) */}
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-pressed={a.checkin_status === "present"}
+                        onClick={() => void submitCheckin(a, "present")}
+                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                          a.checkin_status === "present"
+                            ? "border-[var(--success)] bg-[var(--success)] text-white"
+                            : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)] hover:brightness-95"
+                        }`}
+                      >
+                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Present</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-pressed={a.checkin_status === "late"}
+                        onClick={() =>
+                          void submitCheckin(
+                            a,
+                            "late",
+                            a.late_minutes > 0 ? a.late_minutes : 15
+                          )
+                        }
+                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                          a.checkin_status === "late"
+                            ? "border-[var(--warning)] bg-[var(--warning)] text-white"
+                            : "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] hover:brightness-95"
+                        }`}
+                      >
+                        <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Late</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-pressed={a.checkin_status === "absent"}
+                        onClick={() => void submitCheckin(a, "absent")}
+                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                          a.checkin_status === "absent"
+                            ? "border-[var(--danger)] bg-[var(--danger)] text-white"
+                            : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)] hover:brightness-95"
+                        }`}
+                      >
+                        <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>Absent</span>
+                      </button>
+                    </div>
+
+                    {/* Inline late-minute quick adjustment chips */}
+                    {showLateChips && (
+                      <div className="animate-ui-in space-y-2.5 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3">
+                        <p className="text-xs font-bold uppercase tracking-wide text-[var(--warning)]">
+                          Adjust late minutes
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                          {LATE_MINUTE_CHIPS.map((mins) => {
+                            const selected =
+                              a.checkin_status === "late" &&
+                              a.late_minutes === mins;
+                            return (
+                              <button
+                                key={mins}
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void submitCheckin(a, "late", mins)
+                                }
+                                className={`min-h-[44px] rounded-[var(--radius-sm)] border font-mono text-sm font-semibold tabular-nums transition-colors disabled:opacity-55 ${
+                                  selected
+                                    ? "border-[var(--warning)] bg-[var(--warning)] text-white"
+                                    : "border-[var(--warning-border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                                }`}
+                              >
+                                {mins}m
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const parsed = Math.max(
+                              0,
+                              Math.round(Number(customInputValue) || 0)
+                            );
+                            void submitCheckin(a, "late", parsed);
+                          }}
+                          className="flex flex-wrap items-center gap-2"
+                        >
+                          <input
+                            type="number"
+                            min={0}
+                            max={480}
+                            step={1}
+                            value={customInputValue}
+                            onChange={(e) =>
+                              setCustomLateByVol((prev) => ({
+                                ...prev,
+                                [a.volunteer_id]: e.target.value,
+                              }))
+                            }
+                            aria-label={`Custom late minutes for ${a.volunteer_name}`}
+                            className="min-h-[44px] w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-mono text-base tabular-nums text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                          />
+                          <span className="text-sm text-[var(--text-muted)]">
+                            min
+                          </span>
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            size="sm"
+                            loading={isBusy}
+                            className="ml-auto"
+                          >
+                            Apply
+                          </Button>
+                        </form>
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
-          </div>
-        ))}
-      </div>
+          )}
+
+          <QrCheckinModal
+            open={qrOpen}
+            shift={shift}
+            onClose={() => setQrOpen(false)}
+            onMatchVolunteer={(assignment) =>
+              submitCheckin(assignment, "present", undefined, { fromQr: true })
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

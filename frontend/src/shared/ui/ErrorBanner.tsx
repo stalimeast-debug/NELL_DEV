@@ -1,46 +1,64 @@
+import { AlertCircle, RefreshCw, X } from "lucide-react";
 import { ApiError } from "../api/client";
 
 export interface ErrorBannerProps {
   error: unknown;
   onDismiss?: () => void;
+  onRetry?: () => void;
 }
 
-export function ErrorBanner({ error, onDismiss }: ErrorBannerProps) {
+export function extractErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message || "Request failed. Please try again.";
+  }
+  if (error instanceof Error) {
+    return error.message || "Something went wrong. Please try again.";
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+export function ErrorBanner({ error, onDismiss, onRetry }: ErrorBannerProps) {
   if (!error) return null;
 
-  let code: string | null = null;
-  let message = "Something went wrong. Please try again.";
-
-  if (error instanceof ApiError) {
-    code = error.code;
-    message = error.message;
-  } else if (error instanceof Error) {
-    message = error.message;
-  } else if (typeof error === "string") {
-    message = error;
-  }
+  const message = extractErrorMessage(error);
 
   return (
     <div
       role="alert"
-      className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-900"
+      className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[var(--danger)] sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="min-w-0 text-base">
-        {code && (
-          <span className="mr-2 inline-block rounded bg-rose-200/70 px-1.5 py-0.5 text-xs font-semibold text-rose-900">
-            {code}
-          </span>
-        )}
-        <span>{message}</span>
+      <div className="flex min-w-0 items-start gap-2.5 text-sm sm:text-base">
+        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        <p className="min-w-0 break-words leading-snug text-[var(--text)]">
+          {message}
+        </p>
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg px-2 text-sm font-medium text-rose-800 hover:bg-rose-100"
-        >
-          Dismiss
-        </button>
+      {(onRetry || onDismiss) && (
+        <div className="flex shrink-0 items-center gap-2">
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--danger)] hover:bg-[var(--surface-subtle)]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+          )}
+          {onDismiss && (
+            <button
+              type="button"
+              onClick={onDismiss}
+              aria-label="Dismiss error"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] text-[var(--danger)] hover:bg-black/5"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
