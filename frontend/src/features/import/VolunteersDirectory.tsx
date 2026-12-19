@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { GitMerge, Mail, Pencil, Phone, Plus, Search, Users } from "lucide-react";
+import { Link } from "react-router-dom";
+import {
+  FileBadge2,
+  GitMerge,
+  Mail,
+  Pencil,
+  Phone,
+  Plus,
+  Search,
+  Users,
+} from "lucide-react";
 import { getVolunteer } from "../../shared/api/endpoints";
 import type {
   AvailabilityStatus,
@@ -197,13 +207,15 @@ export function VolunteersDirectory({
       ) : (
         <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
           {volunteers.map((v) => (
-            <button
+            <div
               key={v.id}
-              type="button"
-              onClick={() => void openProfile(v)}
-              className="flex min-h-[64px] w-full flex-col gap-2 bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)] sm:flex-row sm:items-start sm:justify-between sm:p-4"
+              className="flex min-h-[64px] w-full flex-col gap-2 bg-[var(--surface)] p-3.5 transition-colors hover:bg-[var(--surface-subtle)] sm:flex-row sm:items-start sm:justify-between sm:p-4"
             >
-              <div className="min-w-0 flex-1 space-y-1.5">
+              <button
+                type="button"
+                onClick={() => void openProfile(v)}
+                className="min-w-0 flex-1 space-y-1.5 text-left"
+              >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-base font-semibold text-[var(--text)]">
                     {v.full_name}
@@ -277,18 +289,27 @@ export function VolunteersDirectory({
                     </span>
                   ))}
                 </div>
-              </div>
+              </button>
 
-              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] pt-2 text-xs sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
-                <span className="text-sm font-semibold text-[var(--text)]">
-                  {v.assigned_shift_ids.length} shift
-                  {v.assigned_shift_ids.length === 1 ? "" : "s"}
-                </span>
-                <span className="text-[var(--text-muted)]">
-                  {formatHours(v.total_worked_hours)} worked
-                </span>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                <div className="flex items-center gap-3 sm:flex-col sm:items-end sm:gap-0.5">
+                  <span className="text-sm font-semibold text-[var(--text)]">
+                    {v.assigned_shift_ids.length} shift
+                    {v.assigned_shift_ids.length === 1 ? "" : "s"}
+                  </span>
+                  <span className="text-[var(--text-muted)]">
+                    {formatHours(v.total_worked_hours)} worked
+                  </span>
+                </div>
+                <Link
+                  to={`/dossier/${encodeURIComponent(v.id)}`}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"
+                >
+                  <FileBadge2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Dossier</span>
+                </Link>
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}
