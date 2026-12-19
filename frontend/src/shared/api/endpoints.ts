@@ -1,6 +1,11 @@
 // Typed wrappers for all 15 /api/v1 contract endpoints plus devReset().
 
 import type {
+  AccountCreateRequest,
+  AccountsImportReport,
+  AccountsListResponse,
+  AccountStatus,
+  AccountUpdateRequest,
   AssignResponse,
   AutoAssignRequest,
   AutoAssignResult,
@@ -15,9 +20,18 @@ import type {
   DemoVolunteersResponse,
   DropShiftRequest,
   DropShiftResponse,
+  EventApproveRequest,
+  EventCreateRequest,
+  EventDeleteResponse,
+  EventDetail,
+  EventEnrollResponse,
   EventLogResponse,
   EventResetRequest,
   EventResetResponse,
+  EventsListResponse,
+  EventStaffPutRequest,
+  EventStatus,
+  EventUpdateRequest,
   ImportReport,
   ImportShiftsReport,
   LoginRequest,
@@ -26,8 +40,11 @@ import type {
   NotificationItem,
   NotificationsResponse,
   OpenShiftsResponse,
+  PlatformAccount,
+  PromoteAccountResponse,
   PublicScheduleResponse,
   ReadAllNotificationsResponse,
+  Role,
   ShiftCreateRequest,
   ShiftsApplyRequest,
   ShiftsApplyResponse,
@@ -459,4 +476,151 @@ export function listEventLog(params?: {
   return apiRequest<EventLogResponse>("/events/log", {
     query: params,
   });
+}
+
+// --- V3 Wave 1: Admin Account Management (Variant A) ---
+
+export interface ListAccountsParams {
+  role?: Role;
+  status?: AccountStatus;
+  search?: string;
+  limit?: number;
+}
+
+export function listAccounts(
+  params?: ListAccountsParams
+): Promise<AccountsListResponse> {
+  return apiRequest<AccountsListResponse>("/admin/accounts", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function createAccount(
+  payload: AccountCreateRequest
+): Promise<PlatformAccount> {
+  return apiRequest<PlatformAccount>("/admin/accounts", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function updateAccount(
+  accountId: string,
+  payload: AccountUpdateRequest
+): Promise<PlatformAccount> {
+  return apiRequest<PlatformAccount>(
+    `/admin/accounts/${encodeURIComponent(accountId)}`,
+    {
+      method: "PATCH",
+      json: payload,
+    }
+  );
+}
+
+export function importAccountsCsv(file: File): Promise<AccountsImportReport> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiRequest<AccountsImportReport>("/admin/accounts/import", {
+    method: "POST",
+    formData,
+  });
+}
+
+export function promoteGuestVolunteer(
+  eventId: string,
+  volunteerId: string
+): Promise<PromoteAccountResponse> {
+  return apiRequest<PromoteAccountResponse>(
+    `/admin/events/${encodeURIComponent(eventId)}/volunteers/${encodeURIComponent(volunteerId)}/promote-account`,
+    { method: "POST" }
+  );
+}
+
+// --- V3 Wave 1: Events Catalog, Editing, Approval & Enrollment ---
+
+export interface ListEventsParams {
+  search?: string;
+  location?: string;
+  day?: DayCode;
+  category?: string;
+  beginner_friendly?: boolean;
+  status?: EventStatus;
+}
+
+export function listEvents(
+  params?: ListEventsParams
+): Promise<EventsListResponse> {
+  return apiRequest<EventsListResponse>("/events", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function getEvent(eventId: string): Promise<EventDetail> {
+  return apiRequest<EventDetail>(`/events/${encodeURIComponent(eventId)}`);
+}
+
+export function createEvent(payload: EventCreateRequest): Promise<EventDetail> {
+  return apiRequest<EventDetail>("/events", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function updateEvent(
+  eventId: string,
+  payload: EventUpdateRequest
+): Promise<EventDetail> {
+  return apiRequest<EventDetail>(`/events/${encodeURIComponent(eventId)}`, {
+    method: "PATCH",
+    json: payload,
+  });
+}
+
+export function deleteEvent(eventId: string): Promise<EventDeleteResponse> {
+  return apiRequest<EventDeleteResponse>(
+    `/events/${encodeURIComponent(eventId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function approveEvent(
+  eventId: string,
+  payload: EventApproveRequest
+): Promise<EventDetail> {
+  return apiRequest<EventDetail>(
+    `/admin/events/${encodeURIComponent(eventId)}/approve`,
+    {
+      method: "POST",
+      json: payload,
+    }
+  );
+}
+
+export function setEventStaff(
+  eventId: string,
+  payload: EventStaffPutRequest
+): Promise<EventDetail> {
+  return apiRequest<EventDetail>(
+    `/events/${encodeURIComponent(eventId)}/staff`,
+    {
+      method: "PUT",
+      json: payload,
+    }
+  );
+}
+
+export function enrollInEvent(eventId: string): Promise<EventEnrollResponse> {
+  return apiRequest<EventEnrollResponse>(
+    `/events/${encodeURIComponent(eventId)}/enroll`,
+    { method: "POST" }
+  );
+}
+
+export function unenrollFromEvent(
+  eventId: string
+): Promise<EventEnrollResponse> {
+  return apiRequest<EventEnrollResponse>(
+    `/events/${encodeURIComponent(eventId)}/enroll`,
+    { method: "DELETE" }
+  );
 }

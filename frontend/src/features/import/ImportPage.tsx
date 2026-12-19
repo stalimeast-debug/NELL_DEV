@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
+  Compass,
   Download,
   FileSpreadsheet,
   Pencil,
@@ -15,6 +17,7 @@ import {
   listVolunteers,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
+import { useActiveEvent } from "../../shared/auth/EventContext";
 import type {
   AvailabilityStatus,
   DayCode,
@@ -52,6 +55,7 @@ const ACTION_REQUIRED_STATUSES = new Set(["unknown", "empty", "out_of_event"]);
 
 export function ImportPage() {
   const { user } = useAuth();
+  const { activeEventId, activeEventTitle } = useActiveEvent();
   const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<ConsoleTab>("directory");
@@ -121,7 +125,7 @@ export function ImportPage() {
     } finally {
       setLoadingList(false);
     }
-  }, [debouncedSearch, availabilityStatus, selectedDay]);
+  }, [debouncedSearch, availabilityStatus, selectedDay, activeEventId]);
 
   const loadAllVolunteers = useCallback(async () => {
     try {
@@ -130,7 +134,7 @@ export function ImportPage() {
     } catch {
       // Directory fetch surfaces visible errors.
     }
-  }, []);
+  }, [activeEventId]);
 
   const loadShifts = useCallback(async () => {
     setLoadingShifts(true);
@@ -142,7 +146,7 @@ export function ImportPage() {
     } finally {
       setLoadingShifts(false);
     }
-  }, []);
+  }, [activeEventId]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadVolunteers(), loadAllVolunteers(), loadShifts()]);
@@ -271,6 +275,28 @@ export function ImportPage() {
         onDismiss={() => setError(null)}
         onRetry={() => void refreshAll()}
       />
+
+      {/* Active Event Workspace Indicator */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
+          <Compass className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <span>Active event:</span>
+          <strong className="text-[var(--text)]">
+            {activeEventTitle ?? activeEventId}
+          </strong>
+          {activeEventTitle && (
+            <span className="font-mono text-[var(--text-subtle)]">
+              ({activeEventId})
+            </span>
+          )}
+        </span>
+        <Link
+          to="/events"
+          className="inline-flex min-h-[44px] items-center font-semibold text-[var(--accent)] hover:underline sm:min-h-0"
+        >
+          Switch event
+        </Link>
+      </div>
 
       <CsvUploadPanel
         uploadingShifts={uploadingShifts}
