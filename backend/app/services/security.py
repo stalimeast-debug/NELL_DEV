@@ -1,0 +1,104 @@
+"""Authentication, RBAC checks, and server-side PII stripping service."""
+
+from __future__ import annotations
+
+import secrets
+from typing import Any, Optional
+
+from app.config import ACCOUNTS_BY_USERNAME, DemoAccount, STATIC_TOKENS
+from app.domain.errors import (
+    ForbiddenError,
+    InvalidCredentialsError,
+    UnauthorizedError,
+)
+from app.domain.models import Role, UserContext, Volunteer
+from app.repositories.port import StoragePort
+from app.services.serialization import slot_to_dict
+
+
+def _account_to_context(account: DemoAccount) -> UserContext:
+    return UserContext(
+        id=account.username,
+        display_name=account.display_name,
+        role=account.role,
+        volunteer_id=account.volunteer_id,
+    )
+
+
+class SecurityService:
+    """Implements SecurityServicePort over a StoragePort session store."""
+
+    def __init__(self, repo: StoragePort) -> None:
+        self._repo = repo
+
+    def login(self, username: str, password: str) -> tuple[str, UserContext]:
+        account = ACCOUNTS_BY_USERNAME.get(username)
+        if account is None or account.password != password:
+            raise InvalidCredentialsError(
+                "Invalid username or password. Please check your credentials and try again."
+            )
+        token = secrets.token_urlsafe(24)
+        user = _account_to_context(account)
+        self._repo.save_session(token, user)
+        return token, user
+
+    def resolve_user(self, token: Optional[str]) -> UserContext:
+        if not token:
+            raise UnauthorizedError("Please sign in to access this resource.")
+        user = self._repo.get_session(token)
+        if user is not None:
+            return user
+        static_account = STATIC_TOKENS.get(token)
+        if static_account is not None:
+            return _account_to_context(static_account)
+        raise UnauthorizedError(
+            "Your session token is invalid or has expired. Please sign in again."
+        )
+
+    def logout(self, token: str) -> None:
+        self._repo.delete_session(token)
+
+    def assert_role(self, user: UserContext, *allowed: Role) -> None:
+        allowed_set = set(allowed)
+        if user.role not in allowed_set:
+            raise ForbiddenError(
+                "You do not have permission to perform this action with your current role.",
+                {
+                    "required_roles": sorted(r.value for r in allowed_set),
+                    "current_role": user.role.value,
+                },
+            )
+
+    def serialize_volunteer(
+        self,
+        volunteer: Volunteer,
+        role: Role,
+        assigned_shift_ids: list[str],
+        total_worked_hours: float,
+    ) -> dict[str, Any]:
+        """Serialize a volunteer; physically omit `pii` for all roles except organizer."""
+        data: dict[str, Any] = {
+            "id": volunteer.id,
+            "full_name": volunteer.full_name,
+            "availability_raw": volunteer.availability_raw,
+            "availability_status": volunteer.availability_status.value,
+            "availability_slots": [slot_to_dict(s) for s in volunteer.availability_slots],
+            "preferred_post": volunteer.preferred_post,
+            "merged_count": volunteer.merged_count,
+            "notes": list(volunteer.notes),
+            "assigned_shift_ids": sorted(assigned_shift_ids),
+            "total_worked_hours": round(total_worked_hours, 2),
+        }
+        if role == Role.ORGANIZER:
+            pii = volunteer.pii
+            data["pii"] = (
+                {
+                    "email": pii.email,
+                    "all_emails": list(pii.all_emails),
+                    "phone": pii.phone,
+                    "age": pii.age,
+                }
+                if pii is not None
+                else None
+            )
+        return data

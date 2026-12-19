@@ -1,0 +1,207 @@
+# API Contract (`/api/v1`)
+
+M0 frozen contract shared by the FastAPI mock backend and the React/TypeScript frontend.
+All responses are JSON unless noted otherwise (`204 No Content`).
+
+## Authentication & Demo Accounts
+
+Authenticate with `Authorization: Bearer <token>`.
+Tokens are obtained from `POST /api/v1/auth/login` and stored in memory.
+Static dev tokens are also accepted for automated checks/reloads:
+
+| `username` | `password` | `role` | `display_name` | `volunteer_id` | Static dev token |
+| --- | --- | --- | --- | --- | --- |
+| `organizer` | `organizer123` | `organizer` | `Event Organizer` | `null` | `demo-organizer-token` |
+| `coordinator` | `coordinator123` | `coordinator` | `Shift Coordinator` | `null` | `demo-coordinator-token` |
+| `volunteer` | `volunteer123` | `volunteer` | `Gheorghe Railean` | `"v_001"` | `demo-volunteer-token` |
+
+Active sessions survive `POST /api/v1/dev/reset` (reset restores data fixtures only).
+
+## Security Invariant: Server-Side PII Stripping
+
+`Volunteer.pii` contains `{ email, all_emails, phone, age }`.
+
+- `role == "organizer"`: `GET /volunteers`, `GET /volunteers/{id}`, and `GET /shifts/{id}/candidates` include `pii`.
+- Any other role (`coordinator`, `volunteer`, unauthenticated): the `"pii"` key is **physically omitted** from the serialized JSON response (never `null`).
+- `GET /shifts`, `GET /public/schedule`, and `GET /volunteer/my-schedule` **never** include PII for any role; assignments expose only `volunteer_name`.
+
+## Error Envelope
+
+All 4xx/5xx errors return:
+
+```json
+{
+  "error": {
+    "code": "SHIFT_FULL",
+    "message": "Shift T05 already reached its maximum capacity (6 of 6 volunteers).",
+    "details": { "shift_id": "T05", "max_volunteers": 6 }
+  }
+}
+```
+
+Standard error codes:
+
+| HTTP | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_CSV` | Empty, binary/non-UTF-8, wrong file type, or malformed CSV header |
+| 401 | `INVALID_CREDENTIALS` | Wrong username or password on login |
+| 401 | `UNAUTHORIZED` | Missing, malformed, unknown, or logged-out Bearer token |
+| 403 | `FORBIDDEN` | Authenticated user lacks required role or resource ownership |
+| 404 | `SHIFT_NOT_FOUND` | Unknown `shift_id` |
+| 404 | `VOLUNTEER_NOT_FOUND` | Unknown `volunteer_id` |
+| 404 | `ASSIGNMENT_NOT_FOUND` | Volunteer is not assigned to the shift |
+| 404 | `NOT_FOUND` | Unknown route |
+| 405 | `METHOD_NOT_ALLOWED` | Unsupported HTTP method |
+| 409 | `ALREADY_ASSIGNED` | Volunteer is already assigned to the shift |
+| 409 | `SHIFT_FULL` | Shift reached `max_volunteers` |
+| 409 | `SHIFT_OVERLAP` | Volunteer is assigned to an overlapping shift on the same day |
+| 422 | `NOT_AVAILABLE` | Volunteer availability slots do not cover the shift window |
+| 422 | `VALIDATION_ERROR` | Request payload or query parameter validation failed |
+| 500 | `INTERNAL_ERROR` | Unexpected server error (no traceback returned) |
+
+## Enums
+
+- `Role`: `"organizer" | "coordinator" | "volunteer"`
+- `DayCode`: `"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"` (M0.2 widened from `sat | sun`; fixtures still use `sat`/`sun`)
+- `AvailabilityStatus`: `"valid" | "unknown" | "out_of_event" | "empty"` (domain enum member for `"valid"` is `AvailabilityStatus.PARSED`)
+- `CheckinStatus`: `"pending" | "present" | "late" | "absent"`
+- `CoverageStatus`: `"uncovered" | "covered" | "full"`
+
+## Shared Formulas
+
+### Coverage
+- `coverage_status`:
+  - `"uncovered"` if `assigned_count < min_volunteers`
+  - `"full"` if `assigned_count >= max_volunteers`
+  - `"covered"` otherwise
+- `is_uncovered`: `assigned_count < min_volunteers`
+- `coverage_percent`: `100` if `min_volunteers == 0`, else `min(100, round(assigned_count / min_volunteers * 100))`
+- In summary counts, `covered_shifts` counts every shift where `coverage_status != "uncovered"` (so `"full"` shifts count as covered).
+
+### Availability & Overlap
+- `covers(volunteer, shift)`: some availability slot has `slot.day == shift.day`, `slot.start_time <= shift.start_time`, and `slot.end_time >= shift.end_time`.
+- `overlaps(shift_a, shift_b)`: `shift_a.day == shift_b.day`, `shift_a.start_time < shift_b.end_time`, and `shift_b.start_time < shift_a.end_time`. Back-to-back shifts (`13:00` ending, `13:00` starting) do not overlap.
+
+### Check-in Worked Hours (`DEFAULT_LATE_MINUTES = 15`)
+- `present`: `late_minutes = 0`, `worked_hours = shift.duration_hours`
+- `late`: `late_minutes = payload.late_minutes ?? 15` (`>= 0`), `worked_hours = max(0.0, round(shift.duration_hours - late_minutes / 60.0, 2))`
+- `absent`: `late_minutes = 0`, `worked_hours = 0.0`
+- `pending`: `late_minutes = 0`, `worked_hours = 0.0`, `checked_in_at = null`
+
+Non-`pending` statuses set `checked_in_at` to the current UTC ISO-8601 timestamp.
+Planned and worked hour totals are rounded to 2 decimals.
+
+## Core Data Shapes
+
+### `User`
+`{ username: string, role: Role, display_name: string, volunteer_id: string | null }`
+
+### `Shift`
+`{ id, day: DayCode, day_label: "Sâmbătă" | "Duminică", start_time: "HH:MM", end_time: "HH:MM", duration_hours: number, post_key, post_name, min_volunteers: int, max_volunteers: int }`
+
+### `ShiftCoverage`
+`{ assigned_count: int, coverage_status: CoverageStatus, is_uncovered: bool, coverage_percent: int }`
+
+### `Assignment`
+`{ shift_id, volunteer_id, volunteer_name, checkin_status: CheckinStatus, late_minutes: int, worked_hours: number, checked_in_at: string | null }`
+
+### `ShiftWithAssignments`
+`Shift` + `ShiftCoverage` + `{ assignments: Assignment[] }`
+
+### `AvailabilitySlot`
+`{ day: DayCode, start_time: "HH:MM", end_time: "HH:MM" }`
+
+### `VolunteerPII`
+`{ email: string | null, all_emails: string[], phone: string | null, age: int | null }`
+
+### `Volunteer`
+`{ id, full_name, availability_raw: string | null, availability_status: AvailabilityStatus, availability_slots: AvailabilitySlot[], preferred_post: string | null, merged_count: int, notes: string[], assigned_shift_ids: string[], total_worked_hours: number, pii?: VolunteerPII }`
+
+*(M0.2 adds additive `total_worked_hours`.)*
+
+### `VolunteerDetail`
+`Volunteer` + `{ assignments: Assignment[] }`
+
+## Endpoints
+
+### 1. `POST /api/v1/auth/login` (Public)
+- Body: `{ username, password }`
+- `200`: `{ token, user: User }`
+- Errors: `401 INVALID_CREDENTIALS`
+
+### 2. `GET /api/v1/auth/me` (Authenticated)
+- `200`: `User`
+- Errors: `401 UNAUTHORIZED`
+
+### 3. `POST /api/v1/auth/logout` (Authenticated)
+- Removes Bearer token from active sessions.
+- `204`: empty body
+- Errors: `401 UNAUTHORIZED`
+
+### 4. `POST /api/v1/import/shifts` (`organizer`)
+- Multipart form-data with field `file`.
+- Validates non-empty UTF-8-SIG CSV without NUL bytes, valid `.csv` extension or CSV/text MIME type, and header row with at least 2 columns.
+- Note: In M0 this validates and summarizes the CSV **without mutating** in-memory shifts state.
+- `200`: `{ shifts_count: int, event_days: string[], warnings: string[] }`
+- Errors: `400 INVALID_CSV`, `401`, `403`
+
+### 5. `POST /api/v1/import/volunteers` (`organizer`)
+- Multipart form-data with field `file`.
+- Same CSV validation rules. Does **not** mutate in-memory volunteers state in M0.
+- Deduplicates by lowercased email column (`email`/`e-mail`), else name column (`nume`/`name`), else keeps rows unique.
+- Classifies availability column (`disponib`/`availability`); if missing, counts rows as `empty` with a warning.
+- `200`: `{ shifts_count: int, raw_volunteer_rows: int, unique_volunteers: int, merged_duplicate_groups: int, duplicate_rows_removed: int, availability_breakdown: { valid, unknown, out_of_event, empty }, warnings: string[] }`
+- Errors: `400 INVALID_CSV`, `401`, `403`
+
+### 6. `GET /api/v1/volunteers` (`organizer`, `coordinator`)
+- Query params:
+  - `search` (optional): case-insensitive match on `full_name`; for `organizer` also searches `email`, `all_emails`, and `phone`.
+  - `availability_status` (optional): exact match on `AvailabilityStatus`.
+  - `day` (optional): `sat | sun` — keeps volunteers with a slot on that day.
+- `200`: `{ total: int, items: Volunteer[] }` (`pii` included only for `organizer`).
+- Errors: `401`, `403`
+
+### 7. `GET /api/v1/volunteers/{volunteer_id}` (`organizer`, `coordinator`, `volunteer` own ID only)
+- `200`: `VolunteerDetail` (`pii` included only for `organizer`).
+- Errors: `401`, `403` (if `volunteer` requests another ID), `404 VOLUNTEER_NOT_FOUND`
+
+### 8. `GET /api/v1/shifts` (`organizer`, `coordinator`, `volunteer`)
+- Query params: `day`, `post_key`, `only_uncovered` (`bool`).
+- `200`: `{ summary: { total_shifts, covered_shifts, uncovered_shifts }, items: ShiftWithAssignments[] }` (never contains PII).
+- Errors: `401`
+
+### 9. `POST /api/v1/shifts/auto-assign` (`organizer`)
+- Body: `{ reset_existing: bool = false }`
+- Greedy assignment sorted by `(day, start_time, id)`. Picks available, non-overlapping candidates preferring matching `preferred_post`, fewest current assignments, then `id`. Never exceeds `max_volunteers`.
+- `200`: `{ assigned_total: int, uncovered_shifts_count: int, uncovered_shift_ids: string[], unassigned_volunteers_count: int }`
+- Errors: `401`, `403`
+
+### 10. `GET /api/v1/shifts/{shift_id}/candidates` (`organizer`)
+- Returns volunteers who cover the shift, are not already assigned to it, and have no overlapping assignment, sorted by `id`.
+- `200`: `{ shift_id, items: Volunteer[] }` (`pii` included for `organizer`), with additive ranking fields `matches_preferred_post: bool` and `current_shifts_count: int` on each item.
+- Errors: `401`, `403`, `404 SHIFT_NOT_FOUND`
+
+### 11. `POST /api/v1/shifts/{shift_id}/assignments` (`organizer`)
+- Body: `{ volunteer_id }`
+- Validation order (updated in M0.2): shift exists (`404 SHIFT_NOT_FOUND`), volunteer exists (`404 VOLUNTEER_NOT_FOUND`), `ALREADY_ASSIGNED` (`409`), `SHIFT_FULL` (`409`), `NOT_AVAILABLE` (`422`), `SHIFT_OVERLAP` (`409`).
+- `201`: `{ assignment: Assignment, shift_coverage: ShiftCoverage }`
+
+### 12. `DELETE /api/v1/shifts/{shift_id}/assignments/{volunteer_id}` (`organizer`)
+- `200`: `{ shift_id, volunteer_id, shift_coverage: ShiftCoverage }`
+- Errors: `401`, `403`, `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`
+
+### 13. `PUT /api/v1/shifts/{shift_id}/assignments/{volunteer_id}/checkin` (`coordinator`, `organizer`)
+- Body: `{ checkin_status: CheckinStatus, late_minutes?: int | null (>= 0) }`
+- `200`: `{ assignment: Assignment, volunteer_total_worked_hours: number, event_total_worked_hours: number }`
+- Errors: `401`, `403`, `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`, `422 VALIDATION_ERROR`
+
+### 14. `GET /api/v1/public/schedule` (Public)
+- `200`: `{ generated_at: string, summary: { total_shifts, covered_shifts, uncovered_shifts, unique_assigned_volunteers, total_planned_hours, total_worked_hours }, shifts: ShiftWithAssignments[] }` (never contains PII).
+
+### 15. `GET /api/v1/volunteer/my-schedule` (`volunteer`)
+- `200`: `{ volunteer_id, full_name, total_planned_hours, total_worked_hours, shifts: Array<Shift & { checkin_status, late_minutes, worked_hours, checked_in_at }> }` (never contains PII).
+- Errors: `401`, `403`, `404 VOLUNTEER_NOT_FOUND`
+
+### 16. `POST /api/v1/dev/reset` (Public dev helper)
+- Resets in-memory fixtures (shifts, volunteers, assignments) to initial state while preserving active auth sessions.
+- `200`: `{ reset: true }`
