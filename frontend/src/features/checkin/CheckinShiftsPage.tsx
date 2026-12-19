@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckSquare, ChevronRight, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckSquare, ChevronRight, RefreshCw } from "lucide-react";
 import { listShifts } from "../../shared/api/endpoints";
 import type {
   CoverageStatus,
@@ -45,6 +45,8 @@ function stripeClass(status: CoverageStatus): string {
   }
 }
 
+const POLL_INTERVAL_MS = 20_000;
+
 export function CheckinShiftsPage() {
   const [data, setData] = useState<ShiftsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,12 +59,12 @@ export function CheckinShiftsPage() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     else setRefreshing(true);
-    setError(null);
     try {
       const res = await listShifts();
       setData(res);
+      if (!silent) setError(null);
     } catch (err) {
-      setError(err);
+      if (!silent) setError(err);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -70,7 +72,28 @@ export function CheckinShiftsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
+  }, [load]);
+
+  // 20-second visibility-aware polling
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [load]);
 
   const { days, summary } = useMemo(() => {
@@ -127,6 +150,14 @@ export function CheckinShiftsPage() {
     return groups;
   }, [data, selectedDay, onlyPending]);
 
+  const liveUnderstaffedShifts = useMemo(
+    () =>
+      (data?.items ?? []).filter(
+        (s) => Boolean(s.is_understaffed_live) && (s.absent_count ?? 0) > 0
+      ),
+    [data]
+  );
+
   if (loading) return <LoadingState label="Loading shifts for check-in..." />;
 
   const overallPercent =
@@ -156,6 +187,34 @@ export function CheckinShiftsPage() {
         onDismiss={() => setError(null)}
         onRetry={() => void load()}
       />
+
+      {liveUnderstaffedShifts.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold">
+              {liveUnderstaffedShifts.length} shift
+              {liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Open a flagged shift to swap in an available replacement:{" "}
+              {liveUnderstaffedShifts
+                .map(
+                  (s) =>
+                    `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
+                )
+                .join(", ")}
+              .
+            </p>
+          </div>
+        </div>
+      )}
 
       <section
         aria-label="Check-in summary metrics"
@@ -292,6 +351,19 @@ export function CheckinShiftsPage() {
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1.5">
+                          {Boolean(shift.is_understaffed_live) &&
+                            (shift.absent_count ?? 0) > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--danger)]">
+                                <AlertTriangle
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {shift.active_count ?? counts.total - counts.absent}/
+                                  {shift.min_volunteers}
+                                </span>
+                              </span>
+                            )}
                           <StatusBadge status={shift.coverage_status} />
                           <ChevronRight
                             className="h-5 w-5 text-[var(--text-subtle)]"
