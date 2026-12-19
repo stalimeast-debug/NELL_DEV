@@ -7,7 +7,12 @@ import {
   markNotificationRead,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
-import type { EventLogItem, NotificationItem } from "../../shared/types/api";
+import { useActiveEvent } from "../../shared/auth/EventContext";
+import type {
+  EventLogItem,
+  NotificationCategory,
+  NotificationItem,
+} from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
@@ -33,8 +38,49 @@ const EVENT_TYPE_OPTIONS = [
   { value: "application_withdrawn", label: "Application Withdrawn" },
 ];
 
+const NOTIFICATION_CATEGORY_OPTIONS: Array<{
+  value: NotificationCategory | "";
+  label: string;
+}> = [
+  { value: "", label: "All categories" },
+  { value: "shift", label: "Shift" },
+  { value: "confirmation", label: "Confirmation" },
+  { value: "staffing_alert", label: "Staffing alert" },
+  { value: "swap", label: "Swap" },
+  { value: "training", label: "Training" },
+  { value: "governance", label: "Governance" },
+  { value: "system", label: "System" },
+];
+
+const CATEGORY_BADGE_STYLES: Record<NotificationCategory, string> = {
+  shift:
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+  confirmation:
+    "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
+  staffing_alert:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  swap: "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+  training:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  governance:
+    "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]",
+  system:
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+};
+
+const CATEGORY_LABELS: Record<NotificationCategory, string> = {
+  shift: "Shift",
+  confirmation: "Confirmation",
+  staffing_alert: "Staffing alert",
+  swap: "Swap",
+  training: "Training",
+  governance: "Governance",
+  system: "System",
+};
+
 export function NotificationsDrawerButton() {
   const { user } = useAuth();
+  const { activeEventId, activeEventTitle } = useActiveEvent();
   const toast = useToast();
   const isOrganizer = user?.role === "organizer";
 
@@ -45,6 +91,10 @@ export function NotificationsDrawerButton() {
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<
+    NotificationCategory | ""
+  >("");
+  const [activeEventOnly, setActiveEventOnly] = useState(false);
 
   const [eventLog, setEventLog] = useState<EventLogItem[]>([]);
   const [eventTypeFilter, setEventTypeFilter] = useState("");
@@ -56,7 +106,11 @@ export function NotificationsDrawerButton() {
       if (!user) return;
       if (!silent) setLoadingNotifs(true);
       try {
-        const res = await listNotifications({ limit: 50 });
+        const res = await listNotifications({
+          limit: 50,
+          category: categoryFilter || undefined,
+          event_id: activeEventOnly ? activeEventId : undefined,
+        });
         setNotifications(res.items);
         setUnreadCount(res.unread_count);
         if (!silent) setError(null);
@@ -66,7 +120,7 @@ export function NotificationsDrawerButton() {
         setLoadingNotifs(false);
       }
     },
-    [user]
+    [user, categoryFilter, activeEventOnly, activeEventId]
   );
 
   const fetchEventLog = useCallback(
@@ -268,63 +322,111 @@ export function NotificationsDrawerButton() {
           <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
           {tab === "notifications" ? (
-            loadingNotifs && notifications.length === 0 ? (
-              <LoadingState label="Loading notifications..." variant="inline" />
-            ) : notifications.length === 0 ? (
-              <EmptyState
-                icon={<Bell className="h-5 w-5" />}
-                mascot={false}
-                title="No notifications yet"
-                description="Shift swaps, sign-ups, drops, and live staffing alerts will appear here."
-              />
-            ) : (
-              <div className="space-y-2.5">
-                {notifications.map((item) => (
-                  <Card
-                    key={item.id}
-                    padding="sm"
-                    accent={item.is_read ? "none" : "info"}
-                    className={
-                      item.is_read ? "opacity-80" : "bg-[var(--surface)]"
-                    }
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-[var(--text)]">
-                            {item.title}
-                          </p>
-                          {!item.is_read && (
-                            <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--info)]">
-                              New
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                          {item.message}
-                        </p>
-                        <p className="text-[11px] text-[var(--text-subtle)]">
-                          {formatRelativeTime(item.created_at)}
-                        </p>
-                      </div>
-                      {!item.is_read && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          loading={busyId === item.id}
-                          aria-label={`Mark notification "${item.title}" as read`}
-                          leftIcon={<Check className="h-4 w-4" aria-hidden="true" />}
-                          onClick={() => void handleMarkRead(item)}
-                          className="shrink-0"
-                        >
-                          Read
-                        </Button>
-                      )}
-                    </div>
-                  </Card>
-                ))}
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-2 sm:items-end">
+                <Select
+                  id="notifications-category-filter"
+                  label="Category"
+                  value={categoryFilter}
+                  onChange={(e) =>
+                    setCategoryFilter(
+                      e.target.value as NotificationCategory | ""
+                    )
+                  }
+                >
+                  {NOTIFICATION_CATEGORY_OPTIONS.map((opt) => (
+                    <option key={opt.label} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+                <button
+                  type="button"
+                  aria-pressed={activeEventOnly}
+                  onClick={() => setActiveEventOnly((prev) => !prev)}
+                  className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border px-3 text-sm font-semibold transition-colors ${
+                    activeEventOnly
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                  }`}
+                >
+                  <span className="truncate">
+                    Active event only ({activeEventTitle ?? activeEventId})
+                  </span>
+                </button>
               </div>
-            )
+
+              {loadingNotifs && notifications.length === 0 ? (
+                <LoadingState label="Loading notifications..." variant="inline" />
+              ) : notifications.length === 0 ? (
+                <EmptyState
+                  icon={<Bell className="h-5 w-5" />}
+                  mascot={false}
+                  title="No notifications yet"
+                  description="Shift swaps, sign-ups, drops, and live staffing alerts will appear here."
+                />
+              ) : (
+                <div className="space-y-2.5">
+                  {notifications.map((item) => (
+                    <Card
+                      key={item.id}
+                      padding="sm"
+                      accent={item.is_read ? "none" : "info"}
+                      className={
+                        item.is_read ? "opacity-80" : "bg-[var(--surface)]"
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-semibold text-[var(--text)]">
+                              {item.title}
+                            </p>
+                            {item.category && (
+                              <span
+                                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                  CATEGORY_BADGE_STYLES[item.category] ??
+                                  "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]"
+                                }`}
+                              >
+                                {CATEGORY_LABELS[item.category] ?? item.category}
+                              </span>
+                            )}
+                            {!item.is_read && (
+                              <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--info)]">
+                                New
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                            {item.message}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-subtle)]">
+                            {formatRelativeTime(item.created_at)}
+                            {item.shift_id ? ` · Shift: ${item.shift_id}` : ""}
+                          </p>
+                        </div>
+                        {!item.is_read && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={busyId === item.id}
+                            aria-label={`Mark notification "${item.title}" as read`}
+                            leftIcon={
+                              <Check className="h-4 w-4" aria-hidden="true" />
+                            }
+                            onClick={() => void handleMarkRead(item)}
+                            className="shrink-0"
+                          >
+                            Read
+                          </Button>
+                        )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
             <div className="space-y-3">
               <Select
