@@ -28,6 +28,12 @@ from app.domain.models import (
     VolunteerPII,
     day_order,
 )
+from app.repositories.event_scope import (
+    DEFAULT_EVENT_ID,
+    display_code_for_id,
+    get_active_event_id,
+    scope_entity_id,
+)
 from app.repositories.sqlite_repo import SQLiteRepository
 
 _EMAIL_SEP = "\x1f"
@@ -143,12 +149,16 @@ class M2LiveStore:
         with self.lock:
             shift_cols = self._table_columns("shifts")
             vol_cols = self._table_columns("volunteers")
+            assign_cols = self._table_columns("assignments")
             self.has_shifts_archived: bool = "archived" in shift_cols
             self.has_volunteers_archived: bool = "archived" in vol_cols
             self.has_volunteers_source: bool = "source" in vol_cols
             self.has_volunteers_availability_source: bool = (
                 "availability_source" in vol_cols
             )
+            self.has_shifts_event_id: bool = "event_id" in shift_cols
+            self.has_volunteers_event_id: bool = "event_id" in vol_cols
+            self.has_assignments_event_id: bool = "event_id" in assign_cols
             self._init_schema()
 
     @property
@@ -210,35 +220,71 @@ class M2LiveStore:
                 "CREATE INDEX IF NOT EXISTS idx_notifications_scope "
                 "ON notifications(recipient_role, recipient_volunteer_id, is_read, created_at DESC)"
             )
+            # V3 Wave 1 idempotent multi-event columns and indexes.
+            for table in ("event_log", "notifications"):
+                cols = self._table_columns(table)
+                if "event_id" not in cols:
+                    self._conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN event_id TEXT NOT NULL DEFAULT '{DEFAULT_EVENT_ID}'"
+                    )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_event_log_event_id ON event_log(event_id)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_notifications_event_id ON notifications(event_id)"
+            )
 
     # ------------------------------------------------------------------
     # Shifts
     # ------------------------------------------------------------------
 
     def get_shift(self, shift_id: str) -> Optional[Shift]:
-        sql = "SELECT * FROM shifts WHERE id = ?"
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(shift_id, event_id)
+        where = ["id = ?"]
+        params: list[Any] = [scoped_id]
+        if self.has_shifts_event_id:
+            where.append("event_id = ?")
+            params.append(event_id)
         if self.has_shifts_archived:
-            sql += " AND archived = 0"
+            where.append("archived = 0")
+        sql = f"SELECT * FROM shifts WHERE {' AND '.join(where)}"
         with self.lock:
-            row = self._conn.execute(sql, (shift_id,)).fetchone()
+            row = self._conn.execute(sql, params).fetchone()
             return _row_to_shift(row) if row is not None else None
 
     def list_shifts(self) -> list[Shift]:
-        sql = "SELECT * FROM shifts"
+        event_id = get_active_event_id()
+        where: list[str] = []
+        params: list[Any] = []
+        if self.has_shifts_event_id:
+            where.append("event_id = ?")
+            params.append(event_id)
         if self.has_shifts_archived:
-            sql += " WHERE archived = 0"
+            where.append("archived = 0")
+        sql = "SELECT * FROM shifts"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY day_order ASC, start_time ASC, id ASC"
         with self.lock:
-            rows = self._conn.execute(sql).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
             return [_row_to_shift(r) for r in rows]
 
     def get_event_days(self) -> tuple[DayCode, ...]:
-        sql = "SELECT DISTINCT day, day_order FROM shifts"
+        event_id = get_active_event_id()
+        where: list[str] = []
+        params: list[Any] = []
+        if self.has_shifts_event_id:
+            where.append("event_id = ?")
+            params.append(event_id)
         if self.has_shifts_archived:
-            sql += " WHERE archived = 0"
+            where.append("archived = 0")
+        sql = "SELECT DISTINCT day, day_order FROM shifts"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY day_order ASC"
         with self.lock:
-            rows = self._conn.execute(sql).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
             return tuple(DayCode(r["day"]) for r in rows)
 
     # ------------------------------------------------------------------
@@ -316,23 +362,38 @@ class M2LiveStore:
         )
 
     def get_volunteer(self, volunteer_id: str) -> Optional[Volunteer]:
-        sql = "SELECT * FROM volunteers WHERE id = ?"
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer_id, event_id)
+        where = ["id = ?"]
+        params: list[Any] = [scoped_id]
+        if self.has_volunteers_event_id:
+            where.append("event_id = ?")
+            params.append(event_id)
         if self.has_volunteers_archived:
-            sql += " AND archived = 0"
+            where.append("archived = 0")
+        sql = f"SELECT * FROM volunteers WHERE {' AND '.join(where)}"
         with self.lock:
-            row = self._conn.execute(sql, (volunteer_id,)).fetchone()
+            row = self._conn.execute(sql, params).fetchone()
             if row is None:
                 return None
-            slots = self._load_slots([volunteer_id]).get(volunteer_id, [])
+            slots = self._load_slots([scoped_id]).get(scoped_id, [])
             return _row_to_volunteer(row, slots)
 
     def list_volunteers(self) -> list[Volunteer]:
-        sql = "SELECT * FROM volunteers"
+        event_id = get_active_event_id()
+        where: list[str] = []
+        params: list[Any] = []
+        if self.has_volunteers_event_id:
+            where.append("event_id = ?")
+            params.append(event_id)
         if self.has_volunteers_archived:
-            sql += " WHERE archived = 0"
+            where.append("archived = 0")
+        sql = "SELECT * FROM volunteers"
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY id ASC"
         with self.lock:
-            rows = self._conn.execute(sql).fetchall()
+            rows = self._conn.execute(sql, params).fetchall()
             if not rows:
                 return []
             vol_ids = [r["id"] for r in rows]
@@ -340,25 +401,41 @@ class M2LiveStore:
             return [_row_to_volunteer(r, slots_map.get(r["id"], [])) for r in rows]
 
     def next_volunteer_id(self) -> str:
+        event_id = get_active_event_id()
         with self.lock:
-            rows = self._conn.execute("SELECT id FROM volunteers").fetchall()
+            if self.has_volunteers_event_id:
+                rows = self._conn.execute(
+                    "SELECT id FROM volunteers WHERE event_id = ?",
+                    (event_id,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute("SELECT id FROM volunteers").fetchall()
             max_num = 0
             existing_ids: set[str] = set()
             for r in rows:
                 vid = str(r[0])
                 existing_ids.add(vid)
-                match = _VOL_ID_RE.match(vid)
+                code = display_code_for_id(vid, event_id)
+                match = _VOL_ID_RE.match(code)
                 if match:
                     max_num = max(max_num, int(match.group(1)))
             candidate = max_num + 1
-            while f"v_{candidate:03d}" in existing_ids:
+            while scope_entity_id(f"v_{candidate:03d}", event_id) in existing_ids:
                 candidate += 1
-            return f"v_{candidate:03d}"
+            return scope_entity_id(f"v_{candidate:03d}", event_id)
 
     def insert_walk_in_volunteer(self, volunteer: Volunteer) -> None:
-        max_order = self._conn.execute(
-            "SELECT COALESCE(MAX(sort_order), -1) FROM volunteers"
-        ).fetchone()[0]
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer.id, event_id)
+        if self.has_volunteers_event_id:
+            max_order = self._conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM volunteers WHERE event_id = ?",
+                (event_id,),
+            ).fetchone()[0]
+        else:
+            max_order = self._conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM volunteers"
+            ).fetchone()[0]
         columns = [
             "id",
             "full_name",
@@ -379,7 +456,7 @@ class M2LiveStore:
             "sort_order",
         ]
         values: list[Any] = [
-            volunteer.id,
+            scoped_id,
             volunteer.full_name,
             _normalize_search(volunteer.full_name),
             volunteer.availability_raw,
@@ -399,13 +476,16 @@ class M2LiveStore:
         if self.has_volunteers_availability_source:
             columns.append("availability_source")
             values.append("manual")
+        if self.has_volunteers_event_id:
+            columns.append("event_id")
+            values.append(event_id)
 
         placeholders = ", ".join("?" for _ in columns)
         self._conn.execute(
             f"INSERT INTO volunteers ({', '.join(columns)}) VALUES ({placeholders})",
             values,
         )
-        self._replace_slots(volunteer.id, volunteer.availability_slots)
+        self._replace_slots(scoped_id, volunteer.availability_slots)
 
     def update_volunteer_profile(
         self,
@@ -413,6 +493,8 @@ class M2LiveStore:
         *,
         set_manual_availability: bool = False,
     ) -> None:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer.id, event_id)
         sets = [
             "full_name = ?",
             "full_name_norm = ?",
@@ -443,12 +525,16 @@ class M2LiveStore:
         if set_manual_availability and self.has_volunteers_availability_source:
             sets.append("availability_source = ?")
             values.append("manual")
-        values.append(volunteer.id)
+        where_sql = "id = ?"
+        values.append(scoped_id)
+        if self.has_volunteers_event_id:
+            where_sql += " AND event_id = ?"
+            values.append(event_id)
         self._conn.execute(
-            f"UPDATE volunteers SET {', '.join(sets)} WHERE id = ?",
+            f"UPDATE volunteers SET {', '.join(sets)} WHERE {where_sql}",
             values,
         )
-        self._replace_slots(volunteer.id, volunteer.availability_slots)
+        self._replace_slots(scoped_id, volunteer.availability_slots)
 
     def update_volunteer_availability(
         self,
@@ -457,37 +543,63 @@ class M2LiveStore:
         availability_raw: Optional[str],
         slots: list[AvailabilitySlot],
     ) -> None:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer_id, event_id)
         sets = ["availability_status = ?", "availability_raw = ?"]
         values: list[Any] = [status.value, availability_raw]
         if self.has_volunteers_availability_source:
             sets.append("availability_source = ?")
             values.append("manual")
-        values.append(volunteer_id)
+        where_sql = "id = ?"
+        values.append(scoped_id)
+        if self.has_volunteers_event_id:
+            where_sql += " AND event_id = ?"
+            values.append(event_id)
         self._conn.execute(
-            f"UPDATE volunteers SET {', '.join(sets)} WHERE id = ?",
+            f"UPDATE volunteers SET {', '.join(sets)} WHERE {where_sql}",
             values,
         )
-        self._replace_slots(volunteer_id, slots)
+        self._replace_slots(scoped_id, slots)
 
     def withdraw_volunteer(self, volunteer_id: str) -> None:
-        self._conn.execute(
-            "DELETE FROM assignments WHERE volunteer_id = ?",
-            (volunteer_id,),
-        )
-        self._conn.execute(
-            "DELETE FROM sessions WHERE volunteer_id = ?",
-            (volunteer_id,),
-        )
-        if self.has_volunteers_archived:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer_id, event_id)
+        if self.has_assignments_event_id:
             self._conn.execute(
-                "UPDATE volunteers SET archived = 1 WHERE id = ?",
-                (volunteer_id,),
+                "DELETE FROM assignments WHERE event_id = ? AND volunteer_id = ?",
+                (event_id, scoped_id),
             )
         else:
             self._conn.execute(
-                "DELETE FROM volunteers WHERE id = ?",
-                (volunteer_id,),
+                "DELETE FROM assignments WHERE volunteer_id = ?",
+                (scoped_id,),
             )
+        self._conn.execute(
+            "DELETE FROM sessions WHERE volunteer_id = ?",
+            (scoped_id,),
+        )
+        if self.has_volunteers_archived:
+            if self.has_volunteers_event_id:
+                self._conn.execute(
+                    "UPDATE volunteers SET archived = 1 WHERE event_id = ? AND id = ?",
+                    (event_id, scoped_id),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE volunteers SET archived = 1 WHERE id = ?",
+                    (scoped_id,),
+                )
+        else:
+            if self.has_volunteers_event_id:
+                self._conn.execute(
+                    "DELETE FROM volunteers WHERE event_id = ? AND id = ?",
+                    (event_id, scoped_id),
+                )
+            else:
+                self._conn.execute(
+                    "DELETE FROM volunteers WHERE id = ?",
+                    (scoped_id,),
+                )
 
     # ------------------------------------------------------------------
     # Assignments & Sessions
@@ -498,14 +610,18 @@ class M2LiveStore:
         shift_id: Optional[str] = None,
         volunteer_id: Optional[str] = None,
     ) -> list[Assignment]:
+        event_id = get_active_event_id()
         where_clauses: list[str] = []
         params: list[Any] = []
+        if self.has_assignments_event_id:
+            where_clauses.append("event_id = ?")
+            params.append(event_id)
         if shift_id is not None:
             where_clauses.append("shift_id = ?")
-            params.append(shift_id)
+            params.append(scope_entity_id(shift_id, event_id))
         if volunteer_id is not None:
             where_clauses.append("volunteer_id = ?")
-            params.append(volunteer_id)
+            params.append(scope_entity_id(volunteer_id, event_id))
         sql = "SELECT * FROM assignments"
         if where_clauses:
             sql += " WHERE " + " AND ".join(where_clauses)
@@ -515,36 +631,78 @@ class M2LiveStore:
             return [_row_to_assignment(r) for r in rows]
 
     def get_assignment(self, shift_id: str, volunteer_id: str) -> Optional[Assignment]:
+        event_id = get_active_event_id()
+        scoped_shift = scope_entity_id(shift_id, event_id)
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
         with self.lock:
-            row = self._conn.execute(
-                "SELECT * FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
-                (shift_id, volunteer_id),
-            ).fetchone()
+            if self.has_assignments_event_id:
+                row = self._conn.execute(
+                    "SELECT * FROM assignments "
+                    "WHERE event_id = ? AND shift_id = ? AND volunteer_id = ?",
+                    (event_id, scoped_shift, scoped_vol),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    "SELECT * FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
+                    (scoped_shift, scoped_vol),
+                ).fetchone()
             return _row_to_assignment(row) if row is not None else None
 
     def insert_assignment(self, assignment: Assignment) -> None:
-        self._conn.execute(
-            """
-            INSERT INTO assignments (
-                shift_id, volunteer_id, checkin_status, late_minutes,
-                worked_hours, checked_in_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                assignment.shift_id,
-                assignment.volunteer_id,
-                assignment.checkin_status.value,
-                int(assignment.late_minutes),
-                float(assignment.worked_hours),
-                _format_iso_datetime(assignment.checked_in_at),
-            ),
-        )
+        event_id = get_active_event_id()
+        scoped_shift = scope_entity_id(assignment.shift_id, event_id)
+        scoped_vol = scope_entity_id(assignment.volunteer_id, event_id)
+        if self.has_assignments_event_id:
+            self._conn.execute(
+                """
+                INSERT INTO assignments (
+                    shift_id, volunteer_id, checkin_status, late_minutes,
+                    worked_hours, checked_in_at, event_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    scoped_shift,
+                    scoped_vol,
+                    assignment.checkin_status.value,
+                    int(assignment.late_minutes),
+                    float(assignment.worked_hours),
+                    _format_iso_datetime(assignment.checked_in_at),
+                    event_id,
+                ),
+            )
+        else:
+            self._conn.execute(
+                """
+                INSERT INTO assignments (
+                    shift_id, volunteer_id, checkin_status, late_minutes,
+                    worked_hours, checked_in_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    scoped_shift,
+                    scoped_vol,
+                    assignment.checkin_status.value,
+                    int(assignment.late_minutes),
+                    float(assignment.worked_hours),
+                    _format_iso_datetime(assignment.checked_in_at),
+                ),
+            )
 
     def delete_assignment(self, shift_id: str, volunteer_id: str) -> bool:
-        cursor = self._conn.execute(
-            "DELETE FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
-            (shift_id, volunteer_id),
-        )
+        event_id = get_active_event_id()
+        scoped_shift = scope_entity_id(shift_id, event_id)
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
+        if self.has_assignments_event_id:
+            cursor = self._conn.execute(
+                "DELETE FROM assignments "
+                "WHERE event_id = ? AND shift_id = ? AND volunteer_id = ?",
+                (event_id, scoped_shift, scoped_vol),
+            )
+        else:
+            cursor = self._conn.execute(
+                "DELETE FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
+                (scoped_shift, scoped_vol),
+            )
         return cursor.rowcount > 0
 
     def save_session(self, token: str, user: UserContext) -> None:
@@ -558,9 +716,11 @@ class M2LiveStore:
         )
 
     def delete_sessions_for_volunteer(self, volunteer_id: str) -> int:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer_id, event_id)
         cursor = self._conn.execute(
             "DELETE FROM sessions WHERE volunteer_id = ?",
-            (volunteer_id,),
+            (scoped_id,),
         )
         return cursor.rowcount
 
@@ -580,25 +740,31 @@ class M2LiveStore:
         summary: str,
         metadata: Optional[dict[str, Any]] = None,
     ) -> int:
+        event_id = get_active_event_id()
         created_at = datetime.now(timezone.utc).isoformat()
         cursor = self._conn.execute(
             """
             INSERT INTO event_log (
                 event_type, shift_id, actor_role, actor_id,
                 subject_volunteer_id, related_volunteer_id,
-                summary, metadata_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                summary, metadata_json, created_at, event_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 event_type,
-                shift_id,
+                scope_entity_id(shift_id, event_id) if shift_id else None,
                 actor_role,
                 actor_id,
-                subject_volunteer_id,
-                related_volunteer_id,
+                scope_entity_id(subject_volunteer_id, event_id)
+                if subject_volunteer_id
+                else None,
+                scope_entity_id(related_volunteer_id, event_id)
+                if related_volunteer_id
+                else None,
                 summary,
                 json.dumps(metadata or {}, ensure_ascii=False),
                 created_at,
+                event_id,
             ),
         )
         return int(cursor.lastrowid or 0)
@@ -612,21 +778,28 @@ class M2LiveStore:
         title: str,
         message: str,
     ) -> int:
+        event_id = get_active_event_id()
         created_at = datetime.now(timezone.utc).isoformat()
+        scoped_recipient_vol = (
+            scope_entity_id(recipient_volunteer_id, event_id)
+            if recipient_volunteer_id
+            else None
+        )
         cursor = self._conn.execute(
             """
             INSERT INTO notifications (
                 recipient_role, recipient_volunteer_id, event_log_id,
-                title, message, is_read, created_at
-            ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                title, message, is_read, created_at, event_id
+            ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
             """,
             (
                 recipient_role,
-                recipient_volunteer_id,
+                scoped_recipient_vol,
                 event_log_id,
                 title,
                 message,
                 created_at,
+                event_id,
             ),
         )
         return int(cursor.lastrowid or 0)
@@ -635,13 +808,15 @@ class M2LiveStore:
     def _notification_scope_clause(
         actor_role: str,
         volunteer_id: Optional[str],
+        event_id: str,
     ) -> tuple[str, list[Any]]:
         if actor_role == "volunteer":
+            scoped_vol = scope_entity_id(volunteer_id, event_id) if volunteer_id else ""
             return (
-                "recipient_role = ? AND recipient_volunteer_id = ?",
-                ["volunteer", volunteer_id or ""],
+                "event_id = ? AND recipient_role = ? AND recipient_volunteer_id = ?",
+                [event_id, "volunteer", scoped_vol],
             )
-        return ("recipient_role = ?", [actor_role])
+        return ("event_id = ? AND recipient_role = ?", [event_id, actor_role])
 
     def list_notifications(
         self,
@@ -651,7 +826,10 @@ class M2LiveStore:
         unread_only: bool,
         limit: int,
     ) -> tuple[int, list[dict[str, Any]]]:
-        scope_sql, scope_params = self._notification_scope_clause(actor_role, volunteer_id)
+        event_id = get_active_event_id()
+        scope_sql, scope_params = self._notification_scope_clause(
+            actor_role, volunteer_id, event_id
+        )
         with self.lock:
             unread_count = int(
                 self._conn.execute(
@@ -678,7 +856,10 @@ class M2LiveStore:
         actor_role: str,
         volunteer_id: Optional[str],
     ) -> Optional[dict[str, Any]]:
-        scope_sql, scope_params = self._notification_scope_clause(actor_role, volunteer_id)
+        event_id = get_active_event_id()
+        scope_sql, scope_params = self._notification_scope_clause(
+            actor_role, volunteer_id, event_id
+        )
         cursor = self._conn.execute(
             f"UPDATE notifications SET is_read = 1 WHERE id = ? AND {scope_sql}",
             [int(notification_id), *scope_params],
@@ -697,7 +878,10 @@ class M2LiveStore:
         actor_role: str,
         volunteer_id: Optional[str],
     ) -> int:
-        scope_sql, scope_params = self._notification_scope_clause(actor_role, volunteer_id)
+        event_id = get_active_event_id()
+        scope_sql, scope_params = self._notification_scope_clause(
+            actor_role, volunteer_id, event_id
+        )
         cursor = self._conn.execute(
             f"UPDATE notifications SET is_read = 1 WHERE {scope_sql} AND is_read = 0",
             scope_params,
@@ -711,17 +895,16 @@ class M2LiveStore:
         shift_id: Optional[str],
         limit: int,
     ) -> list[dict[str, Any]]:
-        where_clauses: list[str] = []
-        params: list[Any] = []
+        event_id = get_active_event_id()
+        where_clauses: list[str] = ["event_id = ?"]
+        params: list[Any] = [event_id]
         if event_type:
             where_clauses.append("event_type = ?")
             params.append(event_type)
         if shift_id:
             where_clauses.append("shift_id = ?")
-            params.append(shift_id)
-        sql = "SELECT * FROM event_log"
-        if where_clauses:
-            sql += " WHERE " + " AND ".join(where_clauses)
+            params.append(scope_entity_id(shift_id, event_id))
+        sql = "SELECT * FROM event_log WHERE " + " AND ".join(where_clauses)
         sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
         params.append(int(limit))
         with self.lock:
