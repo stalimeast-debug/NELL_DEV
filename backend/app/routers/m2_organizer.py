@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.dependencies import get_m2_organizer_service, require_roles
+from app.dependencies import (
+    get_m2_export_stats_service,
+    get_m2_organizer_service,
+    require_roles,
+)
 from app.domain.models import Role, UserContext
+from app.m2_organizer.export_stats import ExportStatsService
 from app.m2_organizer.schemas import (
     EventResetRequest,
     ShiftCreateRequest,
@@ -127,3 +132,36 @@ async def list_demo_volunteers(
     service: M2OrganizerService = Depends(get_m2_organizer_service),
 ) -> dict[str, Any]:
     return service.list_demo_volunteers(limit=25)
+
+
+@router.get("/stats/overview")
+async def get_stats_overview(
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    export_stats: ExportStatsService = Depends(get_m2_export_stats_service),
+) -> dict[str, Any]:
+    return export_stats.get_stats_overview()
+
+
+@router.get("/export/timesheet.csv")
+async def export_timesheet_csv(
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    export_stats: ExportStatsService = Depends(get_m2_export_stats_service),
+) -> Response:
+    content = export_stats.export_timesheet_csv()
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="timesheet.csv"'},
+    )
+
+
+@router.get("/export/schedule.csv")
+async def export_schedule_csv(
+    export_stats: ExportStatsService = Depends(get_m2_export_stats_service),
+) -> Response:
+    content = export_stats.export_schedule_csv()
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="schedule.csv"'},
+    )

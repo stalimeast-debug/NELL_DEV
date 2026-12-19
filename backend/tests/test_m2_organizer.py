@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -12,11 +14,13 @@ from fastapi.testclient import TestClient
 from app.dependencies import (
     get_checkin_service,
     get_import_service,
+    get_m2_export_stats_service,
     get_m2_organizer_service,
     get_schedule_view_service,
     get_scheduler_service,
     get_security_service,
 )
+from app.m2_organizer.export_stats import ExportStatsService, sanitize_csv_cell
 from app.m2_organizer.service import M2OrganizerService
 from app.m2_organizer.store import M2OrganizerStore
 from app.main import app
@@ -43,6 +47,7 @@ def _wired_client(
     schedule_view = ScheduleViewService(repo, scheduler, security)
     org_store = M2OrganizerStore(repo)
     org_svc = M2OrganizerService(org_store, security, scheduler, checkin)
+    export_stats = ExportStatsService(org_store, scheduler)
 
     app.dependency_overrides[get_security_service] = lambda: security
     app.dependency_overrides[get_import_service] = lambda: import_svc
@@ -50,6 +55,7 @@ def _wired_client(
     app.dependency_overrides[get_checkin_service] = lambda: checkin
     app.dependency_overrides[get_schedule_view_service] = lambda: schedule_view
     app.dependency_overrides[get_m2_organizer_service] = lambda: org_svc
+    app.dependency_overrides[get_m2_export_stats_service] = lambda: export_stats
 
     try:
         yield TestClient(app), repo, org_store
@@ -612,5 +618,136 @@ def test_claimable_profile_volunteer_login_demo_fallback_and_zero_pii(tmp_path: 
         )
         assert fb_sched.status_code == 200
         assert fb_sched.json()["volunteer_id"] == "v_002"
+
+
+def test_stats_overview_and_safe_csv_exports(tmp_path: Path) -> None:
+    db_file = tmp_path / "stats_export.db"
+    with _wired_client(db_file) as (client, _repo, _org_store):
+        org_token = _login(client, "organizer", "organizer123")
+        coord_token = _login(client, "coordinator", "coordinator123")
+        vol_token = _login(client, "volunteer", "volunteer123")
+
+        # Create formula-injection test volunteer and assign to T01 (Sat 09-13)
+        inj = client.post(
+            "/api/v1/volunteers",
+            headers=_auth(org_token),
+            json={
+                "full_name": "=HYPERLINK(\"http://evil\")",
+                "availability_slots": [
+                    {"day": "sat", "start_time": "08:00", "end_time": "22:00"},
+                    {"day": "sun", "start_time": "08:00", "end_time": "22:00"},
+                ],
+                "pii": {"email": "safe@example.md", "phone": "+37369123456", "age": 25},
+            },
+        )
+        assert inj.status_code == 201
+        inj_id = inj.json()["id"]
+        assert (
+            client.post(
+                "/api/v1/shifts/T01/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": inj_id},
+            ).status_code
+            == 201
+        )
+        # Assign to 2 more non-overlapping shifts so overloaded_volunteers >= 1 (3 shifts)
+        assert (
+            client.post(
+                "/api/v1/shifts/T03/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": inj_id},
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/shifts/T08/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": inj_id},
+            ).status_code
+            == 201
+        )
+
+        # Stats overview (organizer only)
+        stats_res = client.get("/api/v1/stats/overview", headers=_auth(org_token))
+        assert stats_res.status_code == 200, stats_res.text
+        stats = stats_res.json()
+        assert stats["total_shifts"] == 14
+        assert stats["covered_shifts"] == 4
+        assert stats["uncovered_shifts"] == 10
+        assert stats["total_volunteers"] == 21
+        assert stats["action_required_volunteers"] == 3  # v_013, v_014, v_015
+        assert stats["overloaded_volunteers"] >= 1
+        assert stats["attendance_breakdown"]["present"] == 3
+        assert stats["attendance_breakdown"]["late"] == 1
+        assert stats["attendance_breakdown"]["absent"] == 1
+        assert stats["total_worked_hours"] == 15.75
+        assert len(stats["coverage_by_post"]) == 4
+
+        # Formula injection unit checks
+        assert sanitize_csv_cell("+37369123456") == "+37369123456"
+        assert sanitize_csv_cell("=SUM(A1:A2)") == "'=SUM(A1:A2)"
+        assert sanitize_csv_cell("+cmd|'/c calc'!A0") == "'+cmd|'/c calc'!A0"
+        assert sanitize_csv_cell("-1+1") == "'-1+1"
+        assert sanitize_csv_cell("@SUM(1,2)") == "'@SUM(1,2)"
+
+        # timesheet.csv: organizer gets UTF-8 BOM + exact columns + safe phone + neutralized formula
+        ts_res = client.get("/api/v1/export/timesheet.csv", headers=_auth(org_token))
+        assert ts_res.status_code == 200
+        assert ts_res.headers["content-type"].startswith("text/csv")
+        assert 'filename="timesheet.csv"' in ts_res.headers["content-disposition"]
+        assert ts_res.content.startswith(b"\xef\xbb\xbf")
+        ts_rows = list(csv.reader(io.StringIO(ts_res.content.decode("utf-8-sig"))))
+        assert ts_rows[0] == [
+            "volunteer_id",
+            "full_name",
+            "email",
+            "phone",
+            "age",
+            "shift_id",
+            "day",
+            "start_time",
+            "end_time",
+            "post_name",
+            "checkin_status",
+            "late_minutes",
+            "worked_hours",
+        ]
+        inj_row = next(r for r in ts_rows[1:] if r[0] == inj_id)
+        assert inj_row[1].startswith("'=HYPERLINK")
+        assert inj_row[3] == "+37369123456"
+
+        # timesheet.csv and stats/overview forbidden for coordinator & volunteer
+        for tok in (coord_token, vol_token):
+            assert client.get("/api/v1/stats/overview", headers=_auth(tok)).status_code == 403
+            assert client.get("/api/v1/export/timesheet.csv", headers=_auth(tok)).status_code == 403
+
+        # schedule.csv: public, UTF-8 BOM, zero PII
+        sc_res = client.get("/api/v1/export/schedule.csv")
+        assert sc_res.status_code == 200
+        assert sc_res.headers["content-type"].startswith("text/csv")
+        assert 'filename="schedule.csv"' in sc_res.headers["content-disposition"]
+        assert sc_res.content.startswith(b"\xef\xbb\xbf")
+        sc_text = sc_res.content.decode("utf-8-sig")
+        sc_rows = list(csv.reader(io.StringIO(sc_text)))
+        assert sc_rows[0] == [
+            "shift_id",
+            "day",
+            "day_label",
+            "start_time",
+            "end_time",
+            "post_name",
+            "assigned_count",
+            "min_volunteers",
+            "max_volunteers",
+            "active_count",
+            "coverage_status",
+            "volunteers",
+        ]
+        assert len(sc_rows) == 15  # header + 14 shifts
+        for forbidden in ("@", "+373", "is_minor", "pii"):
+            assert forbidden not in sc_text
+        assert "age" not in sc_rows[0]
+
 
 
