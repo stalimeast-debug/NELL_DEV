@@ -1,34 +1,69 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import {
+  AlertTriangle,
   Award,
   Calendar,
+  CalendarPlus,
   Clock,
   Download,
+  LogOut,
+  Plus,
   QrCode,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
 } from "lucide-react";
-import { getMySchedule } from "../../shared/api/endpoints";
+import { ApiError } from "../../shared/api/client";
+import {
+  dropShift,
+  getMySchedule,
+  getVolunteer,
+  listOpenShifts,
+  signupForShift,
+  updateMyAvailability,
+  withdrawMyApplication,
+} from "../../shared/api/endpoints";
+import { useAuth } from "../../shared/auth/AuthContext";
 import type {
+  AvailabilitySlot,
+  AvailabilityStatus,
   CheckinStatus,
   DayCode,
   MyScheduleResponse,
   MyScheduleShift,
+  OpenShiftItem,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card, type CardAccent } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
-import { ErrorBanner } from "../../shared/ui/ErrorBanner";
+import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { Input, Select } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Mascot } from "../../shared/ui/Mascot";
 import { MetricCard } from "../../shared/ui/MetricCard";
+import { Modal } from "../../shared/ui/Modal";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
-import { formatHours, formatTime } from "../../shared/utils/format";
+import {
+  ALL_DAY_CODES,
+  formatAvailabilitySlot,
+  formatDayShort,
+  formatHours,
+  formatTime,
+} from "../../shared/utils/format";
 import { encodeVolunteerQr } from "../../shared/utils/qrPayload";
+import { NotificationsDrawerButton } from "./NotificationsDrawer";
+
+const PRESET_SLOTS: Array<{ label: string; slot: AvailabilitySlot }> = [
+  { label: "Sat 09–13", slot: { day: "sat", start_time: "09:00", end_time: "13:00" } },
+  { label: "Sat 13–18", slot: { day: "sat", start_time: "13:00", end_time: "18:00" } },
+  { label: "Sun 09–13", slot: { day: "sun", start_time: "09:00", end_time: "13:00" } },
+  { label: "Sun 13–18", slot: { day: "sun", start_time: "13:00", end_time: "18:00" } },
+];
 
 function shiftAccent(status: CheckinStatus): CardAccent {
   switch (status) {
@@ -80,10 +115,23 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function readConflictingShiftIds(details: Record<string, unknown>): string[] {
+  const raw = details.conflicting_shift_ids ?? details.shift_ids;
+  return Array.isArray(raw) ? raw.map((x) => String(x)) : [];
+}
+
 export function MySchedulePage() {
+  const { clearLocalSession } = useAuth();
+  const navigate = useNavigate();
   const toast = useToast();
 
   const [data, setData] = useState<MyScheduleResponse | null>(null);
+  const [openShifts, setOpenShifts] = useState<OpenShiftItem[]>([]);
+  const [availabilitySlots, setAvailabilitySlots] = useState<AvailabilitySlot[]>(
+    []
+  );
+  const [availabilityStatus, setAvailabilityStatus] =
+    useState<AvailabilityStatus | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -91,13 +139,45 @@ export function MySchedulePage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedDay, setSelectedDay] = useState<DayCode | "">("");
 
+  // Self-signup & drop
+  const [signingUpId, setSigningUpId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<MyScheduleShift | null>(null);
+  const [dropReason, setDropReason] = useState("");
+  const [dropping, setDropping] = useState(false);
+  const [dropError, setDropError] = useState<unknown>(null);
+
+  // Availability editor modal
+  const [availModalOpen, setAvailModalOpen] = useState(false);
+  const [draftSlots, setDraftSlots] = useState<AvailabilitySlot[]>([]);
+  const [savingAvail, setSavingAvail] = useState(false);
+  const [availError, setAvailError] = useState<unknown>(null);
+  const [availConflictIds, setAvailConflictIds] = useState<string[]>([]);
+
+  // Withdraw application modal
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawConfirmed, setWithdrawConfirmed] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawError, setWithdrawError] = useState<unknown>(null);
+
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     else setRefreshing(true);
-    setError(null);
+    if (!silent) setError(null);
     try {
-      const res = await getMySchedule();
-      setData(res);
+      const [scheduleRes, openRes] = await Promise.all([
+        getMySchedule(),
+        listOpenShifts().catch(() => ({ volunteer_id: "", items: [] })),
+      ]);
+      setData(scheduleRes);
+      setOpenShifts(openRes.items);
+
+      try {
+        const detail = await getVolunteer(scheduleRes.volunteer_id);
+        setAvailabilitySlots(detail.availability_slots);
+        setAvailabilityStatus(detail.availability_status);
+      } catch {
+        // Availability preview falls back cleanly if unavailable.
+      }
     } catch (err) {
       setError(err);
     } finally {
@@ -173,7 +253,7 @@ export function MySchedulePage() {
         // Proceed cleanly even if mascot image fails to draw.
       }
 
-      // Volunteer name & shift count (strictly no PII)
+      // Volunteer name & shift count
       ctx.textAlign = "center";
       ctx.fillStyle = "#161817";
       ctx.font = "700 32px system-ui, sans-serif";
@@ -228,11 +308,156 @@ export function MySchedulePage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      toast.success(`Saved volunteer-pass-${data.volunteer_id}.png for offline check-in.`);
+      toast.success(
+        `Saved volunteer-pass-${data.volunteer_id}.png for offline check-in.`
+      );
     } catch {
       toast.error("Could not generate pass image. Please try again.");
     } finally {
       setSavingPass(false);
+    }
+  };
+
+  const handleSignup = async (shift: OpenShiftItem) => {
+    setError(null);
+    setSigningUpId(shift.id);
+    try {
+      await signupForShift(shift.id);
+      toast.success(`Signed up for shift ${shift.id} (${shift.post_name}).`);
+      await load(true);
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === "SHIFT_FULL"
+      ) {
+        const msg = `Shift ${shift.id} is already full. Open shifts were refreshed.`;
+        setError(msg);
+        toast.error(msg);
+        await load(true);
+      } else if (
+        err instanceof ApiError &&
+        (err.status === 404 || err.status === 409)
+      ) {
+        setError(err);
+        toast.error(extractErrorMessage(err));
+        await load(true);
+      } else {
+        setError(err);
+        toast.error(extractErrorMessage(err));
+      }
+    } finally {
+      setSigningUpId(null);
+    }
+  };
+
+  const handleConfirmDrop = async () => {
+    if (!dropTarget) return;
+    setDropError(null);
+    setDropping(true);
+    try {
+      await dropShift(dropTarget.id, {
+        reason: dropReason.trim() || undefined,
+      });
+      toast.info(`Released shift ${dropTarget.id}.`);
+      setDropTarget(null);
+      setDropReason("");
+      await load(true);
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === "CHECKIN_LOCKED"
+      ) {
+        setDropError(
+          "This shift can no longer be released because check-in has already started."
+        );
+        await load(true);
+      } else {
+        setDropError(err);
+      }
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const openAvailabilityModal = () => {
+    setDraftSlots(availabilitySlots.map((s) => ({ ...s })));
+    setAvailError(null);
+    setAvailConflictIds([]);
+    setAvailModalOpen(true);
+  };
+
+  const addDraftSlot = (preset?: AvailabilitySlot) => {
+    if (draftSlots.length >= 28) return;
+    const next = preset ?? {
+      day: "sat" as DayCode,
+      start_time: "09:00",
+      end_time: "13:00",
+    };
+    const exists = draftSlots.some(
+      (s) =>
+        s.day === next.day &&
+        s.start_time === next.start_time &&
+        s.end_time === next.end_time
+    );
+    if (preset && exists) return;
+    setDraftSlots((prev) => [...prev, next]);
+  };
+
+  const updateDraftSlot = (index: number, patch: Partial<AvailabilitySlot>) => {
+    setDraftSlots((prev) =>
+      prev.map((slot, idx) => (idx === index ? { ...slot, ...patch } : slot))
+    );
+  };
+
+  const removeDraftSlot = (index: number) => {
+    setDraftSlots((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleSaveAvailability = async () => {
+    setAvailError(null);
+    setAvailConflictIds([]);
+    setSavingAvail(true);
+    try {
+      const res = await updateMyAvailability({
+        availability_slots: draftSlots,
+      });
+      setAvailabilitySlots(res.availability_slots);
+      setAvailabilityStatus(res.availability_status);
+      setAvailModalOpen(false);
+      toast.success("Your availability was updated.");
+      await load(true);
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === "ACTIVE_SHIFT_CONFLICT"
+      ) {
+        setAvailConflictIds(readConflictingShiftIds(err.details));
+      }
+      setAvailError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSavingAvail(false);
+    }
+  };
+
+  const handleWithdraw = async () => {
+    if (!withdrawConfirmed) return;
+    setWithdrawError(null);
+    setWithdrawing(true);
+    try {
+      await withdrawMyApplication();
+      clearLocalSession();
+      toast.success("Your volunteer application was withdrawn.");
+      navigate("/login", { replace: true });
+    } catch (err) {
+      setWithdrawError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setWithdrawing(false);
     }
   };
 
@@ -298,19 +523,22 @@ export function MySchedulePage() {
         title="My Shifts"
         subtitle={
           data
-            ? `Personal schedule and event pass for ${data.full_name}`
+            ? `Personal schedule, open shifts, availability, and pass for ${data.full_name}`
             : "Your assigned event shifts and check-in pass."
         }
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={refreshing}
-            leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => void load(true)}
-          >
-            Refresh
-          </Button>
+          <>
+            <NotificationsDrawerButton />
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={refreshing}
+              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => void load(true)}
+            >
+              Refresh
+            </Button>
+          </>
         }
       />
 
@@ -429,7 +657,7 @@ export function MySchedulePage() {
             </div>
           </Card>
 
-          {/* Hours Summary & Bee Impact Milestone Column */}
+          {/* Hours Summary, Impact & Self-Service Controls Column */}
           <div className="space-y-3 md:order-1 md:col-span-7">
             <div className="grid grid-cols-2 gap-3">
               <MetricCard
@@ -482,6 +710,46 @@ export function MySchedulePage() {
                 </p>
               </div>
             </Card>
+
+            {/* Self-Service Availability Card */}
+            <Card padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-bold text-[var(--text)]">
+                    My Availability
+                  </h2>
+                  {availabilityStatus && (
+                    <StatusBadge status={availabilityStatus} />
+                  )}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={
+                    <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  }
+                  onClick={openAvailabilityModal}
+                >
+                  Edit Availability
+                </Button>
+              </div>
+              {availabilitySlots.length === 0 ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  No time slots set yet. Add availability to see matching open shifts.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {availabilitySlots.map((slot, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                    >
+                      {formatAvailabilitySlot(slot)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Card>
           </div>
         </div>
       )}
@@ -522,7 +790,7 @@ export function MySchedulePage() {
         <EmptyState
           icon={<Calendar className="h-5 w-5" />}
           title="No shifts assigned yet"
-          description="Once an organizer assigns you to shifts, they will show up here with your worked hours."
+          description="Pick an open shift below or wait for an organizer to assign you."
           action={
             <Link
               to="/schedule"
@@ -550,6 +818,7 @@ export function MySchedulePage() {
               <div className="space-y-3">
                 {group.shifts.map((shift) => {
                   const checkedAt = formatTime(shift.checked_in_at);
+                  const canDrop = shift.checkin_status === "pending";
                   return (
                     <Card
                       key={shift.id}
@@ -585,11 +854,28 @@ export function MySchedulePage() {
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5 sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
                           <StatusBadge status={shift.checkin_status} />
                           <span className="text-sm font-bold tabular-nums text-[var(--text)]">
                             {formatHours(shift.worked_hours)} worked
                           </span>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={!canDrop || dropping}
+                            title={
+                              canDrop
+                                ? "Release this shift so another volunteer can take it"
+                                : "Cannot release a shift after check-in started"
+                            }
+                            onClick={() => {
+                              setDropError(null);
+                              setDropReason("");
+                              setDropTarget(shift);
+                            }}
+                          >
+                            Drop / Request Swap
+                          </Button>
                         </div>
                       </div>
                     </Card>
@@ -600,6 +886,340 @@ export function MySchedulePage() {
           ))}
         </div>
       )}
+
+      {/* Open Shifts Self-Signup Section */}
+      <Card padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarPlus
+              className="h-5 w-5 text-[var(--accent)]"
+              aria-hidden="true"
+            />
+            <div>
+              <h2 className="text-base font-bold text-[var(--text)]">
+                Open Shifts ({openShifts.length})
+              </h2>
+              <p className="text-xs text-[var(--text-muted)]">
+                Conflict-free shifts matching your availability. Tap Sign up to join instantly.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {openShifts.length === 0 ? (
+          <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] p-3.5 text-sm text-[var(--text-muted)]">
+            No matching open shifts are currently available. Check back later or update your availability slots above.
+          </p>
+        ) : (
+          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
+            {openShifts.map((shift) => {
+              const busy = signingUpId === shift.id;
+              return (
+                <div
+                  key={shift.id}
+                  className="flex flex-col gap-2.5 bg-[var(--surface)] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                        {shift.id}
+                      </span>
+                      <span className="text-sm font-bold text-[var(--text)]">
+                        {shift.post_name}
+                      </span>
+                      <StatusBadge status={shift.coverage_status} />
+                    </div>
+                    <p className="text-xs tabular-nums text-[var(--text-muted)]">
+                      {shift.day_label} · {shift.start_time}–{shift.end_time} (
+                      {formatHours(shift.duration_hours)}) · {shift.assigned_count}/
+                      {shift.max_volunteers} filled
+                    </p>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={busy}
+                    disabled={signingUpId !== null && !busy}
+                    onClick={() => void handleSignup(shift)}
+                    className="shrink-0"
+                  >
+                    Sign up
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* Withdraw Application Footer Card */}
+      <Card padding="md" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold text-[var(--text)]">
+            Need to leave the event?
+          </p>
+          <p className="text-xs text-[var(--text-muted)]">
+            You can withdraw your application if you have no check-in history yet.
+          </p>
+        </div>
+        <Button
+          variant="danger"
+          size="sm"
+          leftIcon={<LogOut className="h-4 w-4" aria-hidden="true" />}
+          onClick={() => {
+            setWithdrawError(null);
+            setWithdrawConfirmed(false);
+            setWithdrawOpen(true);
+          }}
+        >
+          Withdraw Application
+        </Button>
+      </Card>
+
+      {/* Drop Shift Modal */}
+      <Modal
+        open={dropTarget !== null}
+        onClose={() => {
+          if (!dropping) setDropTarget(null);
+        }}
+        title={dropTarget ? `Drop Shift · ${dropTarget.id}` : "Drop Shift"}
+        subtitle={
+          dropTarget
+            ? `${dropTarget.post_name} (${dropTarget.day_label} ${dropTarget.start_time}–${dropTarget.end_time})`
+            : undefined
+        }
+        maxWidthClass="md:max-w-md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={dropping}
+              onClick={() => setDropTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={dropping}
+              onClick={() => void handleConfirmDrop()}
+            >
+              Confirm Drop
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <ErrorBanner error={dropError} onDismiss={() => setDropError(null)} />
+          <p className="text-sm text-[var(--text-muted)]">
+            This immediately releases your spot and notifies the organizer so another volunteer can take it.
+          </p>
+          <Input
+            id="drop-shift-reason"
+            label="Reason (optional)"
+            value={dropReason}
+            onChange={(e) => setDropReason(e.target.value)}
+            placeholder="e.g. Schedule conflict came up"
+            maxLength={200}
+          />
+        </div>
+      </Modal>
+
+      {/* Availability Editor Modal */}
+      <Modal
+        open={availModalOpen}
+        onClose={() => {
+          if (!savingAvail) setAvailModalOpen(false);
+        }}
+        title="Edit My Availability"
+        subtitle="Changes are blocked if they leave any of your assigned shifts uncovered."
+        maxWidthClass="md:max-w-lg"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={savingAvail}
+              onClick={() => setAvailModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingAvail}
+              onClick={() => void handleSaveAvailability()}
+            >
+              Save Availability
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <ErrorBanner
+            error={availError}
+            onDismiss={() => {
+              setAvailError(null);
+              setAvailConflictIds([]);
+            }}
+          />
+
+          {availConflictIds.length > 0 && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+                aria-hidden="true"
+              />
+              <span>
+                Conflicting assigned shift(s):{" "}
+                <strong>{availConflictIds.join(", ")}</strong>. Drop those
+                shifts first before removing their time windows.
+              </span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            {PRESET_SLOTS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={savingAvail}
+                onClick={() => addDraftSlot(preset.slot)}
+                className="min-h-[44px] rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--accent-soft)]"
+              >
+                + {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {draftSlots.length === 0 ? (
+            <p className="rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] p-3 text-xs text-[var(--text-muted)]">
+              No availability slots selected.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {draftSlots.map((slot, index) => (
+                <div
+                  key={`my-avail-${index}`}
+                  className="grid grid-cols-1 gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5 sm:grid-cols-12 sm:items-end"
+                >
+                  <div className="sm:col-span-4">
+                    <Select
+                      id={`my-avail-day-${index}`}
+                      aria-label={`Slot ${index + 1} day`}
+                      disabled={savingAvail}
+                      value={slot.day}
+                      onChange={(e) =>
+                        updateDraftSlot(index, {
+                          day: e.target.value as DayCode,
+                        })
+                      }
+                    >
+                      {ALL_DAY_CODES.map((day) => (
+                        <option key={day} value={day}>
+                          {formatDayShort(day)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:col-span-6">
+                    <Input
+                      id={`my-avail-start-${index}`}
+                      aria-label={`Slot ${index + 1} start time`}
+                      type="time"
+                      disabled={savingAvail}
+                      value={slot.start_time}
+                      onChange={(e) =>
+                        updateDraftSlot(index, { start_time: e.target.value })
+                      }
+                    />
+                    <Input
+                      id={`my-avail-end-${index}`}
+                      aria-label={`Slot ${index + 1} end time`}
+                      type="time"
+                      disabled={savingAvail}
+                      value={slot.end_time}
+                      onChange={(e) =>
+                        updateDraftSlot(index, { end_time: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="flex justify-end sm:col-span-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={savingAvail}
+                      aria-label={`Remove slot ${index + 1}`}
+                      onClick={() => removeDraftSlot(index)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={savingAvail || draftSlots.length >= 28}
+            leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => addDraftSlot()}
+          >
+            Add slot
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Withdraw Application Modal */}
+      <Modal
+        open={withdrawOpen}
+        onClose={() => {
+          if (!withdrawing) setWithdrawOpen(false);
+        }}
+        title="Withdraw Volunteer Application"
+        subtitle="This removes your volunteer profile from the event and signs you out."
+        maxWidthClass="md:max-w-md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={withdrawing}
+              onClick={() => setWithdrawOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={!withdrawConfirmed}
+              loading={withdrawing}
+              onClick={() => void handleWithdraw()}
+            >
+              Confirm Withdrawal
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <ErrorBanner
+            error={withdrawError}
+            onDismiss={() => setWithdrawError(null)}
+          />
+          <p className="text-sm text-[var(--text-muted)]">
+            If you already have recorded check-ins, withdrawal is blocked to preserve event attendance records.
+          </p>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text)]">
+            <input
+              type="checkbox"
+              checked={withdrawConfirmed}
+              onChange={(e) => setWithdrawConfirmed(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            <span>I confirm I want to withdraw my application.</span>
+          </label>
+        </div>
+      </Modal>
     </div>
   );
 }

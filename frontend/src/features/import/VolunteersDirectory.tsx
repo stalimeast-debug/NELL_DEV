@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Mail, Phone, Search, Users } from "lucide-react";
+import { GitMerge, Mail, Pencil, Phone, Plus, Search, Users } from "lucide-react";
 import { getVolunteer } from "../../shared/api/endpoints";
 import type {
   AvailabilityStatus,
@@ -34,6 +34,10 @@ export interface VolunteersDirectoryProps {
   onDayChange: (value: DayCode | "") => void;
   onResetFilters: () => void;
   onError: (err: unknown) => void;
+  onAddVolunteer?: () => void;
+  onEditVolunteer?: (detail: VolunteerDetail) => void;
+  onMergeFromVolunteer?: (volunteerId: string) => void;
+  onOpenMerge?: () => void;
 }
 
 const AVAILABILITY_OPTIONS: Array<{
@@ -59,6 +63,10 @@ export function VolunteersDirectory({
   onDayChange,
   onResetFilters,
   onError,
+  onAddVolunteer,
+  onEditVolunteer,
+  onMergeFromVolunteer,
+  onOpenMerge,
 }: VolunteersDirectoryProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<VolunteerDetail | null>(null);
@@ -94,14 +102,36 @@ export function VolunteersDirectory({
             Volunteers directory ({total})
           </h2>
           <p className="text-sm text-[var(--text-muted)]">
-            Search by name or contact details and tap any volunteer to inspect availability and shifts.
+            Search by name or contact details and tap any volunteer to inspect, edit, or merge profiles.
           </p>
         </div>
-        {hasFilters && (
-          <Button variant="ghost" size="sm" onClick={onResetFilters}>
-            Clear filters
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={onResetFilters}>
+              Clear filters
+            </Button>
+          )}
+          {onOpenMerge && (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
+              onClick={onOpenMerge}
+            >
+              Merge
+            </Button>
+          )}
+          {onAddVolunteer && (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              onClick={onAddVolunteer}
+            >
+              Add Volunteer
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="grid gap-3 md:grid-cols-12">
@@ -182,6 +212,11 @@ export function VolunteersDirectory({
                     {v.id}
                   </span>
                   <StatusBadge status={v.availability_status} />
+                  {v.is_minor === true && (
+                    <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--warning)]">
+                      &lt; 18
+                    </span>
+                  )}
                   {v.merged_count > 1 && (
                     <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-medium text-[var(--info)]">
                       Merged ×{v.merged_count}
@@ -257,6 +292,40 @@ export function VolunteersDirectory({
             ? `ID: ${detail.id}${detail.merged_count > 1 ? ` · Merged ×${detail.merged_count}` : ""}`
             : undefined
         }
+        footer={
+          detail && (onEditVolunteer || onMergeFromVolunteer) ? (
+            <>
+              {onMergeFromVolunteer && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<GitMerge className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => {
+                    const id = detail.id;
+                    closeProfile();
+                    onMergeFromVolunteer(id);
+                  }}
+                >
+                  Merge with...
+                </Button>
+              )}
+              {onEditVolunteer && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => {
+                    const snapshot = detail;
+                    closeProfile();
+                    onEditVolunteer(snapshot);
+                  }}
+                >
+                  Edit Volunteer
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
       >
         {loadingDetail || !detail ? (
           <LoadingState label="Loading volunteer details..." />
@@ -264,6 +333,11 @@ export function VolunteersDirectory({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={detail.availability_status} />
+              {detail.is_minor === true && (
+                <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning)]">
+                  &lt; 18
+                </span>
+              )}
               {detail.preferred_post && (
                 <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text)]">
                   Preferred: {detail.preferred_post}
