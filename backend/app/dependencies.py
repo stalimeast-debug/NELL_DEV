@@ -36,6 +36,15 @@ from app.m2_live.store import M2LiveStore
 # V3 Accounts
 from app.v3_accounts.service import V3AccountsService
 from app.v3_accounts.store import V3AccountsStore
+# V3 Events
+from app.v3_events.auth_compat import (
+    CallerContext,
+    assert_caller_roles,
+    resolve_caller,
+    resolve_caller_optional,
+)
+from app.v3_events.service import V3EventsService
+from app.v3_events.store import V3EventsStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -72,6 +81,9 @@ _m2_import_merge = ImportMergeService(_m2_organizer_store, CsvParser())
 # M2 Live
 _m2_live_store = M2LiveStore(_repo)
 _m2_live_service = M2LiveService(_m2_live_store, _scheduler)
+# V3 Events
+_v3_events_store = V3EventsStore(_repo)
+_v3_events_service = V3EventsService(_v3_events_store)
 
 
 def get_repository() -> StoragePort:
@@ -122,6 +134,15 @@ def get_v3_accounts_service() -> V3AccountsService:
     return _v3_accounts_service
 
 
+# V3 Events
+def get_v3_events_store() -> V3EventsStore:
+    return _v3_events_store
+
+
+def get_v3_events_service() -> V3EventsService:
+    return _v3_events_service
+
+
 def reset_state() -> None:
     """Reset persisted fixtures while preserving active sessions."""
     _repo.reset_to_fixtures()
@@ -160,5 +181,32 @@ def require_roles(*allowed_roles: Role) -> Callable[..., UserContext]:
     ) -> UserContext:
         security.assert_role(user, *allowed_roles)
         return user
+
+    return _dependency
+
+
+# V3 Events
+def get_v3_caller(
+    token: Optional[str] = Depends(get_bearer_token),
+    security: SecurityServicePort = Depends(get_security_service),
+    events_store: V3EventsStore = Depends(get_v3_events_store),
+) -> CallerContext:
+    return resolve_caller(token, security, events_store)
+
+
+def get_optional_v3_caller(
+    token: Optional[str] = Depends(get_bearer_token),
+    security: SecurityServicePort = Depends(get_security_service),
+    events_store: V3EventsStore = Depends(get_v3_events_store),
+) -> Optional[CallerContext]:
+    return resolve_caller_optional(token, security, events_store)
+
+
+def require_v3_roles(*allowed_roles: str) -> Callable[..., CallerContext]:
+    def _dependency(
+        caller: CallerContext = Depends(get_v3_caller),
+    ) -> CallerContext:
+        assert_caller_roles(caller, *allowed_roles)
+        return caller
 
     return _dependency

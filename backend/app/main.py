@@ -12,6 +12,10 @@ from app.routers import m2_organizer
 from app.routers import m2_live
 # V3 Accounts
 from app.routers import v3_accounts
+# V3 Events
+from app.dependencies import get_security_service, get_v3_events_store
+from app.routers import v3_events
+from app.v3_events.middleware import EventScopeMiddleware
 
 app = FastAPI(
     title="Volunteer Event Coordinator API (M0 Mock)",
@@ -25,6 +29,12 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+# V3 Events
+app.add_middleware(
+    EventScopeMiddleware,
+    get_store_dep=get_v3_events_store,
+    get_security_dep=get_security_service,
 )
 
 register_exception_handlers(app)
@@ -42,3 +52,5 @@ app.include_router(m2_organizer.router, prefix=API_PREFIX)
 app.include_router(m2_live.router, prefix=API_PREFIX)
 # V3 Accounts
 app.include_router(v3_accounts.router, prefix=API_PREFIX)
+# V3 Events
+app.include_router(v3_events.router, prefix=API_PREFIX)
