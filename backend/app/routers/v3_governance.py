@@ -82,3 +82,21 @@ async def update_admin_complaint(
     service: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> dict[str, Any]:
     return service.update_admin_complaint(complaint_id, payload, caller)
+
+
+@router.get("/volunteers/{volunteer_id}/dossier")
+async def get_volunteer_dossier(
+    volunteer_id: str,
+    event_id: Optional[str] = Query(default=None),
+    caller: CallerContext = Depends(get_v3_caller),
+    service: V3GovernanceService = Depends(get_v3_governance_service),
+) -> dict[str, Any]:
+    return service.get_volunteer_dossier(volunteer_id, caller, event_id=event_id)
+
+
+@router.get("/volunteer/me/certificate")
+async def get_my_certificate(
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3GovernanceService = Depends(get_v3_governance_service),
+) -> dict[str, Any]:
+    return service.get_my_certificate(caller)

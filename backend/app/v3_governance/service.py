@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.domain.errors import ForbiddenError, ValidationDomainError
+from app.domain.errors import (
+    ForbiddenError,
+    ValidationDomainError,
+    VolunteerNotFoundError,
+)
+from app.repositories.event_scope import DEFAULT_EVENT_ID, get_active_event_id
 from app.v3_accounts.errors import AccountNotFoundError
 from app.v3_events.auth_compat import CallerContext
-from app.v3_events.errors import EventNotFoundError
+from app.v3_events.errors import EventAccessDeniedError, EventNotFoundError
 from app.v3_governance.errors import (
     ComplaintNotFoundError,
     SelfModerationForbiddenError,
@@ -23,6 +31,48 @@ _VALID_COMPLAINT_STATUSES: frozenset[str] = frozenset({"open", "reviewing", "res
 _VALID_COMPLAINT_ROLES: frozenset[str] = frozenset({"organizer", "coordinator", "admin"})
 _MIN_COMPLAINT_BODY_LEN = 10
 _MAX_COMPLAINT_BODY_LEN = 4000
+_TIER_RANK: dict[str, int] = {"newcomer": 0, "active": 1, "mentor": 2}
+
+
+def compute_experience_tier(
+    *,
+    events_count: int,
+    completed_shifts_count: int,
+    total_verified_hours: float,
+    persisted_tier: Optional[str] = None,
+) -> str:
+    """Compute neutral volunteer experience tier, preserving any higher persisted tier."""
+    if events_count >= 3 or total_verified_hours >= 20.0:
+        computed = "mentor"
+    elif events_count >= 1 and completed_shifts_count >= 1:
+        computed = "active"
+    else:
+        computed = "newcomer"
+
+    if persisted_tier in _TIER_RANK and _TIER_RANK[persisted_tier] > _TIER_RANK[computed]:
+        return persisted_tier
+    return computed
+
+
+def _parse_json_list(raw: str) -> list[str]:
+    try:
+        parsed = json.loads(raw or "[]")
+        if isinstance(parsed, list):
+            return [str(x) for x in parsed]
+    except ValueError:
+        pass
+    return []
+
+
+def _extract_volunteer_pii(vol_row: dict[str, Any]) -> Optional[dict[str, Any]]:
+    if not vol_row.get("pii_present"):
+        return None
+    return {
+        "email": vol_row.get("pii_email"),
+        "all_emails": _parse_json_list(vol_row.get("pii_all_emails_json", "[]")),
+        "phone": vol_row.get("pii_phone"),
+        "age": vol_row.get("pii_age"),
+    }
 
 
 def _caller_identity_ids(caller: CallerContext) -> set[str]:
@@ -231,3 +281,276 @@ class V3GovernanceService:
                 resolution_note=resolution_note,
                 reviewed_by_account_id=caller.account_id or caller.user_id,
             )
+
+    # ------------------------------------------------------------------
+    # Cross-Event Volunteer Dossier & Hours Certificate
+    # ------------------------------------------------------------------
+
+    def get_volunteer_dossier(
+        self,
+        volunteer_id: str,
+        caller: CallerContext,
+        *,
+        event_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        active_event_id = (event_id or "").strip() or get_active_event_id()
+        if active_event_id != DEFAULT_EVENT_ID and not self._store.event_exists(
+            active_event_id
+        ):
+            raise EventNotFoundError(
+                f"Event '{active_event_id}' was not found.",
+                {"event_id": active_event_id},
+            )
+
+        if volunteer_id == "me":
+            if caller.role != "volunteer":
+                raise VolunteerNotFoundError(
+                    "Volunteer profile not found for this account.",
+                    {"volunteer_id": "me"},
+                )
+            vol_row = self._store.find_volunteer_for_caller(
+                active_event_id,
+                volunteer_id=caller.volunteer_id,
+                account_ids=caller.account_candidate_ids(),
+            )
+            if vol_row is None:
+                raise VolunteerNotFoundError(
+                    "Volunteer profile not found for this account.",
+                    {"volunteer_id": "me"},
+                )
+        elif caller.role == "organizer":
+            if not self._store.is_event_organizer(
+                active_event_id, caller.staff_candidate_ids()
+            ):
+                raise EventAccessDeniedError(
+                    f"You do not have organizer access to event '{active_event_id}'.",
+                    {"event_id": active_event_id},
+                )
+            vol_row = self._store.get_volunteer_row(
+                volunteer_id, event_id=active_event_id
+            )
+            if vol_row is None:
+                foreign_row = self._store.get_volunteer_row(volunteer_id)
+                if foreign_row is not None:
+                    raise EventAccessDeniedError(
+                        f"Volunteer '{volunteer_id}' does not belong to event '{active_event_id}'.",
+                        {"event_id": active_event_id, "volunteer_id": volunteer_id},
+                    )
+                raise VolunteerNotFoundError(
+                    f"Volunteer '{volunteer_id}' was not found.",
+                    {"volunteer_id": volunteer_id},
+                )
+        else:
+            vol_row = self._store.get_volunteer_row(
+                volunteer_id, event_id=active_event_id
+            )
+            if vol_row is None:
+                raise VolunteerNotFoundError(
+                    f"Volunteer '{volunteer_id}' was not found.",
+                    {"volunteer_id": volunteer_id},
+                )
+
+        linked_account_id: Optional[str] = vol_row.get("account_id")
+        if linked_account_id:
+            linked_rows = self._store.list_volunteers_by_account_id(linked_account_id)
+            if not any(r["id"] == vol_row["id"] for r in linked_rows):
+                linked_rows.append(vol_row)
+            account = self._store.get_account_public(linked_account_id)
+            avatar_url = account["avatar_url"] if account is not None else None
+            persisted_tier = account["experience_tier"] if account is not None else None
+            opted_in_trainings = self._store.list_opted_in_trainings(linked_account_id)
+        else:
+            linked_rows = [vol_row]
+            avatar_url = None
+            persisted_tier = None
+            opted_in_trainings = []
+
+        linked_vol_ids = [r["id"] for r in linked_rows]
+        verified_assignments = self._store.list_verified_assignments_for_volunteers(
+            linked_vol_ids
+        )
+        total_verified_hours = round(
+            sum(a["worked_hours"] for a in verified_assignments), 2
+        )
+        completed_shifts_count = len(verified_assignments)
+        events_count = len({r["event_id"] for r in linked_rows})
+        experience_tier = compute_experience_tier(
+            events_count=events_count,
+            completed_shifts_count=completed_shifts_count,
+            total_verified_hours=total_verified_hours,
+            persisted_tier=persisted_tier,
+        )
+
+        dossier: dict[str, Any] = {
+            "volunteer_id": vol_row["id"],
+            "account_id": linked_account_id,
+            "display_name": vol_row["full_name"],
+            "avatar_url": avatar_url,
+            "experience_tier": experience_tier,
+            "total_verified_hours": total_verified_hours,
+            "events_count": events_count,
+            "completed_shifts_count": completed_shifts_count,
+            "opted_in_trainings": opted_in_trainings,
+            "scope": "peer",
+        }
+
+        if caller.role == "organizer":
+            dossier["scope"] = "organizer"
+            dossier["organizer_event_context"] = {
+                "event_id": active_event_id,
+                "notes": _parse_json_list(vol_row.get("notes_json", "[]")),
+                "preferred_post": vol_row.get("preferred_post"),
+                "shifts_in_event": self._store.list_shifts_for_volunteer_in_event(
+                    vol_row["id"], active_event_id
+                ),
+                "pii": _extract_volunteer_pii(vol_row),
+            }
+
+        return dossier
+
+    def get_my_certificate(self, caller: CallerContext) -> dict[str, Any]:
+        rows_by_id: dict[str, dict[str, Any]] = {}
+        account_candidates = caller.account_candidate_ids()
+
+        for row in self._store.list_volunteers_by_account_ids(account_candidates):
+            rows_by_id[row["id"]] = row
+
+        linked_account_id: Optional[str] = None
+        if caller.volunteer_id:
+            vol_row = self._store.get_volunteer_row(caller.volunteer_id)
+            if vol_row is not None:
+                rows_by_id[vol_row["id"]] = vol_row
+                if vol_row.get("account_id"):
+                    linked_account_id = vol_row["account_id"]
+                    for row in self._store.list_volunteers_by_account_id(linked_account_id):
+                        rows_by_id[row["id"]] = row
+
+        if linked_account_id is None:
+            for row in rows_by_id.values():
+                if row.get("account_id"):
+                    linked_account_id = row["account_id"]
+                    break
+
+        if linked_account_id is None:
+            for candidate in account_candidates:
+                if self._store.get_account_public(candidate) is not None:
+                    linked_account_id = candidate
+                    break
+
+        account = (
+            self._store.get_account_public(linked_account_id)
+            if linked_account_id
+            else None
+        )
+        persisted_tier = account["experience_tier"] if account is not None else None
+        all_rows = list(rows_by_id.values())
+        all_vol_ids = [r["id"] for r in all_rows]
+
+        verified_assignments = self._store.list_verified_assignments_for_volunteers(
+            all_vol_ids
+        )
+        total_verified_hours = round(
+            sum(a["worked_hours"] for a in verified_assignments), 2
+        )
+        completed_shifts_count = len(verified_assignments)
+
+        events_map: dict[str, dict[str, Any]] = {}
+        for a in verified_assignments:
+            ev_id = a["event_id"]
+            entry = events_map.get(ev_id)
+            if entry is None:
+                entry = {
+                    "event_id": ev_id,
+                    "event_title": a["event_title"],
+                    "start_date": a["start_date"],
+                    "end_date": a["end_date"],
+                    "verified_hours": 0.0,
+                    "shifts_completed": 0,
+                }
+                events_map[ev_id] = entry
+            entry["verified_hours"] = round(
+                entry["verified_hours"] + a["worked_hours"], 2
+            )
+            entry["shifts_completed"] += 1
+
+        events_breakdown = list(events_map.values())
+        events_count = len({r["event_id"] for r in all_rows}) or len(events_breakdown)
+        experience_tier = compute_experience_tier(
+            events_count=events_count,
+            completed_shifts_count=completed_shifts_count,
+            total_verified_hours=total_verified_hours,
+            persisted_tier=persisted_tier,
+        )
+
+        raw_trainings = (
+            self._store.list_opted_in_trainings(linked_account_id)
+            if linked_account_id
+            else []
+        )
+        certificate_trainings = [
+            {
+                "training_id": t["training_id"],
+                "title": t["title"],
+                "completed_at": t["completed_at"],
+            }
+            for t in raw_trainings
+        ]
+
+        if account is not None:
+            volunteer_name = account["display_name"]
+        elif all_rows:
+            volunteer_name = all_rows[0]["full_name"]
+        else:
+            volunteer_name = caller.display_name
+
+        id_seed = "|".join(
+            [
+                linked_account_id or caller.volunteer_id or caller.user_id,
+                str(total_verified_hours),
+                ",".join(sorted(events_map.keys())),
+            ]
+        )
+        digest = hashlib.sha256(id_seed.encode("utf-8")).hexdigest()[:12].upper()
+
+        return {
+            "certificate_id": f"CERT-{digest}",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "account_id": linked_account_id,
+            "volunteer_name": volunteer_name,
+            "experience_tier": experience_tier,
+            "total_verified_hours": total_verified_hours,
+            "events_count": events_count,
+            "completed_shifts_count": completed_shifts_count,
+            "events": events_breakdown,
+            "opted_in_trainings": certificate_trainings,
+        }
+
+    # ------------------------------------------------------------------
+    # Wave 1 Carryover: Volunteer Account-Link Enrichment
+    # ------------------------------------------------------------------
+
+    def enrich_volunteers_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Attach non-PII `account_id` and `account_link_status` to volunteer list items."""
+        items = payload.get("items")
+        if not isinstance(items, list):
+            return payload
+        links = self._store.get_volunteer_account_links(get_active_event_id())
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            vol_id = str(item.get("id", ""))
+            acc_id, link_status = links.get(vol_id, (None, "unlinked"))
+            item["account_id"] = acc_id
+            item["account_link_status"] = link_status
+        return payload
+
+    def enrich_volunteer_detail(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Attach non-PII `account_id` and `account_link_status` to a volunteer detail dict."""
+        if not isinstance(payload, dict):
+            return payload
+        links = self._store.get_volunteer_account_links(get_active_event_id())
+        vol_id = str(payload.get("id", ""))
+        acc_id, link_status = links.get(vol_id, (None, "unlinked"))
+        payload["account_id"] = acc_id
+        payload["account_link_status"] = link_status
+        return payload
