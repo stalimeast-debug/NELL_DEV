@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 
 from app.dependencies import get_m2_live_service, require_roles
 from app.domain.models import Role, UserContext
-from app.m2_live.schemas import SwapRequest
+from app.m2_live.schemas import DropShiftRequest, SwapRequest
 from app.m2_live.service import M2LiveService
 
 router = APIRouter(tags=["m2-live"])
@@ -36,4 +36,35 @@ async def swap_shift_volunteer(
         in_volunteer_id=payload.in_volunteer_id,
         reason=payload.reason,
         actor=user,
+    )
+
+
+@router.get("/volunteer/open-shifts")
+async def list_open_shifts(
+    user: UserContext = Depends(require_roles(Role.VOLUNTEER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.list_open_shifts(user)
+
+
+@router.post("/volunteer/shifts/{shift_id}/signup", status_code=201)
+async def signup_for_shift(
+    shift_id: str,
+    user: UserContext = Depends(require_roles(Role.VOLUNTEER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.signup_for_shift(shift_id, user)
+
+
+@router.post("/volunteer/shifts/{shift_id}/drop")
+async def drop_shift(
+    shift_id: str,
+    payload: Optional[DropShiftRequest] = Body(default=None),
+    user: UserContext = Depends(require_roles(Role.VOLUNTEER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.drop_shift(
+        shift_id,
+        payload.reason if payload is not None else None,
+        user,
     )

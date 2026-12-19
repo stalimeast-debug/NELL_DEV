@@ -13,6 +13,7 @@ from app.domain.errors import (
     AlreadyAssignedError,
     AssignmentNotFoundError,
     NotAvailableError,
+    ShiftFullError,
     ShiftNotFoundError,
     ShiftOverlapError,
     VolunteerNotFoundError,
@@ -23,11 +24,17 @@ from app.domain.models import (
     Shift,
     UserContext,
     Volunteer,
+    day_order,
 )
+from app.m2_live.errors import CheckinLockedError
 from app.m2_live.store import M2LiveStore
 from app.services.parser.normalizers import clean_spaces
 from app.services.ports import SchedulerServicePort
-from app.services.serialization import coverage_to_dict
+from app.services.serialization import (
+    assignment_to_dict,
+    coverage_to_dict,
+    shift_to_dict,
+)
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
@@ -275,6 +282,237 @@ class M2LiveService:
                 "removed_volunteer_id": out_volunteer_id,
                 "assigned_volunteer_id": in_volunteer.id,
                 "assigned_volunteer_name": in_volunteer.full_name,
+                "shift_coverage": coverage_to_dict(coverage),
+                "event_log_id": event_log_id,
+            }
+
+    # ------------------------------------------------------------------
+    # Workstream 2: Volunteer Self-Signup & Self-Release
+    # ------------------------------------------------------------------
+
+    def _require_actor_volunteer(self, actor: UserContext) -> Volunteer:
+        if not actor.volunteer_id:
+            raise VolunteerNotFoundError(
+                "This volunteer account is not linked to a volunteer profile."
+            )
+        volunteer = self._store.get_volunteer(actor.volunteer_id)
+        if volunteer is None:
+            raise VolunteerNotFoundError(
+                f"Volunteer '{actor.volunteer_id}' was not found.",
+                {"volunteer_id": actor.volunteer_id},
+            )
+        return volunteer
+
+    def list_open_shifts(self, actor: UserContext) -> dict[str, Any]:
+        with self._store.lock:
+            volunteer = self._require_actor_volunteer(actor)
+            shifts = self._store.list_shifts()
+            shifts_by_id = {s.id: s for s in shifts}
+            all_assignments = self._store.list_assignments()
+
+            counts_by_shift: dict[str, int] = {}
+            vol_assignments: list[Assignment] = []
+            vol_shift_ids: set[str] = set()
+            for a in all_assignments:
+                if a.shift_id in shifts_by_id:
+                    counts_by_shift[a.shift_id] = counts_by_shift.get(a.shift_id, 0) + 1
+                if a.volunteer_id == volunteer.id:
+                    vol_assignments.append(a)
+                    vol_shift_ids.add(a.shift_id)
+
+            open_items: list[tuple[tuple[bool, int, str, str], dict[str, Any]]] = []
+            for shift in shifts:
+                assigned_count = counts_by_shift.get(shift.id, 0)
+                if assigned_count >= shift.max_volunteers:
+                    continue
+                if shift.id in vol_shift_ids:
+                    continue
+                if not volunteer.is_available_for(shift):
+                    continue
+                if (
+                    _find_overlapping_shift(
+                        volunteer.id, shift, shifts_by_id, vol_assignments
+                    )
+                    is not None
+                ):
+                    continue
+                cov = self._scheduler.compute_coverage(shift, assigned_count)
+                entry = shift_to_dict(shift)
+                entry.update(coverage_to_dict(cov))
+                sort_key = (not cov.is_uncovered, day_order(shift.day), shift.start_time, shift.id)
+                open_items.append((sort_key, entry))
+
+            open_items.sort(key=lambda pair: pair[0])
+            return {
+                "volunteer_id": volunteer.id,
+                "items": [entry for _, entry in open_items],
+            }
+
+    def signup_for_shift(self, shift_id: str, actor: UserContext) -> dict[str, Any]:
+        with self._store.transaction():
+            volunteer = self._require_actor_volunteer(actor)
+            shift = self._store.get_shift(shift_id)
+            if shift is None:
+                raise ShiftNotFoundError(
+                    f"Shift '{shift_id}' was not found.",
+                    {"shift_id": shift_id},
+                )
+
+            shift_assignments = self._store.list_assignments(shift_id=shift.id)
+            if any(a.volunteer_id == volunteer.id for a in shift_assignments):
+                raise AlreadyAssignedError(
+                    f"{volunteer.full_name} is already assigned to shift {shift.id}.",
+                    {"shift_id": shift.id, "volunteer_id": volunteer.id},
+                )
+            if len(shift_assignments) >= shift.max_volunteers:
+                raise ShiftFullError(
+                    f"Shift {shift.id} already reached its maximum capacity "
+                    f"({len(shift_assignments)} of {shift.max_volunteers} volunteers).",
+                    {"shift_id": shift.id, "max_volunteers": shift.max_volunteers},
+                )
+            if not volunteer.is_available_for(shift):
+                raise NotAvailableError(
+                    f"{volunteer.full_name} is not available for shift {shift.id} "
+                    f"({shift.start_time}-{shift.end_time}).",
+                    {"shift_id": shift.id, "volunteer_id": volunteer.id},
+                )
+
+            shifts_by_id = {s.id: s for s in self._store.list_shifts()}
+            vol_assignments = self._store.list_assignments(volunteer_id=volunteer.id)
+            conflicting = _find_overlapping_shift(
+                volunteer.id, shift, shifts_by_id, vol_assignments
+            )
+            if conflicting is not None:
+                raise ShiftOverlapError(
+                    f"{volunteer.full_name} is already assigned to overlapping shift "
+                    f"{conflicting.id} ({conflicting.start_time}-{conflicting.end_time}).",
+                    {
+                        "shift_id": shift.id,
+                        "conflicting_shift_id": conflicting.id,
+                        "volunteer_id": volunteer.id,
+                    },
+                )
+
+            assignment = Assignment(
+                shift_id=shift.id,
+                volunteer_id=volunteer.id,
+                checkin_status=CheckinStatus.PENDING,
+                late_minutes=0,
+                worked_hours=0.0,
+                checked_in_at=None,
+            )
+            self._store.insert_assignment(assignment)
+            coverage = self._scheduler.compute_coverage(shift, len(shift_assignments) + 1)
+
+            summary = (
+                f"{volunteer.full_name} signed up for shift {shift.id} "
+                f"({shift.post_name} {shift.start_time}-{shift.end_time})."
+            )
+            event_log_id = self._store.insert_event_log(
+                event_type="volunteer_signup",
+                shift_id=shift.id,
+                actor_role=actor.role.value,
+                actor_id=actor.id,
+                subject_volunteer_id=volunteer.id,
+                related_volunteer_id=None,
+                summary=summary,
+                metadata={
+                    "volunteer_name": volunteer.full_name,
+                    "coverage_status": coverage.coverage_status.value,
+                },
+            )
+            self._store.insert_notification(
+                recipient_role="organizer",
+                recipient_volunteer_id=None,
+                event_log_id=event_log_id,
+                title=f"Volunteer signed up for {shift.id}",
+                message=summary,
+            )
+
+            return {
+                "assignment": assignment_to_dict(assignment, volunteer.full_name),
+                "shift_coverage": coverage_to_dict(coverage),
+                "event_log_id": event_log_id,
+            }
+
+    def drop_shift(
+        self,
+        shift_id: str,
+        reason: Optional[str],
+        actor: UserContext,
+    ) -> dict[str, Any]:
+        clean_reason = clean_spaces(reason) if reason else None
+        with self._store.transaction():
+            volunteer = self._require_actor_volunteer(actor)
+            shift = self._store.get_shift(shift_id)
+            if shift is None:
+                raise ShiftNotFoundError(
+                    f"Shift '{shift_id}' was not found.",
+                    {"shift_id": shift_id},
+                )
+
+            assignment = self._store.get_assignment(shift.id, volunteer.id)
+            if assignment is None:
+                raise AssignmentNotFoundError(
+                    f"Volunteer '{volunteer.id}' is not assigned to shift '{shift.id}'.",
+                    {"shift_id": shift.id, "volunteer_id": volunteer.id},
+                )
+
+            if assignment.checkin_status != CheckinStatus.PENDING:
+                raise CheckinLockedError(
+                    f"Cannot release shift {shift.id} after check-in status is "
+                    f"'{assignment.checkin_status.value}'.",
+                    {
+                        "shift_id": shift.id,
+                        "checkin_status": assignment.checkin_status.value,
+                    },
+                )
+
+            self._store.delete_assignment(shift.id, volunteer.id)
+            remaining = len(self._store.list_assignments(shift_id=shift.id))
+            coverage = self._scheduler.compute_coverage(shift, remaining)
+
+            reason_suffix = f" Reason: {clean_reason}" if clean_reason else ""
+            uncovered_tag = " Shift is now uncovered!" if coverage.is_uncovered else ""
+            summary = (
+                f"{volunteer.full_name} dropped shift {shift.id} "
+                f"({shift.post_name} {shift.start_time}-{shift.end_time})."
+                f"{uncovered_tag}{reason_suffix}"
+            )
+            metadata: dict[str, Any] = {
+                "volunteer_name": volunteer.full_name,
+                "became_uncovered": coverage.is_uncovered,
+                "coverage_status": coverage.coverage_status.value,
+            }
+            if clean_reason:
+                metadata["reason"] = clean_reason
+
+            event_log_id = self._store.insert_event_log(
+                event_type="volunteer_drop",
+                shift_id=shift.id,
+                actor_role=actor.role.value,
+                actor_id=actor.id,
+                subject_volunteer_id=volunteer.id,
+                related_volunteer_id=None,
+                summary=summary,
+                metadata=metadata,
+            )
+            title = (
+                f"Uncovered alert: {shift.id} dropped"
+                if coverage.is_uncovered
+                else f"Shift {shift.id} released"
+            )
+            self._store.insert_notification(
+                recipient_role="organizer",
+                recipient_volunteer_id=None,
+                event_log_id=event_log_id,
+                title=title,
+                message=summary,
+            )
+
+            return {
+                "shift_id": shift.id,
+                "volunteer_id": volunteer.id,
                 "shift_coverage": coverage_to_dict(coverage),
                 "event_log_id": event_log_id,
             }
