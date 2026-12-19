@@ -25,6 +25,9 @@ from app.services.ports import (
 from app.services.schedule_view import ScheduleViewService
 from app.services.scheduler import SchedulerService
 from app.services.security import SecurityService
+# M2 Organizer
+from app.m2_organizer.service import M2OrganizerService
+from app.m2_organizer.store import M2OrganizerStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -44,6 +47,11 @@ _scheduler = SchedulerService(_repo)
 _checkin = CheckinService(_repo)
 _import_service = ImportService(_repo, CsvParser())
 _schedule_view = ScheduleViewService(_repo, _scheduler, _security)
+# M2 Organizer
+_m2_organizer_store = M2OrganizerStore(_repo)
+_m2_organizer_service = M2OrganizerService(
+    _m2_organizer_store, _security, _scheduler, _checkin
+)
 
 
 def get_repository() -> StoragePort:
@@ -69,6 +77,11 @@ def get_checkin_service() -> CheckinServicePort:
 
 def get_schedule_view_service() -> ScheduleViewServicePort:
     return _schedule_view
+
+
+# M2 Organizer
+def get_m2_organizer_service() -> M2OrganizerService:
+    return _m2_organizer_service
 
 
 def reset_state() -> None:

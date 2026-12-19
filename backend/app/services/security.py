@@ -101,4 +101,5 @@ class SecurityService:
                 if pii is not None
                 else None
             )
+            data["is_minor"] = bool(pii is not None and pii.age is not None and pii.age < 18)
         return data

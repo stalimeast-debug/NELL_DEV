@@ -1,0 +1,432 @@
+"""Tests for M2 Organizer contour (CRUD, merge, reset, live coverage, auth, stats/export, merge import)."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.dependencies import (
+    get_checkin_service,
+    get_import_service,
+    get_m2_organizer_service,
+    get_schedule_view_service,
+    get_scheduler_service,
+    get_security_service,
+)
+from app.m2_organizer.service import M2OrganizerService
+from app.m2_organizer.store import M2OrganizerStore
+from app.main import app
+from app.repositories.sqlite_repo import SQLiteRepository
+from app.services.checkin import CheckinService
+from app.services.import_service import ImportService
+from app.services.parser.csv_parser import CsvParser
+from app.services.schedule_view import ScheduleViewService
+from app.services.scheduler import SchedulerService
+from app.services.security import SecurityService
+
+
+@contextmanager
+def _wired_client(
+    db_path: Path | str = ":memory:",
+    *,
+    seed_fixtures_if_empty: bool = True,
+) -> Iterator[tuple[TestClient, SQLiteRepository, M2OrganizerStore]]:
+    repo = SQLiteRepository(db_path=db_path, seed_fixtures_if_empty=seed_fixtures_if_empty)
+    security = SecurityService(repo)
+    import_svc = ImportService(repo, CsvParser())
+    scheduler = SchedulerService(repo)
+    checkin = CheckinService(repo)
+    schedule_view = ScheduleViewService(repo, scheduler, security)
+    org_store = M2OrganizerStore(repo)
+    org_svc = M2OrganizerService(org_store, security, scheduler, checkin)
+
+    app.dependency_overrides[get_security_service] = lambda: security
+    app.dependency_overrides[get_import_service] = lambda: import_svc
+    app.dependency_overrides[get_scheduler_service] = lambda: scheduler
+    app.dependency_overrides[get_checkin_service] = lambda: checkin
+    app.dependency_overrides[get_schedule_view_service] = lambda: schedule_view
+    app.dependency_overrides[get_m2_organizer_service] = lambda: org_svc
+
+    try:
+        yield TestClient(app), repo, org_store
+    finally:
+        app.dependency_overrides.clear()
+        repo.close()
+
+
+def _login(client: TestClient, username: str, password: str) -> str:
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"username": username, "password": password},
+    )
+    assert res.status_code == 200, res.text
+    return res.json()["token"]
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_shift_crud_validation_conflicts_and_archive(tmp_path: Path) -> None:
+    db_file = tmp_path / "shifts_crud.db"
+    with _wired_client(db_file) as (client, repo, org_store):
+        org_token = _login(client, "organizer", "organizer123")
+
+        # Create shift (201)
+        res = client.post(
+            "/api/v1/shifts",
+            headers=_auth(org_token),
+            json={
+                "id": "M01",
+                "day": "sat",
+                "start_time": "10:00",
+                "end_time": "14:00",
+                "post_key": "stage",
+                "post_name": "Stage Support",
+                "min_volunteers": 2,
+                "max_volunteers": 4,
+            },
+        )
+        assert res.status_code == 201, res.text
+        body = res.json()
+        assert body["id"] == "M01"
+        assert body["duration_hours"] == 4.0
+        assert body["source"] == "manual"
+        assert body["is_understaffed_live"] is True
+
+        # Duplicate shift ID -> 409 SHIFT_EXISTS
+        dup = client.post(
+            "/api/v1/shifts",
+            headers=_auth(org_token),
+            json={
+                "id": "M01",
+                "day": "sat",
+                "start_time": "10:00",
+                "end_time": "14:00",
+                "post_name": "Stage",
+                "min_volunteers": 1,
+                "max_volunteers": 2,
+            },
+        )
+        assert dup.status_code == 409
+        assert dup.json()["error"]["code"] == "SHIFT_EXISTS"
+
+        # Validation errors: min > max, start >= end
+        bad_cap = client.post(
+            "/api/v1/shifts",
+            headers=_auth(org_token),
+            json={
+                "id": "M02",
+                "day": "sat",
+                "start_time": "10:00",
+                "end_time": "12:00",
+                "post_name": "Info",
+                "min_volunteers": 5,
+                "max_volunteers": 2,
+            },
+        )
+        assert bad_cap.status_code == 422
+        assert bad_cap.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        bad_time = client.post(
+            "/api/v1/shifts",
+            headers=_auth(org_token),
+            json={
+                "id": "M03",
+                "day": "sat",
+                "start_time": "14:00",
+                "end_time": "14:00",
+                "post_name": "Info",
+                "min_volunteers": 1,
+                "max_volunteers": 2,
+            },
+        )
+        assert bad_time.status_code == 422
+        assert bad_time.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # PATCH conflict on pending assignment (T03 has v_006, v_008 pending, Sat 09-13)
+        # Moving T03 to Friday makes assigned volunteers lose availability.
+        conflict = client.patch(
+            "/api/v1/shifts/T03",
+            headers=_auth(org_token),
+            json={"day": "fri"},
+        )
+        assert conflict.status_code == 409, conflict.text
+        assert conflict.json()["error"]["code"] == "SHIFT_UPDATE_CONFLICT"
+        conflicting_ids = conflict.json()["error"]["details"]["conflicting_volunteer_ids"]
+        assert "v_006" in conflicting_ids
+
+        # Force unassign cleans pending conflicting rows atomically
+        forced = client.patch(
+            "/api/v1/shifts/T03",
+            headers=_auth(org_token),
+            json={"day": "fri", "force_unassign_conflicting": True},
+        )
+        assert forced.status_code == 200, forced.text
+        assert set(conflicting_ids).issubset(set(forced.json()["unassigned_volunteer_ids"]))
+        assert forced.json()["assignments"] == []
+
+        # Delete shift without check-ins -> deleted=True
+        del_m01 = client.delete("/api/v1/shifts/M01", headers=_auth(org_token))
+        assert del_m01.status_code == 200
+        assert del_m01.json()["deleted"] is True
+        assert repo.get_shift("M01") is None
+
+        # T05 has checked-in volunteers (v_001 present 4.0h, etc.)
+        worked_before = sum(a.worked_hours for a in repo.list_assignments(volunteer_id="v_001"))
+        assert worked_before == 4.0
+
+        # PATCH time on checked-in shift without recalculate_hours -> 409 HAS_CHECKINS
+        patch_checked = client.patch(
+            "/api/v1/shifts/T05",
+            headers=_auth(org_token),
+            json={"end_time": "19:00"},
+        )
+        assert patch_checked.status_code == 409
+        assert patch_checked.json()["error"]["code"] == "HAS_CHECKINS"
+
+        # PATCH duration with recalculate_hours=true recomputes worked_hours (4.0 -> 2.0 for 17-19)
+        patch_recalc = client.patch(
+            "/api/v1/shifts/T05",
+            headers=_auth(org_token),
+            json={"end_time": "19:00", "recalculate_hours": True},
+        )
+        assert patch_recalc.status_code == 200, patch_recalc.text
+        v001_asgn = next(
+            a for a in patch_recalc.json()["assignments"] if a["volunteer_id"] == "v_001"
+        )
+        assert v001_asgn["worked_hours"] == 2.0
+
+        # DELETE checked-in shift without archive_if_checked_in -> 409 HAS_CHECKINS
+        del_checked = client.delete("/api/v1/shifts/T05", headers=_auth(org_token))
+        assert del_checked.status_code == 409
+        assert del_checked.json()["error"]["code"] == "HAS_CHECKINS"
+
+        # DELETE with archive_if_checked_in=true archives without losing worked_hours
+        arch_res = client.delete(
+            "/api/v1/shifts/T05",
+            params={"archive_if_checked_in": True},
+            headers=_auth(org_token),
+        )
+        assert arch_res.status_code == 200
+        assert arch_res.json()["archived"] is True
+        assert arch_res.json()["deleted"] is False
+        assert repo.get_shift("T05") is None
+        assert org_store.get_shift_record("T05")[1] == 1  # type: ignore[index]
+        # Historical worked_hours still intact!
+        v001_after = repo.get_assignment("T05", "v_001")
+        assert v001_after is not None and v001_after.worked_hours == 2.0
+
+
+def test_volunteer_crud_minor_flag_merge_and_reset(tmp_path: Path) -> None:
+    db_file = tmp_path / "vols_crud.db"
+    with _wired_client(db_file) as (client, repo, org_store):
+        org_token = _login(client, "organizer", "organizer123")
+        coord_token = _login(client, "coordinator", "coordinator123")
+        vol_token = _login(client, "volunteer", "volunteer123")
+
+        # Create minor volunteer (age 16)
+        create_res = client.post(
+            "/api/v1/volunteers",
+            headers=_auth(org_token),
+            json={
+                "full_name": "Elena Minor",
+                "preferred_post": "Info-point",
+                "notes": ["parent consent"],
+                "availability_slots": [
+                    {"day": "sat", "start_time": "08:00", "end_time": "18:00"}
+                ],
+                "pii": {
+                    "email": "elena.minor@example.md",
+                    "phone": "069888777",
+                    "age": 16,
+                },
+            },
+        )
+        assert create_res.status_code == 201, create_res.text
+        created = create_res.json()
+        new_id = created["id"]
+        assert created["source"] == "manual"
+        assert created["availability_source"] == "manual"
+        assert created["availability_status"] == "valid"
+        assert created["is_minor"] is True
+        assert created["pii"]["phone"] == "+37369888777"
+
+        # is_minor strictly organizer-only (physically omitted for coordinator & volunteer)
+        org_list = client.get("/api/v1/volunteers", headers=_auth(org_token)).json()["items"]
+        org_elena = next(v for v in org_list if v["id"] == new_id)
+        assert org_elena["is_minor"] is True
+
+        coord_res = client.get("/api/v1/volunteers", headers=_auth(coord_token))
+        assert coord_res.status_code == 200
+        for forbidden in ('"pii"', '"is_minor"', "elena.minor@example.md", "+37369888777"):
+            assert forbidden not in coord_res.text
+
+        vol_own = client.get("/api/v1/volunteers/v_001", headers=_auth(vol_token))
+        assert vol_own.status_code == 200
+        assert "is_minor" not in vol_own.json()
+        assert "pii" not in vol_own.json()
+
+        # Duplicate contact check -> 409 DUPLICATE_CONTACT
+        dup_res = client.post(
+            "/api/v1/volunteers",
+            headers=_auth(org_token),
+            json={
+                "full_name": "Elena Dup",
+                "pii": {"email": "ELENA.MINOR@example.md"},
+            },
+        )
+        assert dup_res.status_code == 409
+        assert dup_res.json()["error"]["code"] == "DUPLICATE_CONTACT"
+        assert dup_res.json()["error"]["details"]["existing_volunteer_id"] == new_id
+
+        # allow_duplicate=true permits family shared phone/email
+        allow_res = client.post(
+            "/api/v1/volunteers",
+            headers=_auth(org_token),
+            json={
+                "full_name": "Elena Brother",
+                "availability_slots": [
+                    {"day": "sun", "start_time": "08:00", "end_time": "18:00"}
+                ],
+                "pii": {"phone": "+37369888777", "age": 20},
+                "allow_duplicate": True,
+            },
+        )
+        assert allow_res.status_code == 201
+        brother_id = allow_res.json()["id"]
+        assert allow_res.json()["is_minor"] is False
+
+        # Assign Elena to T03 (Sat 09-13), then try narrowing availability -> 409 ACTIVE_SHIFT_CONFLICT
+        assign_res = client.post(
+            "/api/v1/shifts/T03/assignments",
+            headers=_auth(org_token),
+            json={"volunteer_id": new_id},
+        )
+        assert assign_res.status_code == 201
+
+        narrow_res = client.patch(
+            f"/api/v1/volunteers/{new_id}",
+            headers=_auth(org_token),
+            json={
+                "availability_slots": [
+                    {"day": "sun", "start_time": "09:00", "end_time": "12:00"}
+                ]
+            },
+        )
+        assert narrow_res.status_code == 409
+        assert narrow_res.json()["error"]["code"] == "ACTIVE_SHIFT_CONFLICT"
+        assert narrow_res.json()["error"]["details"]["shift_ids"] == ["T03"]
+
+        # Force unassign removes pending T03 and updates slots + availability_source='manual'
+        force_narrow = client.patch(
+            f"/api/v1/volunteers/{new_id}",
+            headers=_auth(org_token),
+            json={
+                "availability_slots": [
+                    {"day": "sun", "start_time": "09:00", "end_time": "18:00"}
+                ],
+                "force_unassign_conflicting": True,
+            },
+        )
+        assert force_narrow.status_code == 200
+        assert force_narrow.json()["assigned_shift_ids"] == []
+        assert force_narrow.json()["availability_status"] == "valid"
+
+        # Manual merge: assign Elena to T11 (Sun 13-17), Brother to T13 (Sun 13-17) -> overlap conflict
+        assert (
+            client.post(
+                "/api/v1/shifts/T11/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": new_id},
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/shifts/T13/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": brother_id},
+            ).status_code
+            == 201
+        )
+        overlap_merge = client.post(
+            "/api/v1/volunteers/merge",
+            headers=_auth(org_token),
+            json={"primary_id": new_id, "secondary_id": brother_id},
+        )
+        assert overlap_merge.status_code == 409
+        assert overlap_merge.json()["error"]["code"] == "MERGE_OVERLAP_CONFLICT"
+
+        # Move Brother to non-overlapping shift T09 (Sun 09-13) and merge cleanly
+        assert (
+            client.delete(
+                f"/api/v1/shifts/T13/assignments/{brother_id}",
+                headers=_auth(org_token),
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/shifts/T09/assignments",
+                headers=_auth(org_token),
+                json={"volunteer_id": brother_id},
+            ).status_code
+            == 201
+        )
+        merged = client.post(
+            "/api/v1/volunteers/merge",
+            headers=_auth(org_token),
+            json={"primary_id": new_id, "secondary_id": brother_id},
+        )
+        assert merged.status_code == 200, merged.text
+        assert merged.json()["merged_secondary_id"] == brother_id
+        assert merged.json()["transferred_assignments"] == 1
+        assert set(merged.json()["primary"]["assigned_shift_ids"]) == {"T09", "T11"}
+        assert repo.get_volunteer(brother_id) is None
+
+        # Delete volunteer with check-in (v_001) -> 409 HAS_CHECKINS, then archive_if_checked_in=true
+        del_v1 = client.delete("/api/v1/volunteers/v_001", headers=_auth(org_token))
+        assert del_v1.status_code == 409
+        assert del_v1.json()["error"]["code"] == "HAS_CHECKINS"
+
+        arch_v1 = client.delete(
+            "/api/v1/volunteers/v_001",
+            params={"archive_if_checked_in": True},
+            headers=_auth(org_token),
+        )
+        assert arch_v1.status_code == 200
+        assert arch_v1.json()["archived"] is True
+        assert repo.get_volunteer("v_001") is None
+        assert org_store.get_volunteer("v_001", include_archived=True) is not None
+        assert sum(a.worked_hours for a in repo.list_assignments(volunteer_id="v_001")) == 4.0
+
+        # Event reset: confirm=false -> 422 CONFIRMATION_REQUIRED
+        bad_reset = client.post(
+            "/api/v1/event/reset",
+            headers=_auth(org_token),
+            json={"confirm": False},
+        )
+        assert bad_reset.status_code == 422
+        assert bad_reset.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+
+        # Event reset: confirm=true clears data and preserves active organizer session token
+        ok_reset = client.post(
+            "/api/v1/event/reset",
+            headers=_auth(org_token),
+            json={"confirm": True, "mode": "empty"},
+        )
+        assert ok_reset.status_code == 200
+        assert ok_reset.json() == {
+            "reset": True,
+            "mode": "empty",
+            "shifts_count": 0,
+            "volunteers_count": 0,
+        }
+        me_after = client.get("/api/v1/auth/me", headers=_auth(org_token))
+        assert me_after.status_code == 200
+        assert me_after.json()["role"] == "organizer"
