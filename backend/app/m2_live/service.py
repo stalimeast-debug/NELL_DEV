@@ -6,6 +6,7 @@ Pure Python + domain/services/store (zero fastapi/starlette imports).
 from __future__ import annotations
 
 import re
+import secrets
 import unicodedata
 from typing import Any, Optional
 
@@ -16,25 +17,53 @@ from app.domain.errors import (
     ShiftFullError,
     ShiftNotFoundError,
     ShiftOverlapError,
+    ValidationDomainError,
     VolunteerNotFoundError,
 )
 from app.domain.models import (
     Assignment,
+    AvailabilitySlot,
+    AvailabilityStatus,
     CheckinStatus,
+    Role,
     Shift,
     UserContext,
     Volunteer,
+    VolunteerPII,
     day_order,
 )
-from app.m2_live.errors import CheckinLockedError
+from app.m2_live.errors import (
+    ActiveShiftConflictError,
+    AmbiguousContactError,
+    CheckinLockedError,
+    HasCheckinsError,
+)
+from app.m2_live.schemas import AvailabilitySlotInput, WalkInApplyRequest
 from app.m2_live.store import M2LiveStore
-from app.services.parser.normalizers import clean_spaces
+from app.services.parser.availability import (
+    DEFAULT_EVENT_DAYS,
+    merge_slots,
+    parse_availability,
+)
+from app.services.parser.normalizers import (
+    clean_spaces,
+    format_minutes,
+    normalize_email,
+    normalize_phone,
+    parse_time_to_min,
+)
 from app.services.ports import SchedulerServicePort
 from app.services.serialization import (
     assignment_to_dict,
     coverage_to_dict,
     shift_to_dict,
+    slot_to_dict,
+    user_to_dict,
 )
+
+MAX_AVAILABILITY_SLOTS = 28
+MIN_AGE = 1
+MAX_AGE = 120
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
@@ -514,5 +543,353 @@ class M2LiveService:
                 "shift_id": shift.id,
                 "volunteer_id": volunteer.id,
                 "shift_coverage": coverage_to_dict(coverage),
+                "event_log_id": event_log_id,
+            }
+
+    # ------------------------------------------------------------------
+    # Workstream 3: Availability Self-Update, Walk-in Apply, Withdrawal
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _validate_slots(slots_input: list[AvailabilitySlotInput]) -> list[AvailabilitySlot]:
+        if len(slots_input) > MAX_AVAILABILITY_SLOTS:
+            raise ValidationDomainError(
+                f"Too many availability slots (max {MAX_AVAILABILITY_SLOTS}).",
+                {"max_slots": MAX_AVAILABILITY_SLOTS, "received": len(slots_input)},
+            )
+        parsed: list[AvailabilitySlot] = []
+        for idx, item in enumerate(slots_input):
+            try:
+                start_min = parse_time_to_min(item.start_time)
+                end_min = parse_time_to_min(item.end_time)
+            except ValueError as exc:
+                raise ValidationDomainError(
+                    f"Availability slot #{idx + 1} has an invalid time format (expected HH:MM).",
+                    {"index": idx},
+                ) from exc
+            if start_min >= end_min:
+                raise ValidationDomainError(
+                    f"Availability slot #{idx + 1} start_time must be earlier than end_time.",
+                    {"index": idx, "start_time": item.start_time, "end_time": item.end_time},
+                )
+            parsed.append(
+                AvailabilitySlot(
+                    day=item.day,
+                    start_time=format_minutes(start_min),
+                    end_time=format_minutes(end_min),
+                )
+            )
+        return merge_slots(parsed)
+
+    @staticmethod
+    def _unique_non_empty(values: list[Optional[str]]) -> list[str]:
+        seen: list[str] = []
+        for v in values:
+            if v and v not in seen:
+                seen.append(v)
+        return seen
+
+    def update_my_availability(
+        self,
+        slots_input: list[AvailabilitySlotInput],
+        actor: UserContext,
+    ) -> dict[str, Any]:
+        slots = self._validate_slots(slots_input)
+
+        with self._store.transaction():
+            volunteer = self._require_actor_volunteer(actor)
+            shifts_by_id = {s.id: s for s in self._store.list_shifts()}
+            vol_assignments = self._store.list_assignments(volunteer_id=volunteer.id)
+
+            conflicting_shift_ids: list[str] = []
+            for assignment in vol_assignments:
+                shift = shifts_by_id.get(assignment.shift_id)
+                if shift is None:
+                    continue
+                if not any(slot.covers(shift) for slot in slots):
+                    conflicting_shift_ids.append(shift.id)
+
+            if conflicting_shift_ids:
+                conflicting_shift_ids.sort()
+                raise ActiveShiftConflictError(
+                    "New availability does not cover currently assigned shift(s): "
+                    f"{', '.join(conflicting_shift_ids)}. Drop those shift(s) first.",
+                    {
+                        "volunteer_id": volunteer.id,
+                        "conflicting_shift_ids": conflicting_shift_ids,
+                    },
+                )
+
+            next_status = AvailabilityStatus.PARSED if slots else AvailabilityStatus.EMPTY
+            raw_summary = (
+                ", ".join(f"{s.day.value} {s.start_time}-{s.end_time}" for s in slots)
+                if slots
+                else None
+            )
+            self._store.update_volunteer_availability(
+                volunteer.id,
+                next_status,
+                raw_summary,
+                slots,
+            )
+            event_log_id = self._store.insert_event_log(
+                event_type="availability_updated",
+                shift_id=None,
+                actor_role=actor.role.value,
+                actor_id=actor.id,
+                subject_volunteer_id=volunteer.id,
+                related_volunteer_id=None,
+                summary=(
+                    f"{volunteer.full_name} updated availability "
+                    f"({len(slots)} slot(s), status={next_status.value})."
+                ),
+                metadata={
+                    "volunteer_name": volunteer.full_name,
+                    "slots_count": len(slots),
+                    "availability_status": next_status.value,
+                },
+            )
+
+            return {
+                "volunteer_id": volunteer.id,
+                "availability_status": next_status.value,
+                "availability_slots": [slot_to_dict(s) for s in slots],
+                "event_log_id": event_log_id,
+            }
+
+    def apply_walk_in(self, payload: WalkInApplyRequest) -> dict[str, Any]:
+        full_name = clean_spaces(payload.full_name)
+        if not full_name:
+            raise ValidationDomainError(
+                "full_name cannot be empty.",
+                {"field": "full_name"},
+            )
+        age = payload.age
+        if age is not None and not (MIN_AGE <= age <= MAX_AGE):
+            raise ValidationDomainError(
+                f"age must be between {MIN_AGE} and {MAX_AGE}.",
+                {"field": "age", "value": age},
+            )
+
+        email = normalize_email(payload.email)
+        phone = normalize_phone(payload.phone)
+        preferred_post = (
+            clean_spaces(payload.preferred_post) or None
+            if payload.preferred_post is not None
+            else None
+        )
+        if isinstance(payload.notes, str):
+            clean_notes = [clean_spaces(payload.notes)] if clean_spaces(payload.notes) else []
+        elif isinstance(payload.notes, list):
+            clean_notes = [clean_spaces(n) for n in payload.notes if clean_spaces(n)]
+        else:
+            clean_notes = []
+
+        validated_slots: Optional[list[AvailabilitySlot]] = None
+        if payload.availability_slots is not None:
+            validated_slots = self._validate_slots(payload.availability_slots)
+
+        with self._store.transaction():
+            event_days = self._store.get_event_days() or DEFAULT_EVENT_DAYS
+            if validated_slots is not None:
+                slots = validated_slots
+                status = AvailabilityStatus.PARSED if slots else AvailabilityStatus.EMPTY
+                avail_raw = (
+                    clean_spaces(payload.availability_raw)
+                    if payload.availability_raw
+                    else (
+                        ", ".join(f"{s.day.value} {s.start_time}-{s.end_time}" for s in slots)
+                        if slots
+                        else None
+                    )
+                )
+            elif payload.availability_raw and clean_spaces(payload.availability_raw):
+                avail_raw = clean_spaces(payload.availability_raw)
+                status, slots = parse_availability(avail_raw, event_days)
+            else:
+                avail_raw = None
+                status = AvailabilityStatus.EMPTY
+                slots = []
+
+            existing_vols = self._store.list_volunteers()
+            matches: list[Volunteer] = []
+            if email or phone:
+                for vol in existing_vols:
+                    if vol.pii is None:
+                        continue
+                    vol_emails = {
+                        e
+                        for e in (
+                            normalize_email(vol.pii.email),
+                            *(normalize_email(x) for x in vol.pii.all_emails),
+                        )
+                        if e
+                    }
+                    vol_phone = normalize_phone(vol.pii.phone)
+                    email_hit = bool(email and email in vol_emails)
+                    phone_hit = bool(phone and vol_phone and phone == vol_phone)
+                    if email_hit or phone_hit:
+                        matches.append(vol)
+
+            if len(matches) > 1:
+                raise AmbiguousContactError(
+                    "Multiple existing profiles match the provided contact details. "
+                    "Please contact an organizer to confirm your profile."
+                )
+
+            if len(matches) == 1:
+                claimed_existing = True
+                target = matches[0]
+                merged_notes = self._unique_non_empty([*target.notes, *clean_notes])
+                e_pii = target.pii
+                all_emails = self._unique_non_empty(
+                    [
+                        *(e_pii.all_emails if e_pii else ()),
+                        e_pii.email if e_pii else None,
+                        email,
+                    ]
+                )
+                target.pii = (
+                    VolunteerPII(
+                        email=(e_pii.email if e_pii and e_pii.email else email),
+                        all_emails=tuple(all_emails),
+                        phone=(e_pii.phone if e_pii and e_pii.phone else phone),
+                        age=(
+                            e_pii.age
+                            if e_pii and e_pii.age is not None
+                            else age
+                        ),
+                    )
+                    if (all_emails or phone or (e_pii and e_pii.phone) or age is not None or (e_pii and e_pii.age is not None))
+                    else None
+                )
+                target.notes = merged_notes
+                if not target.preferred_post and preferred_post:
+                    target.preferred_post = preferred_post
+                set_manual = False
+                if not target.availability_slots and slots:
+                    target.availability_slots = slots
+                    target.availability_status = status
+                    target.availability_raw = avail_raw
+                    set_manual = True
+                self._store.update_volunteer_profile(
+                    target, set_manual_availability=set_manual
+                )
+                event_type = "profile_claimed"
+                summary = f"Existing profile claimed: {target.full_name} ({target.id})."
+                notif_title = "Volunteer profile claimed"
+            else:
+                claimed_existing = False
+                new_id = self._store.next_volunteer_id()
+                pii = (
+                    VolunteerPII(
+                        email=email,
+                        all_emails=(email,) if email else (),
+                        phone=phone,
+                        age=age,
+                    )
+                    if (email or phone or age is not None)
+                    else None
+                )
+                target = Volunteer(
+                    id=new_id,
+                    full_name=full_name,
+                    availability_raw=avail_raw,
+                    availability_status=status,
+                    availability_slots=slots,
+                    preferred_post=preferred_post,
+                    merged_count=1,
+                    notes=clean_notes,
+                    pii=pii,
+                )
+                self._store.insert_walk_in_volunteer(target)
+                event_type = "walk_in_applied"
+                summary = f"New walk-in volunteer applied: {target.full_name} ({target.id})."
+                notif_title = "New walk-in volunteer"
+
+            token = secrets.token_urlsafe(24)
+            user = UserContext(
+                id=f"volunteer:{target.id}",
+                display_name=target.full_name,
+                role=Role.VOLUNTEER,
+                volunteer_id=target.id,
+            )
+            self._store.save_session(token, user)
+
+            # Strictly ZERO email/phone/age in event_log or notifications.
+            event_log_id = self._store.insert_event_log(
+                event_type=event_type,
+                shift_id=None,
+                actor_role=Role.VOLUNTEER.value,
+                actor_id=user.id,
+                subject_volunteer_id=target.id,
+                related_volunteer_id=None,
+                summary=summary,
+                metadata={
+                    "volunteer_id": target.id,
+                    "volunteer_name": target.full_name,
+                    "claimed_existing": claimed_existing,
+                },
+            )
+            self._store.insert_notification(
+                recipient_role="organizer",
+                recipient_volunteer_id=None,
+                event_log_id=event_log_id,
+                title=notif_title,
+                message=summary,
+            )
+
+            return {
+                "token": token,
+                "user": user_to_dict(user),
+                "volunteer_id": target.id,
+                "claimed_existing": claimed_existing,
+            }
+
+    def withdraw_my_application(self, actor: UserContext) -> dict[str, Any]:
+        with self._store.transaction():
+            volunteer = self._require_actor_volunteer(actor)
+            vol_assignments = self._store.list_assignments(volunteer_id=volunteer.id)
+            checked_in = [
+                a for a in vol_assignments if a.checkin_status != CheckinStatus.PENDING
+            ]
+            if checked_in:
+                raise HasCheckinsError(
+                    "Cannot withdraw application after check-in history exists.",
+                    {
+                        "volunteer_id": volunteer.id,
+                        "checked_in_count": len(checked_in),
+                    },
+                )
+
+            self._store.withdraw_volunteer(volunteer.id)
+            summary = (
+                f"Volunteer {volunteer.full_name} ({volunteer.id}) withdrew their application."
+            )
+            event_log_id = self._store.insert_event_log(
+                event_type="application_withdrawn",
+                shift_id=None,
+                actor_role=actor.role.value,
+                actor_id=actor.id,
+                subject_volunteer_id=volunteer.id,
+                related_volunteer_id=None,
+                summary=summary,
+                metadata={
+                    "volunteer_id": volunteer.id,
+                    "volunteer_name": volunteer.full_name,
+                    "archived": self._store.has_volunteers_archived,
+                },
+            )
+            self._store.insert_notification(
+                recipient_role="organizer",
+                recipient_volunteer_id=None,
+                event_log_id=event_log_id,
+                title="Volunteer application withdrawn",
+                message=summary,
+            )
+            return {
+                "volunteer_id": volunteer.id,
+                "withdrawn": True,
+                "archived": self._store.has_volunteers_archived,
                 "event_log_id": event_log_id,
             }

@@ -332,3 +332,127 @@ def test_open_shifts_signup_toctou_race_and_drop_guards(tmp_path: Path) -> None:
             assert locked.status_code == 409
             assert locked.json()["error"]["code"] == "CHECKIN_LOCKED"
 
+
+def test_availability_update_walk_in_claim_and_withdraw(tmp_path: Path) -> None:
+    db_file = tmp_path / "walkin.db"
+    with _wired_client(db_file) as (client, repo, live_store):
+        vol_token = _login(client, "volunteer", "volunteer123")  # v_001 (on T05 Sat 17-21 & T08 Sun 09-13)
+
+        # Removing slot covering active shift T05 -> 409 ACTIVE_SHIFT_CONFLICT
+        conflict = client.put(
+            "/api/v1/volunteer/me/availability",
+            headers=_auth(vol_token),
+            json={
+                "availability_slots": [
+                    {"day": "sun", "start_time": "08:00", "end_time": "22:00"}
+                ]
+            },
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["error"]["code"] == "ACTIVE_SHIFT_CONFLICT"
+        assert "T05" in conflict.json()["error"]["details"]["conflicting_shift_ids"]
+
+        # Updating while keeping both T05 and T08 covered succeeds
+        ok_avail = client.put(
+            "/api/v1/volunteer/me/availability",
+            headers=_auth(vol_token),
+            json={
+                "availability_slots": [
+                    {"day": "sat", "start_time": "16:00", "end_time": "22:00"},
+                    {"day": "sun", "start_time": "08:00", "end_time": "14:00"},
+                ]
+            },
+        )
+        assert ok_avail.status_code == 200, ok_avail.text
+        assert ok_avail.json()["availability_status"] == "valid"
+
+        # Checked-in volunteer v_001 cannot withdraw -> 409 HAS_CHECKINS
+        deny_withdraw = client.delete(
+            "/api/v1/volunteer/me/application",
+            headers=_auth(vol_token),
+        )
+        assert deny_withdraw.status_code == 409
+        assert deny_withdraw.json()["error"]["code"] == "HAS_CHECKINS"
+
+        # Blank full_name -> 422 VALIDATION_ERROR
+        bad_apply = client.post("/api/v1/volunteers/apply", json={"full_name": "   "})
+        assert bad_apply.status_code == 422
+        assert bad_apply.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        # Walk-in registration with availability_raw
+        apply_new = client.post(
+            "/api/v1/volunteers/apply",
+            json={
+                "full_name": "Walk In Tester",
+                "email": "walkin.tester@example.md",
+                "phone": "069777666",
+                "age": 21,
+                "preferred_post": "Info-point",
+                "availability_raw": "sâmbătă",
+                "notes": "arrived at gate",
+            },
+        )
+        assert apply_new.status_code == 201, apply_new.text
+        ab = apply_new.json()
+        assert ab["claimed_existing"] is False
+        walk_id = ab["volunteer_id"]
+        walk_token = ab["token"]
+        assert repo.get_volunteer(walk_id) is not None
+
+        # Organizer notification & event_log contain ZERO email/phone/age
+        logs = live_store.list_event_log(event_type="walk_in_applied", shift_id=None, limit=5)
+        assert len(logs) == 1
+        _assert_zero_pii(str(logs[0]))
+        org_notifs = live_store.list_notifications(
+            actor_role="organizer", volunteer_id=None, unread_only=False, limit=10
+        )[1]
+        assert any(walk_id in n["message"] for n in org_notifs)
+        for n in org_notifs:
+            _assert_zero_pii(str(n))
+
+        # Re-apply with matching normalized email claims existing profile (no duplicate)
+        claim = client.post(
+            "/api/v1/volunteers/apply",
+            json={
+                "full_name": "Walk In Tester",
+                "email": "WALKIN.TESTER@example.md",
+                "notes": "second note",
+            },
+        )
+        assert claim.status_code == 201, claim.text
+        assert claim.json()["claimed_existing"] is True
+        assert claim.json()["volunteer_id"] == walk_id
+        assert "second note" in repo.get_volunteer(walk_id).notes  # type: ignore[union-attr]
+
+        # Ambiguous contact (> 1 existing profile sharing phone) -> 409 AMBIGUOUS_CONTACT (zero PII)
+        repo.replace_volunteers(
+            [
+                *repo.list_volunteers(),
+                Volunteer(
+                    id="v_990",
+                    full_name="Family A",
+                    availability_raw=None,
+                    availability_status=AvailabilityStatus.EMPTY,
+                    pii=repo.get_volunteer(walk_id).pii,  # type: ignore[union-attr]
+                ),
+            ]
+        )
+        ambig = client.post(
+            "/api/v1/volunteers/apply",
+            json={"full_name": "Family C", "phone": "+37369777666"},
+        )
+        assert ambig.status_code == 409
+        assert ambig.json()["error"]["code"] == "AMBIGUOUS_CONTACT"
+        _assert_zero_pii(ambig.text)
+
+        # Withdraw walk-in application (no check-ins) succeeds and invalidates session
+        wd = client.delete(
+            "/api/v1/volunteer/me/application",
+            headers=_auth(walk_token),
+        )
+        assert wd.status_code == 200, wd.text
+        assert wd.json()["withdrawn"] is True
+        assert repo.get_volunteer(walk_id) is None
+        assert client.get("/api/v1/auth/me", headers=_auth(walk_token)).status_code == 401
+
+
