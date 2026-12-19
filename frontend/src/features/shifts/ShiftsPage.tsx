@@ -26,6 +26,7 @@ import { useToast } from "../../shared/ui/ToastProvider";
 import { CandidatePickerModal } from "./CandidatePickerModal";
 import { QuickSwapModal, type QuickSwapTarget } from "./QuickSwapModal";
 import { ShiftCard } from "./ShiftCard";
+import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 export function ShiftsPage() {
   const toast = useToast();
@@ -186,13 +187,16 @@ export function ShiftsPage() {
         title="Shifts & Assignments"
         subtitle="Review shift coverage, run auto-assignment, or manually add and swap volunteers."
         actions={
-          <Button
-            variant="primary"
-            leftIcon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => setAutoModalOpen(true)}
-          >
-            Auto-Assign
-          </Button>
+          <>
+            <NotificationsDrawerButton />
+            <Button
+              variant="primary"
+              leftIcon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setAutoModalOpen(true)}
+            >
+              Auto-Assign
+            </Button>
+          </>
         }
       />
 

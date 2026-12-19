@@ -35,6 +35,7 @@ import {
   type QuickSwapTarget,
 } from "../shifts/QuickSwapModal";
 import { QrCheckinModal } from "./QrCheckinModal";
+import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 const POLL_INTERVAL_MS = 20_000;
 
@@ -289,6 +290,7 @@ export function CheckinDetailPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <NotificationsDrawerButton />
             <Button
               variant="secondary"
               size="sm"
