@@ -1,18 +1,14 @@
-"""Import orchestration service (CsvParserPort + StoragePort).
-
-In M0.2, imports validate and summarize CSV payloads without mutating stored
-fixtures, preserving M0.1 behavior.
-"""
+"""Import orchestration service (CsvParserPort + StoragePort)."""
 
 from __future__ import annotations
 
-from app.domain.models import ImportReport, ShiftsImportResult
+from app.domain.models import DayCode, ImportReport, ImportWarning, ShiftsImportResult
 from app.repositories.port import StoragePort
 from app.services.ports import CsvParserPort
 
 
 class ImportService:
-    """Implements ImportServicePort without mutating repository state in M0."""
+    """Implements ImportServicePort and persists imported data through StoragePort."""
 
     def __init__(self, repo: StoragePort, parser: CsvParserPort) -> None:
         self._repo = repo
@@ -20,18 +16,30 @@ class ImportService:
 
     def import_shifts(self, content: bytes) -> ShiftsImportResult:
         parsed = self._parser.parse_shifts(content)
-        missing_id = any(w.code == "MISSING_ID_COLUMN" for w in parsed.warnings)
-        shifts_count = len(self._repo.list_shifts()) if missing_id else len(parsed.shifts)
-        event_days = parsed.event_days or self._repo.get_event_days()
+        self._repo.replace_shifts(parsed.shifts)
+        self._repo.replace_assignments([])
         return ShiftsImportResult(
-            shifts_count=shifts_count,
-            event_days=event_days,
+            shifts_count=len(parsed.shifts),
+            event_days=parsed.event_days,
             warnings=list(parsed.warnings),
         )
 
     def import_volunteers(self, content: bytes) -> ImportReport:
         event_days = self._repo.get_event_days()
+        extra_warnings: list[ImportWarning] = []
+        if not event_days:
+            event_days = (DayCode.SAT, DayCode.SUN)
+            extra_warnings.append(
+                ImportWarning(
+                    source="volunteers",
+                    row_number=None,
+                    code="DEFAULT_EVENT_DAYS",
+                    message="No shifts are loaded yet; defaulted event days to Saturday and Sunday.",
+                )
+            )
         parsed = self._parser.parse_volunteers(content, event_days)
+        self._repo.replace_volunteers(parsed.volunteers)
+        self._repo.replace_assignments([])
         return ImportReport(
             shifts_count=len(self._repo.list_shifts()),
             raw_volunteer_rows=parsed.raw_rows,
@@ -39,5 +47,5 @@ class ImportService:
             merged_duplicate_groups=parsed.merged_duplicate_groups,
             duplicate_rows_removed=parsed.duplicate_rows_removed,
             availability_breakdown=dict(parsed.availability_breakdown),
-            warnings=list(parsed.warnings),
+            warnings=extra_warnings + list(parsed.warnings),
         )
