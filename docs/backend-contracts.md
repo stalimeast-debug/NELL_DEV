@@ -1,55 +1,186 @@
-# Backend Inter-Module Contracts (M0.2)
+# Backend Inter-Module Contracts (As-Is M2 @ `833303e` & Target V3 Platform)
 
-After M0.2 merges into `main`, backend contributors work in parallel across 4 isolated branches against frozen domain models, repository/service protocols, and routers.
+Архитектурный документ описывает **межмодульные контракты бэкенда** (границы слоёв, протоколы, схему SQLite, правила конкурентности и иерархию ошибок). Это **не** исполнительный контракт для AI-агента — на его основе позже нарезаются отдельные исполнительные контракты волн V3.
 
-## Branch & File Ownership
+Связан с [requirements.md](./requirements.md), [ufd.md](./ufd.md) и [api-contract.md](./api-contract.md).
 
-| Branch | Owned Files | Purpose |
-| --- | --- | --- |
-| `feat/be-parser` | `backend/app/services/parser/*`, `backend/app/services/import_service.py` | Full CSV & `Disponibilitate` parser + import orchestration |
-| `feat/be-sqlite` | `backend/app/repositories/sqlite_repo.py` (new) | SQLite implementation of `StoragePort` |
-| `feat/be-scheduler` | `backend/app/services/scheduler.py` | MRV/constraint-based auto-assignment & manual assignment rules |
-| `feat/be-checkin-views` | `backend/app/services/checkin.py`, `backend/app/services/schedule_view.py` | Check-in hours tracking & read-model views without PII |
+---
 
-## Frozen Files (Do Not Modify in Feature Branches)
+## 1. Текущая архитектура — As-Is M2 (`main @ 833303e`)
 
-- `backend/app/domain/` (`models.py`, `errors.py`) — pure Python stdlib only (no FastAPI/Pydantic/SQLite)
-- `backend/app/repositories/port.py` (`StoragePort`)
-- `backend/app/services/ports.py` (all 6 service `Protocol` interfaces)
-- `backend/app/routers/*` (thin HTTP layer; never imports `app.repositories`)
-- `backend/app/dependencies.py` (edited only by the integration lead)
+### 1.1. Карта модулей и архитектурные границы
 
-## Switching from `InMemoryRepository` to `SQLiteRepository`
-
-In `backend/app/dependencies.py`, change 3 lines:
-
-```python
-from app.repositories.sqlite_repo import SQLiteRepository
-# Replace `_repo = InMemoryRepository()` with:
-_repo: StoragePort = SQLiteRepository("data/app.db")
+```text
+backend/app/
+├── main.py                       # FastAPI app, global error handler, routers
+├── config.py                     # Порты, DEFAULT_LATE_MINUTES, DEMO_ACCOUNTS
+├── dependencies.py               # ЕДИНСТВЕННАЯ точка DI-сборки (SQLiteRepository + сервисы)
+├── errors.py                     # Глобальный handler DomainError -> HTTP JSON envelope
+├── schemas.py                    # Pydantic v2 HTTP-схемы базового контура
+├── domain/                       # СТРОГО pure Python stdlib (0 FastAPI/Pydantic/SQLite)
+│   ├── models.py
+│   └── errors.py
+├── repositories/
+│   ├── port.py                   # StoragePort (15 методов)
+│   ├── in_memory_repo.py         # Эталон для быстрых unit-тестов
+│   ├── mock_fixtures.py
+│   └── sqlite_repo.py            # Основное постоянное хранилище (WAL + RLock + close)
+├── services/                     # Чистые сервисы (0 импортов fastapi/starlette)
+│   ├── ports.py                  # 6 Protocol-интерфейсов
+│   ├── parser/csv_parser.py      # Парсер ture.csv / voluntari.csv + Disponibilitate
+│   ├── import_service.py
+│   ├── scheduler.py              # MRV + Swap + ограничения min/max/overlap
+│   ├── checkin.py
+│   ├── schedule_view.py
+│   ├── security.py
+│   └── serialization.py
+├── m2_organizer/                 # Контур M2 Organizer (подклассы DomainError)
+│   ├── errors.py, schemas.py, store.py, service.py, export_stats.py, import_merge.py
+├── m2_live/                      # Контур M2 Live (подклассы DomainError)
+│   ├── errors.py, schemas.py, store.py, service.py
+└── routers/                      # Тонкий HTTP-слой (НИКОГДА не импортирует repositories)
+    ├── auth.py, imports.py, volunteers.py, shifts.py, checkin.py, schedule.py, dev.py
+    ├── m2_organizer.py
+    └── m2_live.py
 ```
 
-All services, routers, and error handlers remain unchanged.
+**AST-инварианты (проверяются `backend/tests/test_m02_architecture.py`):**
+- `backend/app/domain/` — только стандартная библиотека Python (без `fastapi`, `starlette`, `pydantic`, `sqlite3` и не-доменных импортов `app.*`).
+- `backend/app/routers/` — запрещён импорт `app.repositories.*`.
+- `backend/app/services/`, `backend/app/repositories/`, а также `store.py`/`service.py` во всех M2/V3 пакетах — запрещены импорты `fastapi`/`starlette`.
+- `backend/tests/conftest.py` регистрирует test-only шим `app.store.mock_state` в `sys.modules` для совместимости с `tests/test_m0_contract.py` и изолирует `VOLUNTEER_DB_PATH=":memory:"`. Код приложения никогда не импортирует `app.store`.
 
-## Error Hierarchy (`backend/app/domain/errors.py`)
+### 1.2. Текущая схема SQLite (8 таблиц на `833303e`)
 
-Services and repositories raise `DomainError` subclasses only (never `HTTPException`).
-`backend/app/errors.py` registers a global FastAPI handler mapping every `DomainError` to `{ "error": { "code", "message", "details" } }`:
+`SQLiteRepository` (`VOLUNTEER_DB_PATH`, по умолчанию `backend/data/event.db`) инициализирует базовые таблицы; `M2OrganizerStore` и `M2LiveStore` разделяют его `_conn`, `_lock` (`RLock`) и вложенный `_transaction()` (`BEGIN IMMEDIATE` + `SAVEPOINT`):
 
-- `InvalidCsvError` -> `400 INVALID_CSV`
-- `UnauthorizedError` -> `401 UNAUTHORIZED`
-- `InvalidCredentialsError` -> `401 INVALID_CREDENTIALS`
-- `ForbiddenError` -> `403 FORBIDDEN`
-- `NotFoundError` -> `404 NOT_FOUND`
-  - `ShiftNotFoundError` -> `404 SHIFT_NOT_FOUND`
-  - `VolunteerNotFoundError` -> `404 VOLUNTEER_NOT_FOUND`
-  - `AssignmentNotFoundError` -> `404 ASSIGNMENT_NOT_FOUND`
-- `AlreadyAssignedError` -> `409 ALREADY_ASSIGNED`
-- `ShiftFullError` -> `409 SHIFT_FULL`
-- `ShiftOverlapError` -> `409 SHIFT_OVERLAP`
-- `NotAvailableError` -> `422 NOT_AVAILABLE`
-- `ValidationDomainError` -> `422 VALIDATION_ERROR`
+| Таблица | Владелец | Ключевые колонки |
+| --- | --- | --- |
+| `shifts` | `SQLiteRepository` | `id PK`, `day`, `day_order`, `start_time`, `end_time`, `duration_hours`, `post_key`, `post_name`, `min_volunteers`, `max_volunteers`, `sort_order`, + M2 аддитивные `archived` (`DEFAULT 0`), `source` (`DEFAULT 'csv'`) |
+| `volunteers` | `SQLiteRepository` | `id PK`, `full_name`, `full_name_norm`, `availability_raw`, `availability_status`, `preferred_post`, `merged_count`, `notes_json`, `pii_present`, `pii_email`, `pii_email_norm`, `pii_all_emails_json`, `pii_all_emails_norm`, `pii_phone`, `pii_phone_norm`, `pii_age`, `sort_order`, + M2 аддитивные `archived`, `source`, `availability_source` |
+| `availability_slots` | `SQLiteRepository` | `id PK AUTOINCREMENT`, `volunteer_id FK -> volunteers(id) ON DELETE CASCADE`, `day`, `start_time`, `end_time`, `slot_order` |
+| `assignments` | `SQLiteRepository` | `PK (shift_id, volunteer_id)` с `ON DELETE CASCADE`, `checkin_status`, `late_minutes`, `worked_hours`, `checked_in_at` |
+| `sessions` | `SQLiteRepository` | `token PK`, `user_id`, `display_name`, `role`, `volunteer_id` |
+| `import_previews` | `M2OrganizerStore` | `preview_id PK`, `kind`, `db_version`, `payload_json`, `created_at`, `expires_at` |
+| `event_log` | `M2LiveStore` | `id PK AUTOINCREMENT`, `event_type`, `shift_id`, `actor_role`, `actor_id`, `subject_volunteer_id`, `related_volunteer_id`, `summary`, `metadata_json`, `created_at` |
+| `notifications` | `M2LiveStore` | `id PK AUTOINCREMENT`, `recipient_role`, `recipient_volunteer_id`, `event_log_id FK SET NULL`, `title`, `message`, `is_read`, `created_at` |
 
-## M0.1 Test Regression Shim
+**Безопасность транзакций и Windows:**
+- Все мутирующие проверки (TOCTOU на `max_volunteers`, `Quick Swap`, `Preview → Apply` по `db_version`) исполняются внутри `_transaction()` под `RLock`.
+- `close_repository()` вызывается через `atexit` / в тестах, предотвращая `PermissionError` на Windows.
+- `SQLiteRepository` при `seed_fixtures_if_empty=True` заполняет фикстуры только при пустых таблицах `shifts` и `volunteers`.
 
-`backend/tests/conftest.py` registers a test-only `app.store.mock_state` shim in `sys.modules` so the unmodified M0.1 contract suite (`tests/test_m0_contract.py`) keeps passing after `backend/app/store/` was removed. Application code in `backend/app/` must never import `mock_state` or `app.store` (enforced by AST checks in `tests/test_m02_architecture.py`).
+---
+
+## 2. Целевые межмодульные контракты V3 (Волны 1–3)
+
+Новые возможности добавляются по тому же изолированному паттерну, что и `m2_organizer` / `m2_live`: каждый вертикальный пакет содержит `errors.py` (подклассы `DomainError`), `schemas.py`, `store.py` (общий `_conn`/`_lock`/`_transaction()`), `service.py` (без FastAPI), а тонкий роутер живёт в `backend/app/routers/`.
+
+### 2.1. Карта V3 пакетов
+
+| Волна | Пакет / роутер | Ответственность |
+| --- | --- | --- |
+| **V3 Волна 1** | `v3_accounts` (`routers/v3_accounts.py`) | Таблица `accounts`, эксклюзивное управление аккаунтами и bulk CSV-импорт ролью `admin`, продвижение гостевых записей (`promote-account`), проверка `status != suspended` |
+| **V3 Волна 1** | `v3_events` (`routers/v3_events.py`) | Таблица `events` (`evt_default`), `event_staff`, каталог/поиск мероприятий, запись/отмена волонтёра, редактирование карточки и расчёт `missing_fields[]` / `completeness_percent` |
+| **V3 Волна 2** | `v3_governance` (`routers/v3_governance.py`) | Устав (`charter_documents`), анонимные жалобы (`complaints`, append-only для `target_role='admin'`), кросс-ивент досье волонтёра и сертификат часов |
+| **V3 Волна 2** | `v3_trainings` (`routers/v3_trainings.py`) | Анонимные добровольные обучалки (`trainings`, `training_completions`), валидатор единого JSON/Markdown-формата (для ИИ-генерации), модерация `admin` |
+| **V3 Волна 2** | Расширение `m2_live` (или `v3_reminders`) | 72ч confirmation (`unconfirmed/confirmed/declined`), 24ч напоминания, алерты недобора/перебора, фильтрация уведомлений по `event_id` и `category` |
+| **V3 Волна 3** | `v3_community` (`routers/v3_community.py`) | Карты Google Maps `iframe` (`event_posts`), публичные профили штаба (`organizer`/`coordinator`), P2P-биржа замен (`swap_requests`), ежедневная головоломка Zip (`puzzle_completions`) |
+
+### 2.2. Ключевые межмодульные протоколы (`Protocol`)
+
+1. **`EventContextPort` (`v3_events`):**
+   - `resolve_event_id(event_id: Optional[str]) -> str` — возвращает `event_id` или прозрачно `DEFAULT_EVENT_ID = "evt_default"`, проверяя существование (`404 EVENT_NOT_FOUND`).
+   - `require_event_access(user: UserContext, event_id: str, *, allow_coordinator: bool = False) -> None` — гарантирует, что `organizer` (и `coordinator`) имеют доступ **только** к ивентам, привязанным в `event_staff` (`403 EVENT_ACCESS_DENIED`).
+   - `require_organizer_pii_scope(user: UserContext, event_id: str) -> bool` — возвращает `True` **исключительно** для `role == "organizer"`, закреплённого за `event_id`. Для `admin`, `coordinator`, `volunteer`, `public` возвращает `False` (сохраняет 8 б. хакатона).
+
+2. **`AccountPort` (`v3_accounts`, Вариант A):**
+   - **Мутации (`create_account`, `update_account`, `import_accounts_csv`, `promote_volunteer_to_account`)** — вызываются строго после `assert_role(user, Role.ADMIN)`.
+   - **Чтение для автопривязки (`find_unique_account_by_contact(email_norm, phone_norm) -> Optional[str]`):** используется `ImportService` / `M2OrganizerService` / `M2LiveService` при загрузке ростера ивента (`POST /api/v1/import/volunteers`, `POST /api/v1/volunteers/apply`).
+     - Найдено уникальное совпадение → `volunteers.account_id = acc.id`, `account_link_status = "linked"`.
+     - Совпадения нет → запись создаётся **только в ростере этого ивента** (`account_id = NULL`, `account_link_status = "unlinked"`), **платформенный аккаунт не создаётся**.
+   - `assert_account_active(account_id: str) -> None` — вызывается при проверке Bearer-токена (`403 ACCOUNT_SUSPENDED`).
+
+3. **`NotificationEmitterPort` (общий поверх `m2_live`):**
+   - `emit(event_id, event_type, category, title, message, *, recipient_role, recipient_volunteer_id=None, recipient_account_id=None, shift_id=None, actor=None, metadata=None)`
+   - **Инвариант:** никогда не принимает и не записывает `email`, `phone`, `age`, `is_minor` или личность отправителя жалобы.
+   - Категории (`category`): `"shift" | "confirmation" | "staffing_alert" | "swap" | "training" | "governance" | "system"`.
+
+4. **`DossierReadPort` (`v3_governance`):**
+   - Строит 2 строго раздельные проекции для `volunteer_id` / `account_id`:
+     - `build_peer_dossier(...)` — без PII, без заметок организаторов, без оценок-рейтингов (только `experience_tier`, суммарные часы, опциональные бейджи обучалок с `show_badge = 1`).
+     - `build_organizer_dossier(event_id, volunteer_id, ...)` — дополняет историей/заметками и (при наличии `require_organizer_pii_scope`) PII **строго в границах `event_id`**.
+
+5. **`SwapBoardPort` (`v3_community`):**
+   - При принятии P2P-заявки (`POST /volunteer/swap-requests/{id}/accept`) внутри **одной** SQLite-транзакции под `RLock` проверяет `status == "open"`, блокирует гонку (`409 SWAP_REQUEST_CLOSED`), делегирует саму замену существующей атомарной логике `M2LiveService` (`Quick Swap`), переводит заявку в `accepted` и эмитит уведомления через `NotificationEmitterPort`.
+
+---
+
+## 3. Эволюция схемы SQLite в V3 (идемпотентные аддитивные миграции)
+
+Все миграции применяются идемпотентно (`CREATE TABLE IF NOT EXISTS`, `PRAGMA table_info` + `ALTER TABLE ADD COLUMN`).
+
+### 3.1. Стратегия обратной совместимости PK для `shifts` и `volunteers`
+- В M1/M2 первичные ключи `shifts(id)` и `volunteers(id)` — строки (`"T01"`, `"v_001"`), на них ссылаются `assignments(shift_id, volunteer_id)` и `availability_slots(volunteer_id)`.
+- Чтобы не переписывать M0/M1/M2 SQL-запросы и внешние ключи при переходе на мульти-ивент:
+  - Все существующие ID (`T01..T14`, `v_001..`) остаются нетронутыми на **`evt_default`**.
+  - Для **новых** (не-дефолтных) мероприятий ID формируются с префиксом события (например, `f"{event_id}:T01"`, `f"{event_id}:v_001"`), либо уникальным сгенерированным ID, с сохранением читаемого `display_code` (`"T01"`) для UI.
+  - Запросы во всех старых роутерах получают неявный фильтр `WHERE event_id = ?` (с `event_id = 'evt_default'` при отсутствии query-параметра).
+
+### 3.2. Таблицы и колонки **Волны 1**
+
+| Таблица | Операция | Колонки |
+| --- | --- | --- |
+| `events` | Новая | `id PK`, `slug UNIQUE`, `title`, `description`, `category`, `location_name`, `address`, `lat`, `lng`, `maps_query`, `assembly_point`, `start_date`, `end_date`, `beginner_friendly INTEGER DEFAULT 1`, `status` (`draft \| pending_approval \| published \| archived`), `created_by_account_id`, `created_at`, `updated_at` (сидируется `evt_default`) |
+| `accounts` | Новая | `id PK`, `username UNIQUE`, `password_hash`, `role` (`admin \| organizer \| coordinator \| volunteer`), `is_super_admin INTEGER DEFAULT 0`, `status` (`active \| suspended`), `display_name`, `email_norm`, `phone_norm`, `avatar_url`, `bio`, `experience_tier` (`newcomer \| active \| mentor`), `created_at`, `updated_at` |
+| `event_staff` | Новая | `event_id FK -> events(id) ON DELETE CASCADE`, `account_id FK -> accounts(id) ON DELETE CASCADE`, `staff_role` (`organizer \| coordinator`), `post_key NULL`, `PRIMARY KEY (event_id, account_id, staff_role)` |
+| `shifts`, `volunteers`, `assignments`, `import_previews`, `event_log`, `notifications` | `ALTER TABLE` | `event_id TEXT NOT NULL DEFAULT 'evt_default'` (+ индекс по `event_id`) |
+| `volunteers` | `ALTER TABLE` | `account_id TEXT NULL REFERENCES accounts(id) ON DELETE SET NULL`, `account_link_status TEXT NOT NULL DEFAULT 'unlinked'` (`linked \| unlinked`) |
+| `sessions` | `ALTER TABLE` | `account_id TEXT NULL REFERENCES accounts(id) ON DELETE CASCADE` |
+| `notifications` | `ALTER TABLE` | `category TEXT NOT NULL DEFAULT 'shift'`, `recipient_account_id TEXT NULL` |
+
+### 3.3. Таблицы и колонки **Волны 2**
+
+| Таблица | Операция | Колонки |
+| --- | --- | --- |
+| `charter_documents` | Новая | `id PK`, `version INTEGER NOT NULL`, `title`, `content_md`, `updated_by_account_id`, `updated_at` |
+| `complaints` | Новая | `id PK AUTOINCREMENT`, `event_id NULL`, `target_role` (`organizer \| coordinator \| admin`), `target_account_id`, `category`, `body`, `reporter_hash` *(только для антиспама, никогда не отдаётся в API)*, `is_append_only INTEGER DEFAULT 0`, `status` (`open \| reviewing \| resolved`), `resolution_note NULL`, `reviewed_by_account_id NULL`, `created_at`, `updated_at` |
+| `trainings` | Новая | `id PK`, `title`, `description`, `category`, `duration_minutes`, `content_json` *(единый формат карточек + квиза для ИИ-генерации)*, `status` (`draft \| pending_approval \| published \| rejected`), `author_account_id`, `author_role`, `review_note NULL`, `reviewed_by_account_id NULL`, `created_at`, `updated_at` |
+| `training_completions` | Новая | `id PK AUTOINCREMENT`, `training_id FK -> trainings(id) ON DELETE CASCADE`, `completion_hash` *(для анонимного учёта без привязки к профилю)*, `account_id NULL` *(заполняется только при `show_badge = 1`)*, `show_badge INTEGER DEFAULT 0`, `completed_at` |
+| `assignments` | `ALTER TABLE` | `confirmation_status TEXT NOT NULL DEFAULT 'unconfirmed'` (`unconfirmed \| confirmed \| declined`), `confirmed_at NULL`, `reminder_72h_sent_at NULL`, `reminder_24h_sent_at NULL` |
+
+### 3.4. Таблицы и колонки **Волны 3**
+
+| Таблица | Операция | Колонки |
+| --- | --- | --- |
+| `event_posts` | Новая | `event_id FK -> events(id) ON DELETE CASCADE`, `post_key`, `post_name`, `description NULL`, `assembly_point NULL`, `lat NULL`, `lng NULL`, `maps_query NULL`, `coordinator_account_id NULL`, `PRIMARY KEY (event_id, post_key)` |
+| `swap_requests` | Новая | `id PK AUTOINCREMENT`, `event_id`, `shift_id`, `out_volunteer_id`, `reason NULL`, `status` (`open \| accepted \| cancelled`), `accepted_by_volunteer_id NULL`, `event_log_id NULL`, `created_at`, `resolved_at NULL` |
+| `puzzle_completions` | Новая | `account_id`, `puzzle_date`, `moves_count`, `duration_sec`, `completed_at`, `PRIMARY KEY (account_id, puzzle_date)` |
+
+---
+
+## 4. Единая иерархия ошибок (`DomainError` → HTTP JSON)
+
+Все сервисы и репозитории выбрасывают исключительно подклассы `DomainError` (`app/domain/errors.py`). Глобальный обработчик `app/errors.py` сериализует их в `{ "error": { "code", "message", "details" } }`:
+
+| Контур | HTTP | Код | Назначение |
+| --- | --- | --- | --- |
+| **M0/M1** | `400` | `INVALID_CSV` | Битый/пустой/неверный CSV |
+| **M0/M1** | `401` | `UNAUTHORIZED` / `INVALID_CREDENTIALS` | Нет валидного токена / неверные креды |
+| **M0/M1** | `403` | `FORBIDDEN` | Недостаточно прав роли или владения |
+| **M0/M1** | `404` | `SHIFT_NOT_FOUND` / `VOLUNTEER_NOT_FOUND` / `ASSIGNMENT_NOT_FOUND` / `NOT_FOUND` | Сущность не найдена |
+| **M0/M1** | `409` | `ALREADY_ASSIGNED` / `SHIFT_FULL` / `SHIFT_OVERLAP` | Бизнес-конфликты назначения |
+| **M0/M1** | `422` | `NOT_AVAILABLE` / `VALIDATION_ERROR` | Нет слота доступности / невалидные поля |
+| **M2 Organizer** | `404` / `410` | `PREVIEW_NOT_FOUND` / `PREVIEW_EXPIRED` | Preview импорта не найден / истёк TTL (30 мин) |
+| **M2 Organizer** | `409` | `SHIFT_EXISTS` / `HAS_CHECKINS` / `SHIFT_UPDATE_CONFLICT` / `DUPLICATE_CONTACT` / `ACTIVE_SHIFT_CONFLICT` / `MERGE_OVERLAP_CONFLICT` / `STALE_PREVIEW` | Конфликты CRUD, ручного слияния и `Preview → Apply` |
+| **M2 Organizer** | `422` | `CONFIRMATION_REQUIRED` | Сброс ивента без `confirm: true` |
+| **M2 Live** | `409` | `CHECKIN_LOCKED` / `ACTIVE_SHIFT_CONFLICT` / `HAS_CHECKINS` / `AMBIGUOUS_CONTACT` | Защита чекинов, активных слотов и неоднозначных контактов walk-in |
+| **V3 Волна 1** | `403` | `EVENT_ACCESS_DENIED` / `ACCOUNT_SUSPENDED` | Чужой ивент / заблокированный аккаунт |
+| **V3 Волна 1** | `404` | `EVENT_NOT_FOUND` / `ACCOUNT_NOT_FOUND` | Ивент или аккаунт не найден |
+| **V3 Волна 1** | `409` | `ACCOUNT_EXISTS` / `ALREADY_ENROLLED` | Дубликат аккаунта / повторная запись на ивент |
+| **V3 Волна 2** | `403` | `SELF_MODERATION_FORBIDDEN` | Попытка `admin` прочитать/изменить жалобу на себя |
+| **V3 Волна 2** | `404` | `TRAINING_NOT_FOUND` / `COMPLAINT_NOT_FOUND` | Обучалка или жалоба не найдена |
+| **V3 Волна 2** | `409` | `CONFIRMATION_LOCKED` | Ответ 72ч после выполненного чекина |
+| **V3 Волна 2** | `422` | `INVALID_TRAINING_SCHEMA` | Нарушена JSON/Markdown-схема урока |
+| **V3 Волна 3** | `404` | `SWAP_REQUEST_NOT_FOUND` | Заявка P2P-замены не найдена |
+| **V3 Волна 3** | `409` | `SWAP_REQUEST_EXISTS` / `SWAP_REQUEST_CLOSED` | Повторная / уже закрытая заявка в бирже замен |
