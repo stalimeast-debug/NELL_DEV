@@ -1,0 +1,37 @@
+"""FastAPI entry point for the M0 in-memory mock backend."""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import API_PREFIX
+from app.errors import register_exception_handlers
+from app.routers import auth, checkin, dev, imports, schedule, shifts, volunteers
+
+app = FastAPI(
+    title="Volunteer Event Coordinator API (M0 Mock)",
+    version="0.1.0",
+    description="In-memory mock backend implementing the frozen /api/v1 contract.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+register_exception_handlers(app)
+
+app.include_router(auth.router, prefix=API_PREFIX)
+app.include_router(imports.router, prefix=API_PREFIX)
+app.include_router(volunteers.router, prefix=API_PREFIX)
+app.include_router(shifts.router, prefix=API_PREFIX)
+app.include_router(checkin.router, prefix=API_PREFIX)
+app.include_router(schedule.router, prefix=API_PREFIX)
+app.include_router(dev.router, prefix=API_PREFIX)
+
+
+@app.get("/health", tags=["health"])
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
