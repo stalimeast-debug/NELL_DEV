@@ -51,6 +51,12 @@ function shouldAttachEventId(path: string): boolean {
   ) {
     return false;
   }
+  if (path === "/charter") return false;
+  if (path === "/complaints" || path.startsWith("/complaints/")) return false;
+  if (path === "/trainings" || path.startsWith("/trainings/")) return false;
+  if (path.startsWith("/staff/")) return false;
+  if (path.startsWith("/community/")) return false;
+  if (path === "/volunteer/me/certificate") return false;
   return true;
 }
 
