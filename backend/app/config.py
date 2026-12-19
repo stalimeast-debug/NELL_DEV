@@ -47,6 +47,14 @@ DEMO_ACCOUNTS: tuple[DemoAccount, ...] = (
         volunteer_id="v_001",
         static_token="demo-volunteer-token",
     ),
+    DemoAccount(
+        username="admin",
+        password="admin123",
+        role=Role.ADMIN,
+        display_name="Platform Admin",
+        volunteer_id=None,
+        static_token="demo-admin-token",
+    ),
 )
 
 ACCOUNTS_BY_USERNAME: dict[str, DemoAccount] = {
