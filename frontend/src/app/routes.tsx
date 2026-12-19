@@ -1,6 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { AdminAccountsPage } from "../features/admin";
 import { LoginPage } from "../features/auth";
 import { CheckinDetailPage, CheckinShiftsPage } from "../features/checkin";
+import { EventDetailPage, EventsCatalogPage } from "../features/events";
 import { ImportPage } from "../features/import";
 import { MySchedulePage, PublicSchedulePage } from "../features/schedule";
 import { ShiftsPage } from "../features/shifts";
@@ -13,7 +15,17 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route path="/" element={<Navigate to="/schedule" replace />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/events" element={<EventsCatalogPage />} />
+        <Route path="/events/:eventId" element={<EventDetailPage />} />
         <Route path="/schedule" element={<PublicSchedulePage />} />
+        <Route
+          path="/admin/accounts"
+          element={
+            <RequireRole roles={["admin"]}>
+              <AdminAccountsPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="/my-schedule"
           element={

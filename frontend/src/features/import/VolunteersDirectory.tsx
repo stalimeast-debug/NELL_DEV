@@ -217,6 +217,16 @@ export function VolunteersDirectory({
                       &lt; 18
                     </span>
                   )}
+                  {v.account_link_status === "linked" && (
+                    <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                      Linked
+                    </span>
+                  )}
+                  {v.account_link_status === "unlinked" && (
+                    <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-0.5 text-xs font-medium text-[var(--neutral)]">
+                      Guest (unlinked)
+                    </span>
+                  )}
                   {v.merged_count > 1 && (
                     <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-medium text-[var(--info)]">
                       Merged ×{v.merged_count}
@@ -336,6 +346,16 @@ export function VolunteersDirectory({
               {detail.is_minor === true && (
                 <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning)]">
                   &lt; 18
+                </span>
+              )}
+              {detail.account_link_status === "linked" && (
+                <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--success)]">
+                  Linked account
+                </span>
+              )}
+              {detail.account_link_status === "unlinked" && (
+                <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--neutral)]">
+                  Guest (unlinked)
                 </span>
               )}
               {detail.preferred_post && (
