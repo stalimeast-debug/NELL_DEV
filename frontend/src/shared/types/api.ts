@@ -1,7 +1,7 @@
 // Shared API types mirroring docs/api-contract.md and backend/app/domain/models.py.
 // Frozen after M0 — avoid editing in feature branches.
 
-export type Role = "organizer" | "coordinator" | "volunteer";
+export type Role = "admin" | "organizer" | "coordinator" | "volunteer";
 
 export type DayCode = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
@@ -115,6 +115,8 @@ export interface Volunteer {
   is_minor?: boolean;
   source?: string;
   availability_source?: string;
+  account_id?: string | null;
+  account_link_status?: "linked" | "unlinked";
 }
 
 export interface VolunteerDetail extends Volunteer {
@@ -634,4 +636,192 @@ export interface EventLogItem {
 export interface EventLogResponse {
   total: number;
   items: EventLogItem[];
+}
+
+// --- V3 Wave 1 Types: Multi-Event & Admin Accounts ---
+
+export type EventStatus = "draft" | "published" | "archived";
+
+export type EventStaffRole = "organizer" | "coordinator";
+
+export interface EventStaffMember {
+  account_id: string;
+  staff_role: EventStaffRole;
+  post_key?: string | null;
+  display_name?: string | null;
+  username?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface EventStaffPutRequest {
+  staff: Array<{
+    account_id: string;
+    staff_role: EventStaffRole;
+    post_key?: string | null;
+  }>;
+}
+
+export interface EventVenueMapSummary {
+  lat?: number | null;
+  lng?: number | null;
+  maps_query?: string | null;
+  assembly_point?: string | null;
+  embed_url?: string | null;
+  open_url?: string | null;
+}
+
+export interface EventSummary {
+  id: string;
+  slug?: string;
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  location_name?: string | null;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  maps_query?: string | null;
+  assembly_point?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  beginner_friendly: boolean;
+  status: EventStatus;
+  completeness_percent: number;
+  missing_fields: string[];
+  is_enrolled?: boolean;
+  created_by_account_id?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface EventDetail extends EventSummary {
+  staff?: EventStaffMember[];
+  venue_map?: EventVenueMapSummary | null;
+}
+
+export interface EventsListResponse {
+  total: number;
+  items: EventSummary[];
+}
+
+export interface EventCreateRequest {
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  location_name?: string | null;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  maps_query?: string | null;
+  assembly_point?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  beginner_friendly?: boolean;
+  status?: EventStatus;
+}
+
+export interface EventUpdateRequest {
+  title?: string;
+  description?: string | null;
+  category?: string | null;
+  location_name?: string | null;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  maps_query?: string | null;
+  assembly_point?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  beginner_friendly?: boolean;
+}
+
+export interface EventApproveRequest {
+  status: EventStatus;
+}
+
+export interface EventDeleteResponse {
+  event_id?: string;
+  id?: string;
+  deleted?: boolean;
+  archived?: boolean;
+  status?: EventStatus;
+}
+
+export interface EventEnrollResponse {
+  event_id: string;
+  volunteer_id?: string;
+  enrolled?: boolean;
+  unenrolled?: boolean;
+}
+
+export type AccountStatus = "active" | "suspended";
+
+export type ExperienceTier = "newcomer" | "active" | "mentor";
+
+export interface PlatformAccount {
+  id: string;
+  username: string;
+  role: Role;
+  is_super_admin?: boolean;
+  status: AccountStatus;
+  display_name: string;
+  email?: string | null;
+  email_norm?: string | null;
+  phone?: string | null;
+  phone_norm?: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
+  experience_tier?: ExperienceTier;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AccountsListResponse {
+  total?: number;
+  items: PlatformAccount[];
+}
+
+export interface AccountCreateRequest {
+  username: string;
+  password: string;
+  role: Role;
+  display_name: string;
+  email?: string | null;
+  phone?: string | null;
+  bio?: string | null;
+  avatar_url?: string | null;
+  is_super_admin?: boolean;
+}
+
+export interface AccountUpdateRequest {
+  role?: Role;
+  status?: AccountStatus;
+  display_name?: string;
+  bio?: string | null;
+  avatar_url?: string | null;
+}
+
+export interface AccountsImportConflict {
+  row?: number;
+  row_number?: number;
+  username?: string;
+  email?: string;
+  reason?: string;
+  message?: string;
+}
+
+export interface AccountsImportReport {
+  created: number;
+  skipped: number;
+  conflicts: Array<string | AccountsImportConflict>;
+  warnings: string[];
+}
+
+export interface PromoteAccountResponse {
+  account?: PlatformAccount;
+  account_id?: string;
+  volunteer_id?: string;
+  event_id?: string;
+  account_link_status?: "linked" | "unlinked";
+  temp_password?: string;
 }

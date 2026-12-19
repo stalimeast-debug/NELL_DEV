@@ -3,7 +3,56 @@
 import type { ApiErrorPayload } from "../types/api";
 
 export const API_BASE = "/api/v1";
+export const DEFAULT_EVENT_ID = "evt_default";
 const TOKEN_STORAGE_KEY = "nell_m0_token";
+const ACTIVE_EVENT_STORAGE_KEY = "nell_v3_active_event_id";
+
+let activeEventIdCache: string | null = null;
+
+function normalizeEventId(id: string | null | undefined): string {
+  const trimmed = (id ?? "").trim();
+  return trimmed || DEFAULT_EVENT_ID;
+}
+
+export function getActiveEventId(): string {
+  if (activeEventIdCache !== null) return activeEventIdCache;
+  try {
+    activeEventIdCache = normalizeEventId(
+      localStorage.getItem(ACTIVE_EVENT_STORAGE_KEY)
+    );
+  } catch {
+    activeEventIdCache = DEFAULT_EVENT_ID;
+  }
+  return activeEventIdCache;
+}
+
+export function setActiveEventId(eventId: string): void {
+  const normalized = normalizeEventId(eventId);
+  activeEventIdCache = normalized;
+  try {
+    if (normalized === DEFAULT_EVENT_ID) {
+      localStorage.removeItem(ACTIVE_EVENT_STORAGE_KEY);
+    } else {
+      localStorage.setItem(ACTIVE_EVENT_STORAGE_KEY, normalized);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function shouldAttachEventId(path: string): boolean {
+  const current = getActiveEventId();
+  if (current === DEFAULT_EVENT_ID) return false;
+  if (path === "/admin" || path.startsWith("/admin/")) return false;
+  if (path === "/auth" || path.startsWith("/auth/")) return false;
+  if (
+    path === "/events" ||
+    (path.startsWith("/events/") && !path.startsWith("/events/log"))
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -57,12 +106,16 @@ export interface RequestOptions {
 
 function buildUrl(path: string, query?: RequestOptions["query"]): string {
   const url = `${API_BASE}${path}`;
-  if (!query) return url;
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") {
-      params.set(key, String(value));
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== null && value !== "") {
+        params.set(key, String(value));
+      }
     }
+  }
+  if (!params.has("event_id") && shouldAttachEventId(path)) {
+    params.set("event_id", getActiveEventId());
   }
   const qs = params.toString();
   return qs ? `${url}?${qs}` : url;
