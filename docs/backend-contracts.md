@@ -128,9 +128,13 @@ backend/app/
 Обязательны для всех контрактов и PR в Волнах 2–3:
 
 1. **ASGI Middleware и `DomainError`:** любой ASGI middleware работает *снаружи* глобального обработчика ошибок FastAPI; он **обязан** перехватывать базовый `app.domain.errors.DomainError` (а не только локальный подкласс пакета) и сериализовать его через `error_response(exc.http_status, exc.code, exc.message, exc.details)`.
-2. **Единый владелец общих сериализаторов:** при добавлении аддитивных полей к существующим сущностям (`Volunteer.account_id`/`account_link_status`, `Assignment.confirmation_status`, `Notification.event_id`/`category`) ровно один backend-контракт явно назначается владельцем правки общего сериализатора, чтобы BE и FE не расходились. *(Конкретно: вывод `account_id`/`account_link_status` в `GET /api/v1/volunteers` закрепляется за Волной 2 BE-A.)*
+2. **Единый владелец общих сериализаторов:** при добавлении аддитивных полей к существующим сущностям (`Volunteer.account_id`/`account_link_status`, `Assignment.confirmation_status`/`confirmed_at`, `Notification.event_id`/`category`/`shift_id`) ровно один backend-контракт явно назначается владельцем правки общего сериализатора, чтобы BE и FE не расходились:
+   - `Volunteer.account_id` / `account_link_status` (`GET /api/v1/volunteers`) → **Wave 2 BE-A (`v3_governance`)**;
+   - `Assignment.confirmation_status` / `confirmed_at` (`GET /api/v1/shifts`, `GET /api/v1/volunteer/my-schedule`) + `Notification` (`event_id`, `category`, `shift_id`) → **Wave 2 BE-B (`v3_reminders` / `m2_live`)**.
 3. **Полный detail-объект в ответах мутаций:** эндпоинты `POST`/`PATCH`/`PUT`, изменяющие ресурс, обязаны возвращать полный канонический объект, зафиксированный в [api-contract.md](./api-contract.md), а не недокументированное частичное подмножество полей.
 4. **Без дублирования классов ошибок:** после мержа Волны 1 в `main` переиспользуйте классы из `app.domain.errors`, `app.v3_accounts.errors` и `app.v3_events.errors` напрямую вместо создания локальных дубликатов.
+5. **Глобальные маршруты вне `EventScopeMiddleware` и FE `shouldAttachEventId`:** префиксы `/charter`, `/complaints`, `/trainings`, `/staff/`, `/community/`, `/volunteer/me/certificate` (и self-scoped `/volunteers/{id}/dossier`, проверяющий доступ `organizer` внутри самого эндпоинта) должны быть исключены из проверки `event_staff` в `EventScopeMiddleware` и из автоматического добавления `?event_id=` на фронтенде, чтобы `organizer`/`coordinator`, не закреплённые за `evt_default`, не получали ложный `403 EVENT_ACCESS_DENIED`.
+6. **Приём `null` для опциональных строковых полей:** все V3 Pydantic request-схемы обязаны принимать `Optional[str] = None` для опциональных текстовых полей (с безопасным приведением `None` к `""` или `NULL` вместо `422 VALIDATION_ERROR`), а `PATCH` с явным `null` обязан очищать поле, а не молча игнорировать его.
 
 ---
 
@@ -149,7 +153,7 @@ backend/app/
 
 | Таблица | Операция | Колонки |
 | --- | --- | --- |
-| `events` | Новая | `id PK`, `slug UNIQUE`, `title`, `description`, `category`, `location_name`, `address`, `lat`, `lng`, `maps_query`, `assembly_point`, `start_date`, `end_date`, `beginner_friendly INTEGER DEFAULT 1`, `status` (`draft \| pending_approval \| published \| archived`), `created_by_account_id`, `created_at`, `updated_at` (сидируется `evt_default`) |
+| `events` | Новая | `id PK`, `slug UNIQUE`, `title`, `description`, `category`, `location_name`, `address`, `lat`, `lng`, `maps_query`, `assembly_point`, `start_date`, `end_date`, `beginner_friendly INTEGER DEFAULT 1`, `status` (`draft \| published \| archived`), `created_by_account_id`, `created_at`, `updated_at` (сидируется `evt_default`) |
 | `accounts` | Новая | `id PK`, `username UNIQUE`, `password_hash`, `role` (`admin \| organizer \| coordinator \| volunteer`), `is_super_admin INTEGER DEFAULT 0`, `status` (`active \| suspended`), `display_name`, `email_norm`, `phone_norm`, `avatar_url`, `bio`, `experience_tier` (`newcomer \| active \| mentor`), `created_at`, `updated_at` |
 | `event_staff` | Новая | `event_id FK -> events(id) ON DELETE CASCADE`, `account_id FK -> accounts(id) ON DELETE CASCADE`, `staff_role` (`organizer \| coordinator`), `post_key NULL`, `PRIMARY KEY (event_id, account_id, staff_role)` |
 | `shifts`, `volunteers`, `assignments`, `import_previews`, `event_log`, `notifications` | `ALTER TABLE` | `event_id TEXT NOT NULL DEFAULT 'evt_default'` (+ индекс по `event_id`) |
@@ -164,8 +168,9 @@ backend/app/
 | `charter_documents` | Новая | `id PK`, `version INTEGER NOT NULL`, `title`, `content_md`, `updated_by_account_id`, `updated_at` |
 | `complaints` | Новая | `id PK AUTOINCREMENT`, `event_id NULL`, `target_role` (`organizer \| coordinator \| admin`), `target_account_id`, `category`, `body`, `reporter_hash` *(только для антиспама, никогда не отдаётся в API)*, `is_append_only INTEGER DEFAULT 0`, `status` (`open \| reviewing \| resolved`), `resolution_note NULL`, `reviewed_by_account_id NULL`, `created_at`, `updated_at` |
 | `trainings` | Новая | `id PK`, `title`, `description`, `category`, `duration_minutes`, `content_json` *(единый формат карточек + квиза для ИИ-генерации)*, `status` (`draft \| pending_approval \| published \| rejected`), `author_account_id`, `author_role`, `review_note NULL`, `reviewed_by_account_id NULL`, `created_at`, `updated_at` |
-| `training_completions` | Новая | `id PK AUTOINCREMENT`, `training_id FK -> trainings(id) ON DELETE CASCADE`, `completion_hash` *(для анонимного учёта без привязки к профилю)*, `account_id NULL` *(заполняется только при `show_badge = 1`)*, `show_badge INTEGER DEFAULT 0`, `completed_at` |
+| `training_completions` | Новая | `id PK AUTOINCREMENT`, `training_id FK -> trainings(id) ON DELETE CASCADE`, `completion_hash` *(детерминированный серверный хеш `sha256(f"{server_salt}:{training_id}:{caller_key}")`, никогда не отдаётся в API, `UNIQUE (training_id, completion_hash)` — позволяет вычислять `caller_completed` и идемпотентно переключать `show_badge` даже при `account_id IS NULL`)*, `account_id NULL` *(заполняется только при `show_badge = 1`)*, `show_badge INTEGER DEFAULT 0`, `completed_at` |
 | `assignments` | `ALTER TABLE` | `confirmation_status TEXT NOT NULL DEFAULT 'unconfirmed'` (`unconfirmed \| confirmed \| declined`), `confirmed_at NULL`, `reminder_72h_sent_at NULL`, `reminder_24h_sent_at NULL` |
+| `notifications` | `ALTER TABLE` | `shift_id TEXT NULL` *(для поля `shift_id` в `GET /api/v1/notifications`)* |
 
 ### 3.4. Таблицы и колонки **Волны 3**
 
