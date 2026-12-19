@@ -1,7 +1,9 @@
-"""Shift scheduling and coverage service (future branch: feat/be-scheduler)."""
+"""Production deterministic shift scheduler & auto-assignment service (feat/be-scheduler)."""
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Optional
 
 from app.domain.errors import (
@@ -22,28 +24,52 @@ from app.domain.models import (
     CoverageInfo,
     CoverageStatus,
     Shift,
-    day_order,
+    Volunteer,
 )
 from app.repositories.port import StoragePort
 
+_NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _normalize_post(text: Optional[str]) -> str:
+    if not text:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    cleaned = (
+        stripped.lower()
+        .replace("ș", "s")
+        .replace("ş", "s")
+        .replace("ț", "t")
+        .replace("ţ", "t")
+    )
+    return _NON_ALNUM_RE.sub("_", cleaned).strip("_")
+
+
+def _matches_preferred_post(volunteer: Volunteer, shift: Shift) -> bool:
+    pref = _normalize_post(volunteer.preferred_post)
+    if not pref:
+        return False
+    return pref in (_normalize_post(shift.post_name), _normalize_post(shift.post_key))
+
 
 class SchedulerService:
-    """Implements SchedulerServicePort using StoragePort."""
+    """Deterministic MRV + 1-step swap + balanced top-up SchedulerServicePort."""
 
     def __init__(self, repo: StoragePort) -> None:
         self._repo = repo
 
     def compute_coverage(self, shift: Shift, assigned_count: int) -> CoverageInfo:
-        if assigned_count < shift.min_volunteers:
+        is_uncovered = assigned_count < shift.min_volunteers
+        if is_uncovered:
             status = CoverageStatus.UNCOVERED
         elif assigned_count >= shift.max_volunteers:
             status = CoverageStatus.FULL
         else:
             status = CoverageStatus.COVERED
-        is_uncovered = assigned_count < shift.min_volunteers
         percent = (
             100
-            if shift.min_volunteers == 0
+            if shift.min_volunteers <= 0
             else min(100, round(assigned_count / shift.min_volunteers * 100))
         )
         return CoverageInfo(
@@ -63,8 +89,8 @@ class SchedulerService:
         for assignment in assignments:
             if assignment.volunteer_id != volunteer_id or assignment.shift_id == target_shift.id:
                 continue
-            existing_shift = shifts_by_id[assignment.shift_id]
-            if existing_shift.overlaps(target_shift):
+            existing_shift = shifts_by_id.get(assignment.shift_id)
+            if existing_shift is not None and existing_shift.overlaps(target_shift):
                 return existing_shift
         return None
 
@@ -98,11 +124,18 @@ class SchedulerService:
                     id=vol.id,
                     full_name=vol.full_name,
                     preferred_post=vol.preferred_post,
-                    matches_preferred_post=vol.preferred_post == shift.post_name,
+                    matches_preferred_post=_matches_preferred_post(vol, shift),
                     current_shifts_count=counts.get(vol.id, 0),
                 )
             )
-        candidates.sort(key=lambda c: c.id)
+        candidates.sort(
+            key=lambda c: (
+                -int(c.matches_preferred_post),
+                c.current_shifts_count,
+                c.full_name.lower(),
+                c.id,
+            )
+        )
         return candidates
 
     def assign(self, shift_id: str, volunteer_id: str) -> AssignmentMutationResult:
@@ -189,69 +222,241 @@ class SchedulerService:
         return self.compute_coverage(shift, remaining)
 
     def auto_assign(self, reset_existing: bool = True) -> AutoAssignSummary:
-        if reset_existing:
-            self._repo.replace_assignments([])
-
-        shifts = sorted(
-            self._repo.list_shifts(),
-            key=lambda s: (day_order(s.day), s.start_time, s.id),
-        )
+        shifts = sorted(self._repo.list_shifts(), key=lambda s: s.id)
+        volunteers = sorted(self._repo.list_volunteers(), key=lambda v: v.id)
         shifts_by_id = {s.id: s for s in shifts}
-        volunteers = self._repo.list_volunteers()
-        all_assignments = self._repo.list_assignments()
-        created_count = 0
 
-        for shift in shifts:
-            target = min(shift.min_volunteers, shift.max_volunteers)
-            while sum(1 for a in all_assignments if a.shift_id == shift.id) < target:
-                already = {a.volunteer_id for a in all_assignments if a.shift_id == shift.id}
-                counts: dict[str, int] = {}
-                for assignment in all_assignments:
-                    counts[assignment.volunteer_id] = counts.get(assignment.volunteer_id, 0) + 1
+        existing_map: dict[tuple[str, str], Assignment] = {}
+        if not reset_existing:
+            for existing in self._repo.list_assignments():
+                key = (existing.shift_id, existing.volunteer_id)
+                if key not in existing_map:
+                    existing_map[key] = existing
+        locked_pairs = set(existing_map.keys())
 
-                eligible = [
-                    vol
-                    for vol in volunteers
-                    if vol.id not in already
-                    and vol.is_available_for(shift)
-                    and self._find_overlapping_shift(vol.id, shift, shifts_by_id, all_assignments)
-                    is None
+        shift_vols: dict[str, set[str]] = {s.id: set() for s in shifts}
+        vol_shifts: dict[str, set[str]] = {v.id: set() for v in volunteers}
+        vol_hours: dict[str, float] = {v.id: 0.0 for v in volunteers}
+
+        for s_id, v_id in sorted(locked_pairs):
+            if s_id in shift_vols:
+                shift_vols[s_id].add(v_id)
+            if v_id in vol_shifts:
+                vol_shifts[v_id].add(s_id)
+                shift_obj = shifts_by_id.get(s_id)
+                if shift_obj is not None:
+                    vol_hours[v_id] += shift_obj.duration_hours
+
+        avail_map: dict[str, list[str]] = {
+            s.id: [v.id for v in volunteers if v.is_available_for(s)]
+            for s in shifts
+        }
+        pref_match: dict[tuple[str, str], bool] = {
+            (s.id, v.id): _matches_preferred_post(v, s)
+            for s in shifts
+            for v in volunteers
+        }
+        overlap_map: dict[str, set[str]] = {
+            s.id: {other.id for other in shifts if other.id != s.id and s.overlaps(other)}
+            for s in shifts
+        }
+
+        def eligible_now(shift_id: str) -> list[str]:
+            assigned_here = shift_vols[shift_id]
+            overlaps = overlap_map[shift_id]
+            return [
+                v_id
+                for v_id in avail_map[shift_id]
+                if v_id not in assigned_here and not (vol_shifts[v_id] & overlaps)
+            ]
+
+        def add_pair(shift_id: str, vol_id: str) -> None:
+            shift_vols[shift_id].add(vol_id)
+            vol_shifts[vol_id].add(shift_id)
+            vol_hours[vol_id] += shifts_by_id[shift_id].duration_hours
+
+        def remove_pair(shift_id: str, vol_id: str) -> None:
+            shift_vols[shift_id].remove(vol_id)
+            vol_shifts[vol_id].remove(shift_id)
+            vol_hours[vol_id] -= shifts_by_id[shift_id].duration_hours
+
+        # Phase 1 — Dynamic MRV closure of minimum staffing with LCV tie-breaking.
+        # Prioritize feasible shifts (len(elig) >= deficit) over mathematically
+        # infeasible shifts so an impossible deficit cannot starve a coverable shift.
+        while True:
+            best_shift: Optional[Shift] = None
+            best_shift_key: Optional[tuple[int, int, int, str]] = None
+            best_elig: list[str] = []
+            uncovered_ids: list[str] = []
+
+            for shift in shifts:
+                target = min(shift.min_volunteers, shift.max_volunteers)
+                assigned_count = len(shift_vols[shift.id])
+                if assigned_count >= target:
+                    continue
+                uncovered_ids.append(shift.id)
+                elig = eligible_now(shift.id)
+                if not elig:
+                    continue
+                deficit = target - assigned_count
+                slack = len(elig) - deficit
+                infeasible = 0 if slack >= 0 else 1
+                key = (infeasible, slack, len(elig), shift.id)
+                if best_shift_key is None or key < best_shift_key:
+                    best_shift_key = key
+                    best_shift = shift
+                    best_elig = elig
+
+            if best_shift is None:
+                break
+
+            overlaps_here = overlap_map[best_shift.id]
+            other_uncovered = [u_id for u_id in uncovered_ids if u_id != best_shift.id]
+            other_uncov_elig: dict[str, set[str]] = {
+                u_id: set(eligible_now(u_id)) for u_id in other_uncovered
+            }
+
+            def phase1_vol_key(v_id: str) -> tuple[int, int, float, int, int, str]:
+                overlap_uncov = 0
+                other_uncov = 0
+                for u_id in other_uncovered:
+                    if v_id in other_uncov_elig[u_id]:
+                        if u_id in overlaps_here:
+                            overlap_uncov += 1
+                        else:
+                            other_uncov += 1
+                return (
+                    0 if pref_match[(best_shift.id, v_id)] else 1,
+                    len(vol_shifts[v_id]),
+                    round(vol_hours[v_id], 6),
+                    overlap_uncov,
+                    other_uncov,
+                    v_id,
+                )
+
+            chosen_id = min(best_elig, key=phase1_vol_key)
+            add_pair(best_shift.id, chosen_id)
+
+        # Phase 1.5 — 1-step augmenting swap for any remaining uncovered shifts.
+        while True:
+            swapped = False
+            for u_shift in shifts:
+                u_target = min(u_shift.min_volunteers, u_shift.max_volunteers)
+                if len(shift_vols[u_shift.id]) >= u_target:
+                    continue
+                candidates = [
+                    v_id for v_id in avail_map[u_shift.id] if v_id not in shift_vols[u_shift.id]
                 ]
-                if not eligible:
-                    break
-
-                eligible.sort(
-                    key=lambda v: (
-                        0 if v.preferred_post == shift.post_name else 1,
-                        counts.get(v.id, 0),
-                        v.id,
+                candidates.sort(
+                    key=lambda v_id: (
+                        0 if pref_match[(u_shift.id, v_id)] else 1,
+                        len(vol_shifts[v_id]),
+                        v_id,
                     )
                 )
-                chosen = eligible[0]
-                new_assignment = Assignment(
-                    shift_id=shift.id,
-                    volunteer_id=chosen.id,
-                    checkin_status=CheckinStatus.PENDING,
-                    late_minutes=0,
-                    worked_hours=0.0,
-                    checked_in_at=None,
-                )
-                self._repo.upsert_assignment(new_assignment)
-                all_assignments.append(new_assignment)
-                created_count += 1
+                for v_id in candidates:
+                    blockers = sorted(vol_shifts[v_id] & overlap_map[u_shift.id])
+                    if len(blockers) != 1:
+                        continue
+                    s_id = blockers[0]
+                    if (s_id, v_id) in locked_pairs:
+                        continue
+                    s_shift = shifts_by_id[s_id]
+                    if len(shift_vols[s_id]) > s_shift.min_volunteers:
+                        remove_pair(s_id, v_id)
+                        add_pair(u_shift.id, v_id)
+                        swapped = True
+                        break
+                    replacements = eligible_now(s_id)
+                    if replacements:
+                        w_id = min(
+                            replacements,
+                            key=lambda cand: (
+                                0 if pref_match[(s_id, cand)] else 1,
+                                len(vol_shifts[cand]),
+                                round(vol_hours[cand], 6),
+                                cand,
+                            ),
+                        )
+                        remove_pair(s_id, v_id)
+                        add_pair(u_shift.id, v_id)
+                        add_pair(s_id, w_id)
+                        swapped = True
+                        break
+                if swapped:
+                    break
+            if not swapped:
+                break
 
-        uncovered_ids = [
+        # Phase 2 — Balanced top-up from min_volunteers up to max_volunteers.
+        while True:
+            best_shift = None
+            best_fill_key: Optional[tuple[float, int, str]] = None
+            best_elig = []
+
+            for shift in shifts:
+                if shift.max_volunteers <= 0:
+                    continue
+                assigned_count = len(shift_vols[shift.id])
+                if assigned_count >= shift.max_volunteers:
+                    continue
+                elig = eligible_now(shift.id)
+                if not elig:
+                    continue
+                fill_key = (assigned_count / shift.max_volunteers, assigned_count, shift.id)
+                if best_fill_key is None or fill_key < best_fill_key:
+                    best_fill_key = fill_key
+                    best_shift = shift
+                    best_elig = elig
+
+            if best_shift is None:
+                break
+
+            chosen_id = min(
+                best_elig,
+                key=lambda v_id: (
+                    0 if len(vol_shifts[v_id]) == 0 else 1,
+                    0 if pref_match[(best_shift.id, v_id)] else 1,
+                    len(vol_shifts[v_id]),
+                    round(vol_hours[v_id], 6),
+                    v_id,
+                ),
+            )
+            add_pair(best_shift.id, chosen_id)
+
+        # Build final assignments preserving locked check-in records verbatim.
+        final_pairs: set[tuple[str, str]] = set(locked_pairs)
+        for s_id, v_ids in shift_vols.items():
+            for v_id in v_ids:
+                final_pairs.add((s_id, v_id))
+
+        final_assignments: list[Assignment] = []
+        for s_id, v_id in sorted(final_pairs):
+            if (s_id, v_id) in existing_map:
+                final_assignments.append(existing_map[(s_id, v_id)])
+            else:
+                final_assignments.append(
+                    Assignment(
+                        shift_id=s_id,
+                        volunteer_id=v_id,
+                        checkin_status=CheckinStatus.PENDING,
+                        late_minutes=0,
+                        worked_hours=0.0,
+                        checked_in_at=None,
+                    )
+                )
+
+        self._repo.replace_assignments(final_assignments)
+
+        uncovered_ids = sorted(
             s.id
             for s in shifts
-            if self.compute_coverage(
-                s, sum(1 for a in all_assignments if a.shift_id == s.id)
-            ).is_uncovered
-        ]
-        assigned_vol_ids = {a.volunteer_id for a in all_assignments}
-        unassigned_count = sum(1 for v in volunteers if v.id not in assigned_vol_ids)
+            if self.compute_coverage(s, len(shift_vols[s.id])).is_uncovered
+        )
+        unassigned_count = sum(1 for v in volunteers if len(vol_shifts[v.id]) == 0)
 
         return AutoAssignSummary(
-            assigned_total=created_count,
+            assigned_total=len(final_assignments),
             uncovered_shifts_count=len(uncovered_ids),
             uncovered_shift_ids=uncovered_ids,
             unassigned_volunteers_count=unassigned_count,
