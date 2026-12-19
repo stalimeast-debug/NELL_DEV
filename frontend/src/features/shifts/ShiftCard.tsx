@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ArrowLeftRight, CheckSquare, Trash2, UserPlus } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, CheckSquare, Trash2, UserPlus } from "lucide-react";
 import type {
   Assignment,
   CoverageStatus,
@@ -53,6 +53,9 @@ export function ShiftCard({
     shift.is_uncovered && needed > 0
       ? `Uncovered (need +${needed})`
       : undefined;
+  const absentCount = shift.absent_count ?? 0;
+  const activeCount = shift.active_count ?? Math.max(0, shift.assigned_count - absentCount);
+  const isUnderstaffedLive = Boolean(shift.is_understaffed_live);
 
   const maxCap = Math.max(shift.max_volunteers, shift.min_volunteers, 1);
   const fillPct = Math.min(100, Math.round((shift.assigned_count / maxCap) * 100));
@@ -113,6 +116,24 @@ export function ShiftCard({
         </div>
       </div>
 
+      {/* Live understaffed alert when absences drop active staffing below min */}
+      {isUnderstaffedLive && absentCount > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]"
+            aria-hidden="true"
+          />
+          <span>
+            <strong>Understaffed live:</strong> {activeCount} active of{" "}
+            {shift.min_volunteers} required ({absentCount} absent). Use Swap on an
+            absent row to replace immediately.
+          </span>
+        </div>
+      )}
+
       {/* Capacity scale with minimum threshold marker */}
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
@@ -120,7 +141,23 @@ export function ShiftCard({
             Assigned:{" "}
             <strong className="text-[var(--text)]">
               {shift.assigned_count}
-            </strong>{" "}
+            </strong>
+            {absentCount > 0 && (
+              <>
+                {" "}
+                · Active:{" "}
+                <strong
+                  className={
+                    isUnderstaffedLive
+                      ? "text-[var(--danger)]"
+                      : "text-[var(--text)]"
+                  }
+                >
+                  {activeCount}
+                </strong>
+                {" "}({absentCount} absent)
+              </>
+            )}{" "}
             · min {shift.min_volunteers} / max {shift.max_volunteers}
           </span>
           <span className="font-semibold text-[var(--text)]">

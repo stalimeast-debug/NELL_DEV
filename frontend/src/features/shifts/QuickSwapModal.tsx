@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, Search, Star, Users } from "lucide-react";
+import { ApiError } from "../../shared/api/client";
 import {
-  assignVolunteer,
-  getCandidates,
-  unassignVolunteer,
+  getSwapCandidates,
+  swapShiftVolunteer,
 } from "../../shared/api/endpoints";
 import type {
   Assignment,
-  CandidateVolunteer,
   ShiftWithAssignments,
+  SwapCandidate,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { EmptyState } from "../../shared/ui/EmptyState";
@@ -36,9 +36,10 @@ export function QuickSwapModal({
 }: QuickSwapModalProps) {
   const toast = useToast();
 
-  const [candidates, setCandidates] = useState<CandidateVolunteer[]>([]);
+  const [candidates, setCandidates] = useState<SwapCandidate[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [reason, setReason] = useState("");
   const [swappingId, setSwappingId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -46,7 +47,7 @@ export function QuickSwapModal({
     setLoading(true);
     setError(null);
     try {
-      const res = await getCandidates(shiftId);
+      const res = await getSwapCandidates(shiftId);
       setCandidates(res.items);
     } catch (err) {
       setError(err);
@@ -60,6 +61,7 @@ export function QuickSwapModal({
     if (!target) {
       setCandidates([]);
       setSearch("");
+      setReason("");
       setError(null);
       return;
     }
@@ -87,38 +89,35 @@ export function QuickSwapModal({
     });
   }, [candidates, search]);
 
-  const handleSwap = async (replacement: CandidateVolunteer) => {
+  const handleSwap = async (replacement: SwapCandidate) => {
     if (!target) return;
     const { shift, assignment } = target;
     setError(null);
     setSwappingId(replacement.id);
 
     try {
-      await unassignVolunteer(shift.id, assignment.volunteer_id);
-      try {
-        await assignVolunteer(shift.id, replacement.id);
-      } catch (assignErr) {
-        // Automatic rollback: restore the original volunteer if assigning the new one failed.
-        try {
-          await assignVolunteer(shift.id, assignment.volunteer_id);
-        } catch {
-          // Rollback best-effort; refresh list below so UI stays truthful.
-        }
-        await onSwapped();
-        const msg = `${extractErrorMessage(assignErr)} Original assignment for ${assignment.volunteer_name} was restored.`;
-        setError(msg);
-        toast.error(msg);
-        return;
-      }
+      const res = await swapShiftVolunteer(shift.id, {
+        out_volunteer_id: assignment.volunteer_id,
+        in_volunteer_id: replacement.id,
+        reason: reason.trim() || undefined,
+      });
 
       await onSwapped();
       toast.success(
-        `Swapped ${assignment.volunteer_name} with ${replacement.full_name} on ${shift.id}.`
+        `Swapped ${assignment.volunteer_name} with ${res.assigned_volunteer_name} on ${shift.id}.`
       );
       onClose();
     } catch (err) {
-      setError(err);
-      toast.error(extractErrorMessage(err));
+      if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
+        await onSwapped();
+        const msg = `${extractErrorMessage(err)} Shift data was reloaded.`;
+        setError(msg);
+        toast.error(msg);
+        await loadCandidates(shift.id);
+      } else {
+        setError(err);
+        toast.error(extractErrorMessage(err));
+      }
     } finally {
       setSwappingId(null);
     }
@@ -149,6 +148,15 @@ export function QuickSwapModal({
           error={error}
           onDismiss={() => setError(null)}
           onRetry={target ? () => void loadCandidates(target.shift.id) : undefined}
+        />
+
+        <Input
+          id="swap-reason"
+          label="Reason (optional)"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="e.g. Absent at check-in, requested replacement"
+          maxLength={200}
         />
 
         <Input
