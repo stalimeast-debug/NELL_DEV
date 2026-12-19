@@ -10,6 +10,8 @@ from app.routers import auth, checkin, dev, imports, schedule, shifts, volunteer
 from app.routers import m2_organizer
 # M2 Live
 from app.routers import m2_live
+# V3 Accounts
+from app.routers import v3_accounts
 
 app = FastAPI(
     title="Volunteer Event Coordinator API (M0 Mock)",
@@ -38,3 +40,5 @@ app.include_router(dev.router, prefix=API_PREFIX)
 app.include_router(m2_organizer.router, prefix=API_PREFIX)
 # M2 Live
 app.include_router(m2_live.router, prefix=API_PREFIX)
+# V3 Accounts
+app.include_router(v3_accounts.router, prefix=API_PREFIX)
