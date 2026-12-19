@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
+  AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   Clock,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Search,
   Users,
   X,
 } from "lucide-react";
+import { ApiError } from "../../shared/api/client";
 import { checkin, listShifts } from "../../shared/api/endpoints";
 import type {
   Assignment,
@@ -26,7 +30,13 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { formatHours, formatTime } from "../../shared/utils/format";
+import {
+  QuickSwapModal,
+  type QuickSwapTarget,
+} from "../shifts/QuickSwapModal";
 import { QrCheckinModal } from "./QrCheckinModal";
+
+const POLL_INTERVAL_MS = 20_000;
 
 const LATE_MINUTE_CHIPS = [5, 10, 15, 30, 45, 60] as const;
 
@@ -64,6 +74,7 @@ export function CheckinDetailPage() {
     {}
   );
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -77,24 +88,51 @@ export function CheckinDetailPage() {
     {}
   );
 
-  // QR modal
+  // QR modal & Quick Swap modal
   const [qrOpen, setQrOpen] = useState(false);
+  const [swapTarget, setSwapTarget] = useState<QuickSwapTarget | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await listShifts();
-      setShift(res.items.find((s) => s.id === shiftId) ?? null);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [shiftId]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
+      try {
+        const res = await listShifts();
+        setShift(res.items.find((s) => s.id === shiftId) ?? null);
+        if (!silent) setError(null);
+      } catch (err) {
+        if (!silent) setError(err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [shiftId]
+  );
 
   useEffect(() => {
-    void load();
+    void load(false);
+  }, [load]);
+
+  // 20-second visibility-aware polling
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        void load(true);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [load]);
 
   const submitCheckin = useCallback(
@@ -118,16 +156,23 @@ export function CheckinDetailPage() {
           ...prev,
           [assignment.volunteer_id]: res.volunteer_total_worked_hours,
         }));
-        setShift((prev) =>
-          prev
-            ? {
-                ...prev,
-                assignments: prev.assignments.map((a) =>
-                  a.volunteer_id === assignment.volunteer_id ? res.assignment : a
-                ),
-              }
-            : prev
-        );
+        setShift((prev) => {
+          if (!prev) return prev;
+          const nextAssignments = prev.assignments.map((a) =>
+            a.volunteer_id === assignment.volunteer_id ? res.assignment : a
+          );
+          const nextAbsent = nextAssignments.filter(
+            (a) => a.checkin_status === "absent"
+          ).length;
+          const nextActive = Math.max(0, nextAssignments.length - nextAbsent);
+          return {
+            ...prev,
+            assignments: nextAssignments,
+            absent_count: nextAbsent,
+            active_count: nextActive,
+            is_understaffed_live: nextActive < prev.min_volunteers,
+          };
+        });
 
         if (status === "late") {
           setOpenLateId(assignment.volunteer_id);
@@ -158,13 +203,23 @@ export function CheckinDetailPage() {
           );
         }
       } catch (err) {
-        setError(err);
-        toast.error(extractErrorMessage(err));
+        if (
+          err instanceof ApiError &&
+          (err.status === 404 || err.status === 409)
+        ) {
+          const msg = `${extractErrorMessage(err)} Shift roster was reloaded.`;
+          setError(msg);
+          toast.error(msg);
+          await load(true);
+        } else {
+          setError(err);
+          toast.error(extractErrorMessage(err));
+        }
       } finally {
         setBusyId(null);
       }
     },
-    [shiftId, openLateId, toast]
+    [shiftId, openLateId, toast, load]
   );
 
   const stats = useMemo(() => {
@@ -212,6 +267,13 @@ export function CheckinDetailPage() {
     });
   }, [shift, search, statusFilter]);
 
+  const absentCount = shift?.absent_count ?? stats.absent;
+  const activeCount =
+    shift?.active_count ?? Math.max(0, stats.total - absentCount);
+  const isUnderstaffedLive = Boolean(
+    shift && (shift.is_understaffed_live ?? activeCount < shift.min_volunteers)
+  );
+
   if (loading) return <LoadingState label="Loading shift roster..." />;
 
   return (
@@ -227,9 +289,19 @@ export function CheckinDetailPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={refreshing}
+              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => void load(true)}
+            >
+              Refresh
+            </Button>
             {shift && (
               <Button
                 variant="primary"
+                size="sm"
                 leftIcon={<QrCode className="h-4 w-4" aria-hidden="true" />}
                 onClick={() => setQrOpen(true)}
               >
@@ -250,8 +322,30 @@ export function CheckinDetailPage() {
       <ErrorBanner
         error={error}
         onDismiss={() => setError(null)}
-        onRetry={() => void load()}
+        onRetry={() => void load(false)}
       />
+
+      {shift && isUnderstaffedLive && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold">
+              Understaffed live: {activeCount} active of {shift.min_volunteers} required
+            </p>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {absentCount > 0
+                ? `${absentCount} volunteer(s) marked absent. Tap Swap on a row below to bring in a replacement.`
+                : "Assigned count is below minimum. Tap Swap if a replacement is needed."}
+            </p>
+          </div>
+        </div>
+      )}
 
       {!shift ? (
         <EmptyState
@@ -436,17 +530,40 @@ export function CheckinDetailPage() {
 
                       <div className="flex shrink-0 flex-col items-end gap-1">
                         <StatusBadge status={a.checkin_status} />
-                        {a.checkin_status !== "pending" && (
-                          <button
-                            type="button"
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant={
+                              a.checkin_status === "absent" ||
+                              isUnderstaffedLive
+                                ? "danger"
+                                : "secondary"
+                            }
+                            size="sm"
                             disabled={isBusy}
-                            onClick={() => void submitCheckin(a, "pending")}
-                            className="inline-flex min-h-[44px] items-center gap-1 px-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+                            leftIcon={
+                              <ArrowLeftRight
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                            }
+                            onClick={() =>
+                              setSwapTarget({ shift, assignment: a })
+                            }
                           >
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Reset</span>
-                          </button>
-                        )}
+                            Swap
+                          </Button>
+                          {a.checkin_status !== "pending" && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void submitCheckin(a, "pending")}
+                              className="inline-flex min-h-[44px] items-center gap-1 px-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Reset</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -589,6 +706,12 @@ export function CheckinDetailPage() {
             onMatchVolunteer={(assignment) =>
               submitCheckin(assignment, "present", undefined, { fromQr: true })
             }
+          />
+
+          <QuickSwapModal
+            target={swapTarget}
+            onClose={() => setSwapTarget(null)}
+            onSwapped={() => load(true)}
           />
         </>
       )}
