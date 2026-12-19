@@ -1,0 +1,391 @@
+import { useState } from "react";
+import { Mail, Phone, Search, Users } from "lucide-react";
+import { getVolunteer } from "../../shared/api/endpoints";
+import type {
+  AvailabilityStatus,
+  DayCode,
+  Volunteer,
+  VolunteerDetail,
+} from "../../shared/types/api";
+import { Button } from "../../shared/ui/Button";
+import { Card } from "../../shared/ui/Card";
+import { EmptyState } from "../../shared/ui/EmptyState";
+import { Input, Select } from "../../shared/ui/Input";
+import { LoadingState } from "../../shared/ui/LoadingState";
+import { Modal } from "../../shared/ui/Modal";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
+import {
+  ALL_DAY_CODES,
+  formatAvailabilitySlot,
+  formatDayShort,
+  formatHours,
+  formatTime,
+} from "../../shared/utils/format";
+
+export interface VolunteersDirectoryProps {
+  volunteers: Volunteer[];
+  total: number;
+  loading: boolean;
+  search: string;
+  availabilityStatus: AvailabilityStatus | "";
+  selectedDay: DayCode | "";
+  onSearchChange: (value: string) => void;
+  onStatusChange: (value: AvailabilityStatus | "") => void;
+  onDayChange: (value: DayCode | "") => void;
+  onResetFilters: () => void;
+  onError: (err: unknown) => void;
+}
+
+const AVAILABILITY_OPTIONS: Array<{
+  value: AvailabilityStatus | "";
+  label: string;
+}> = [
+  { value: "", label: "All availability statuses" },
+  { value: "valid", label: "Valid" },
+  { value: "unknown", label: "Unknown" },
+  { value: "out_of_event", label: "Out of event" },
+  { value: "empty", label: "Empty" },
+];
+
+export function VolunteersDirectory({
+  volunteers,
+  total,
+  loading,
+  search,
+  availabilityStatus,
+  selectedDay,
+  onSearchChange,
+  onStatusChange,
+  onDayChange,
+  onResetFilters,
+  onError,
+}: VolunteersDirectoryProps) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<VolunteerDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  const hasFilters = Boolean(search.trim() || availabilityStatus || selectedDay);
+
+  const openProfile = async (volunteer: Volunteer) => {
+    setSelectedId(volunteer.id);
+    setDetail(null);
+    setLoadingDetail(true);
+    try {
+      const full = await getVolunteer(volunteer.id);
+      setDetail(full);
+    } catch (err) {
+      onError(err);
+      setSelectedId(null);
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const closeProfile = () => {
+    setSelectedId(null);
+    setDetail(null);
+  };
+
+  return (
+    <Card padding="md" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-[var(--text)]">
+            Volunteers directory ({total})
+          </h2>
+          <p className="text-sm text-[var(--text-muted)]">
+            Search by name or contact details and tap any volunteer to inspect availability and shifts.
+          </p>
+        </div>
+        {hasFilters && (
+          <Button variant="ghost" size="sm" onClick={onResetFilters}>
+            Clear filters
+          </Button>
+        )}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-12">
+        <div className="md:col-span-6">
+          <Input
+            id="volunteers-search"
+            type="search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Search name, email, or phone..."
+            aria-label="Search volunteers"
+            leftIcon={<Search className="h-4 w-4" />}
+          />
+        </div>
+        <div className="md:col-span-3">
+          <Select
+            id="volunteers-status-filter"
+            aria-label="Filter by availability status"
+            value={availabilityStatus}
+            onChange={(e) =>
+              onStatusChange(e.target.value as AvailabilityStatus | "")
+            }
+          >
+            {AVAILABILITY_OPTIONS.map((opt) => (
+              <option key={opt.label} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="md:col-span-3">
+          <Select
+            id="volunteers-day-filter"
+            aria-label="Filter by available day"
+            value={selectedDay}
+            onChange={(e) => onDayChange(e.target.value as DayCode | "")}
+          >
+            <option value="">All days</option>
+            {ALL_DAY_CODES.map((code) => (
+              <option key={code} value={code}>
+                Available on {formatDayShort(code)}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      {loading ? (
+        <LoadingState label="Loading volunteers..." />
+      ) : volunteers.length === 0 ? (
+        <EmptyState
+          icon={<Users className="h-5 w-5" />}
+          title="No volunteers found"
+          description="Try adjusting your search query, availability status, or day filter."
+          action={
+            hasFilters ? (
+              <Button variant="secondary" onClick={onResetFilters}>
+                Reset filters
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
+          {volunteers.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              onClick={() => void openProfile(v)}
+              className="flex min-h-[64px] w-full flex-col gap-2 bg-[var(--surface)] p-3.5 text-left transition-colors hover:bg-[var(--surface-subtle)] sm:flex-row sm:items-start sm:justify-between sm:p-4"
+            >
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base font-semibold text-[var(--text)]">
+                    {v.full_name}
+                  </span>
+                  <span className="font-mono text-xs text-[var(--text-subtle)]">
+                    {v.id}
+                  </span>
+                  <StatusBadge status={v.availability_status} />
+                  {v.merged_count > 1 && (
+                    <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-medium text-[var(--info)]">
+                      Merged ×{v.merged_count}
+                    </span>
+                  )}
+                </div>
+
+                {/* Organizer PII — rendered strictly only when present on server response */}
+                {v.pii && (v.pii.email || v.pii.phone || v.pii.age !== null) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
+                    {v.pii.email && (
+                      <span className="inline-flex items-center gap-1 break-all">
+                        <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{v.pii.email}</span>
+                      </span>
+                    )}
+                    {v.pii.phone && (
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{v.pii.phone}</span>
+                      </span>
+                    )}
+                    {v.pii.age !== null && <span>Age: {v.pii.age}</span>}
+                  </div>
+                )}
+
+                {v.availability_raw && (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Raw availability:{" "}
+                    <span className="text-[var(--text)]">
+                      {v.availability_raw}
+                    </span>
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {v.preferred_post && (
+                    <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text)]">
+                      Pref: {v.preferred_post}
+                    </span>
+                  )}
+                  {v.availability_slots.map((slot, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs text-[var(--text-muted)]"
+                    >
+                      {formatAvailabilitySlot(slot)}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border)] pt-2 text-xs sm:flex-col sm:items-end sm:border-t-0 sm:pt-0">
+                <span className="text-sm font-semibold text-[var(--text)]">
+                  {v.assigned_shift_ids.length} shift
+                  {v.assigned_shift_ids.length === 1 ? "" : "s"}
+                </span>
+                <span className="text-[var(--text-muted)]">
+                  {formatHours(v.total_worked_hours)} worked
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Modal
+        open={selectedId !== null}
+        onClose={closeProfile}
+        title={detail ? detail.full_name : "Volunteer details"}
+        subtitle={
+          detail
+            ? `ID: ${detail.id}${detail.merged_count > 1 ? ` · Merged ×${detail.merged_count}` : ""}`
+            : undefined
+        }
+      >
+        {loadingDetail || !detail ? (
+          <LoadingState label="Loading volunteer details..." />
+        ) : (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={detail.availability_status} />
+              {detail.preferred_post && (
+                <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text)]">
+                  Preferred: {detail.preferred_post}
+                </span>
+              )}
+              <span className="ml-auto text-sm font-semibold text-[var(--text)]">
+                Total worked: {formatHours(detail.total_worked_hours)}
+              </span>
+            </div>
+
+            {detail.pii && (
+              <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] p-3.5 text-sm">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--info)]">
+                  Contact information (Organizer only)
+                </p>
+                <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Email</dt>
+                    <dd className="break-all font-medium text-[var(--text)]">
+                      {detail.pii.email ?? "Not provided"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Phone</dt>
+                    <dd className="font-medium text-[var(--text)]">
+                      {detail.pii.phone ?? "Not provided"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-[var(--text-muted)]">Age</dt>
+                    <dd className="font-medium text-[var(--text)]">
+                      {detail.pii.age ?? "Not provided"}
+                    </dd>
+                  </div>
+                  {detail.pii.all_emails.length > 1 && (
+                    <div>
+                      <dt className="text-xs text-[var(--text-muted)]">
+                        Merged emails
+                      </dt>
+                      <dd className="break-all font-medium text-[var(--text)]">
+                        {detail.pii.all_emails.join(", ")}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+            )}
+
+            <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span className="text-[var(--text-muted)]">Raw availability</span>
+                <span className="font-medium text-[var(--text)]">
+                  {detail.availability_raw ?? "Empty"}
+                </span>
+              </div>
+
+              {detail.availability_slots.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {detail.availability_slots.map((slot, idx) => (
+                    <span
+                      key={idx}
+                      className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                    >
+                      {formatAvailabilitySlot(slot)}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {detail.notes.length > 0 && (
+                <div className="border-t border-[var(--border)] pt-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+                    Notes
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[var(--text)]">
+                    {detail.notes.map((note, idx) => (
+                      <li key={idx}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+                Assigned shifts ({detail.assignments.length})
+              </h3>
+              {detail.assignments.length === 0 ? (
+                <p className="rounded-[var(--radius-md)] border border-[var(--border)] p-3.5 text-sm text-[var(--text-muted)]">
+                  Not assigned to any shifts yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {detail.assignments.map((a) => {
+                    const time = formatTime(a.checked_in_at);
+                    return (
+                      <div
+                        key={a.shift_id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] p-3 text-sm"
+                      >
+                        <div>
+                          <p className="font-semibold text-[var(--text)]">
+                            Shift {a.shift_id}
+                          </p>
+                          <p className="text-xs text-[var(--text-muted)]">
+                            Worked: {formatHours(a.worked_hours)}
+                            {a.late_minutes > 0
+                              ? ` · Late ${a.late_minutes} min`
+                              : ""}
+                            {time ? ` · Checked in ${time}` : ""}
+                          </p>
+                        </div>
+                        <StatusBadge status={a.checkin_status} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
+    </Card>
+  );
+}

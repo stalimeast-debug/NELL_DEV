@@ -7,17 +7,40 @@ import type {
 export type BadgeStatus = CoverageStatus | CheckinStatus | AvailabilityStatus;
 
 const STATUS_STYLES: Record<BadgeStatus, string> = {
-  uncovered: "bg-rose-100 text-rose-800 border-rose-200",
-  covered: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  full: "bg-blue-100 text-blue-800 border-blue-200",
-  pending: "bg-slate-100 text-slate-700 border-slate-200",
-  present: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  late: "bg-amber-100 text-amber-800 border-amber-200",
-  absent: "bg-rose-100 text-rose-800 border-rose-200",
-  valid: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  unknown: "bg-amber-100 text-amber-800 border-amber-200",
-  out_of_event: "bg-rose-100 text-rose-800 border-rose-200",
-  empty: "bg-slate-100 text-slate-600 border-slate-200",
+  uncovered:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  covered:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  full: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
+  pending:
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+  present:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  late: "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+  absent:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  valid:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  unknown:
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+  out_of_event:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  empty:
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+};
+
+const DOT_STYLES: Record<BadgeStatus, string> = {
+  uncovered: "bg-[var(--danger)]",
+  covered: "bg-[var(--success)]",
+  full: "bg-[var(--info)]",
+  pending: "bg-[var(--text-subtle)]",
+  present: "bg-[var(--success)]",
+  late: "bg-[var(--warning)]",
+  absent: "bg-[var(--danger)]",
+  valid: "bg-[var(--success)]",
+  unknown: "bg-[var(--warning)]",
+  out_of_event: "bg-[var(--danger)]",
+  empty: "bg-[var(--text-subtle)]",
 };
 
 const STATUS_LABELS: Record<BadgeStatus, string> = {
@@ -42,9 +65,13 @@ export interface StatusBadgeProps {
 export function StatusBadge({ status, label }: StatusBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLES[status]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}
     >
-      {label ?? STATUS_LABELS[status]}
+      <span
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_STYLES[status]}`}
+        aria-hidden="true"
+      />
+      <span>{label ?? STATUS_LABELS[status]}</span>
     </span>
   );
 }
