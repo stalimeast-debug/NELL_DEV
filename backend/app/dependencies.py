@@ -25,6 +25,11 @@ from app.services.ports import (
 from app.services.schedule_view import ScheduleViewService
 from app.services.scheduler import SchedulerService
 from app.services.security import SecurityService
+# M2 Organizer
+from app.m2_organizer.export_stats import ExportStatsService
+from app.m2_organizer.import_merge import ImportMergeService
+from app.m2_organizer.service import M2OrganizerService
+from app.m2_organizer.store import M2OrganizerStore
 # M2 Live
 from app.m2_live.service import M2LiveService
 from app.m2_live.store import M2LiveStore
@@ -47,6 +52,13 @@ _scheduler = SchedulerService(_repo)
 _checkin = CheckinService(_repo)
 _import_service = ImportService(_repo, CsvParser())
 _schedule_view = ScheduleViewService(_repo, _scheduler, _security)
+# M2 Organizer
+_m2_organizer_store = M2OrganizerStore(_repo)
+_m2_organizer_service = M2OrganizerService(
+    _m2_organizer_store, _security, _scheduler, _checkin
+)
+_m2_export_stats = ExportStatsService(_m2_organizer_store, _scheduler)
+_m2_import_merge = ImportMergeService(_m2_organizer_store, CsvParser())
 # M2 Live
 _m2_live_store = M2LiveStore(_repo)
 _m2_live_service = M2LiveService(_m2_live_store, _scheduler)
@@ -75,6 +87,19 @@ def get_checkin_service() -> CheckinServicePort:
 
 def get_schedule_view_service() -> ScheduleViewServicePort:
     return _schedule_view
+
+
+# M2 Organizer
+def get_m2_organizer_service() -> M2OrganizerService:
+    return _m2_organizer_service
+
+
+def get_m2_export_stats_service() -> ExportStatsService:
+    return _m2_export_stats
+
+
+def get_m2_import_merge_service() -> ImportMergeService:
+    return _m2_import_merge
 
 
 # M2 Live

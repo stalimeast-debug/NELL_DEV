@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import API_PREFIX
 from app.errors import register_exception_handlers
 from app.routers import auth, checkin, dev, imports, schedule, shifts, volunteers
+# M2 Organizer
+from app.routers import m2_organizer
 # M2 Live
 from app.routers import m2_live
 
@@ -32,5 +34,7 @@ app.include_router(shifts.router, prefix=API_PREFIX)
 app.include_router(checkin.router, prefix=API_PREFIX)
 app.include_router(schedule.router, prefix=API_PREFIX)
 app.include_router(dev.router, prefix=API_PREFIX)
+# M2 Organizer
+app.include_router(m2_organizer.router, prefix=API_PREFIX)
 # M2 Live
 app.include_router(m2_live.router, prefix=API_PREFIX)

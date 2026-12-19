@@ -558,13 +558,19 @@ def test_defensive_compatibility_with_organizer_optional_columns(tmp_path: Path)
     db_file = tmp_path / "compat_cols.db"
     repo = SQLiteRepository(db_path=db_file, seed_fixtures_if_empty=True)
     with repo._transaction():
-        repo._conn.execute("ALTER TABLE shifts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-        repo._conn.execute("ALTER TABLE shifts ADD COLUMN source TEXT NOT NULL DEFAULT 'csv'")
-        repo._conn.execute("ALTER TABLE volunteers ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
-        repo._conn.execute("ALTER TABLE volunteers ADD COLUMN source TEXT NOT NULL DEFAULT 'csv'")
-        repo._conn.execute(
-            "ALTER TABLE volunteers ADD COLUMN availability_source TEXT NOT NULL DEFAULT 'csv'"
-        )
+        for table, column, ddl in (
+            ("shifts", "archived", "INTEGER NOT NULL DEFAULT 0"),
+            ("shifts", "source", "TEXT NOT NULL DEFAULT 'csv'"),
+            ("volunteers", "archived", "INTEGER NOT NULL DEFAULT 0"),
+            ("volunteers", "source", "TEXT NOT NULL DEFAULT 'csv'"),
+            ("volunteers", "availability_source", "TEXT NOT NULL DEFAULT 'csv'"),
+        ):
+            existing = {
+                row["name"]
+                for row in repo._conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            if column not in existing:
+                repo._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         # Mark T01 and v_009 archived so M2 Live filters them out
         repo._conn.execute("UPDATE shifts SET archived = 1 WHERE id = 'T01'")
         repo._conn.execute("UPDATE volunteers SET archived = 1 WHERE id = 'v_009'")
@@ -636,6 +642,4 @@ def test_defensive_compatibility_with_organizer_optional_columns(tmp_path: Path)
     finally:
         app.dependency_overrides.clear()
         repo.close()
-
-
 
