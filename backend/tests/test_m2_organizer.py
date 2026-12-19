@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 import csv
 import io
+import time
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -15,12 +18,14 @@ from app.dependencies import (
     get_checkin_service,
     get_import_service,
     get_m2_export_stats_service,
+    get_m2_import_merge_service,
     get_m2_organizer_service,
     get_schedule_view_service,
     get_scheduler_service,
     get_security_service,
 )
 from app.m2_organizer.export_stats import ExportStatsService, sanitize_csv_cell
+from app.m2_organizer.import_merge import ImportMergeService
 from app.m2_organizer.service import M2OrganizerService
 from app.m2_organizer.store import M2OrganizerStore
 from app.main import app
@@ -48,6 +53,7 @@ def _wired_client(
     org_store = M2OrganizerStore(repo)
     org_svc = M2OrganizerService(org_store, security, scheduler, checkin)
     export_stats = ExportStatsService(org_store, scheduler)
+    import_merge = ImportMergeService(org_store, CsvParser())
 
     app.dependency_overrides[get_security_service] = lambda: security
     app.dependency_overrides[get_import_service] = lambda: import_svc
@@ -56,6 +62,7 @@ def _wired_client(
     app.dependency_overrides[get_schedule_view_service] = lambda: schedule_view
     app.dependency_overrides[get_m2_organizer_service] = lambda: org_svc
     app.dependency_overrides[get_m2_export_stats_service] = lambda: export_stats
+    app.dependency_overrides[get_m2_import_merge_service] = lambda: import_merge
 
     try:
         yield TestClient(app), repo, org_store
@@ -748,6 +755,360 @@ def test_stats_overview_and_safe_csv_exports(tmp_path: Path) -> None:
         for forbidden in ("@", "+373", "is_minor", "pii"):
             assert forbidden not in sc_text
         assert "age" not in sc_rows[0]
+
+
+def test_import_merge_shifts_preview_resolve_apply_and_stale(tmp_path: Path) -> None:
+    db_file = tmp_path / "merge_shifts.db"
+    with _wired_client(db_file) as (client, repo, org_store):
+        org_token = _login(client, "organizer", "organizer123")
+
+        # Malformed CSV -> 400 INVALID_CSV
+        bad = client.post(
+            "/api/v1/import/shifts/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("bad.csv", b"", "text/csv")},
+        )
+        assert bad.status_code == 400
+        assert bad.json()["error"]["code"] == "INVALID_CSV"
+
+        # Preview with 1 addition (T99), 1 conflict (T01 max changed), 1 conflict (T02 min changed)
+        shifts_csv = (
+            "ID,Zi,Start,End,Post,Minim,Maxim\n"
+            "T01,Sâmbătă,09:00,13:00,Înregistrare,6,12\n"
+            "T02,Sâmbătă,09:00,13:00,Logistică,5,9\n"
+            "T99,Duminică,10:00,14:00,Info-point,2,4\n"
+        ).encode("utf-8")
+        prev_res = client.post(
+            "/api/v1/import/shifts/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("shifts.csv", shifts_csv, "text/csv")},
+        )
+        assert prev_res.status_code == 200, prev_res.text
+        prev = prev_res.json()
+        assert prev["summary"]["additions_count"] == 1
+        assert prev["summary"]["conflicts_count"] == 2
+        assert prev["conflicts_truncated"] is False
+        assert repo.get_shift("T99") is None  # preview must NOT mutate DB
+
+        # Unknown preview_id -> 404 PREVIEW_NOT_FOUND
+        missing = client.post(
+            "/api/v1/import/shifts/apply",
+            headers=_auth(org_token),
+            json={"preview_id": "prev_s_doesnotexist", "resolutions": {}},
+        )
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "PREVIEW_NOT_FOUND"
+
+        # Mutate DB after preview -> 409 STALE_PREVIEW without partial write
+        assert (
+            client.post(
+                "/api/v1/shifts",
+                headers=_auth(org_token),
+                json={
+                    "id": "M99",
+                    "day": "fri",
+                    "start_time": "18:00",
+                    "end_time": "20:00",
+                    "post_name": "Setup",
+                    "min_volunteers": 1,
+                    "max_volunteers": 2,
+                },
+            ).status_code
+            == 201
+        )
+        stale = client.post(
+            "/api/v1/import/shifts/apply",
+            headers=_auth(org_token),
+            json={"preview_id": prev["preview_id"], "resolutions": {"T01": "overwrite"}},
+        )
+        assert stale.status_code == 409
+        assert stale.json()["error"]["code"] == "STALE_PREVIEW"
+        assert "refreshed_summary" in stale.json()["error"]["details"]
+        assert repo.get_shift("T99") is None  # no partial write!
+        assert repo.get_shift("T01").max_volunteers == 10  # type: ignore[union-attr]
+
+        # Fresh preview -> apply with T01=overwrite, T02=skip
+        prev2 = client.post(
+            "/api/v1/import/shifts/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("shifts.csv", shifts_csv, "text/csv")},
+        ).json()
+        applied = client.post(
+            "/api/v1/import/shifts/apply",
+            headers=_auth(org_token),
+            json={
+                "preview_id": prev2["preview_id"],
+                "resolutions": {"T01": "overwrite", "T02": "skip"},
+            },
+        )
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["applied"] == 2  # T99 + T01
+        assert applied.json()["skipped"] == 1  # T02
+        assert repo.get_shift("T99") is not None
+        assert repo.get_shift("T01").max_volunteers == 12  # type: ignore[union-attr]
+        assert repo.get_shift("T02").min_volunteers == 4  # type: ignore[union-attr]
+
+        # Re-applying consumed preview -> 404
+        reused = client.post(
+            "/api/v1/import/shifts/apply",
+            headers=_auth(org_token),
+            json={"preview_id": prev2["preview_id"], "resolutions": {}},
+        )
+        assert reused.status_code == 404
+
+        # Expired preview -> 410 PREVIEW_EXPIRED
+        past = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        with org_store.transaction():
+            org_store.save_preview(
+                preview_id="prev_s_expired",
+                kind="shifts",
+                db_version=org_store.compute_db_version(),
+                payload={"mode": "merge", "shifts": [], "warnings": []},
+                created_at=past,
+                expires_at=past,
+            )
+        # Re-insert directly so opportunistic purge on save doesn't drop it
+        with org_store.transaction():
+            org_store._conn.execute(
+                "INSERT INTO import_previews (preview_id, kind, db_version, payload_json, created_at, expires_at) "
+                "VALUES (?, 'shifts', ?, '{}', ?, ?)",
+                ("prev_s_expired2", org_store.compute_db_version(), past, past),
+            )
+        expired = client.post(
+            "/api/v1/import/shifts/apply",
+            headers=_auth(org_token),
+            json={"preview_id": "prev_s_expired2", "resolutions": {}},
+        )
+        assert expired.status_code == 410
+        assert expired.json()["error"]["code"] == "PREVIEW_EXPIRED"
+
+
+def test_import_merge_volunteers_all_resolutions_manual_preserve_and_split(tmp_path: Path) -> None:
+    db_file = tmp_path / "merge_vols.db"
+    with _wired_client(db_file) as (client, repo, org_store):
+        org_token = _login(client, "organizer", "organizer123")
+
+        # Promote v_013 to manual availability (must stay protected under merge_fields & skip)
+        p_res = client.patch(
+            "/api/v1/volunteers/v_013",
+            headers=_auth(org_token),
+            json={
+                "availability_slots": [
+                    {"day": "sat", "start_time": "08:00", "end_time": "14:00"}
+                ],
+                "notes": ["manual note"],
+            },
+        )
+        assert p_res.status_code == 200
+
+        # Ensure v_001 check-in on T05 stays intact across merge
+        assert repo.get_assignment("T05", "v_001").worked_hours == 4.0  # type: ignore[union-attr]
+
+        # Build CSV covering:
+        # - v_001 (merge_fields): new note + different post
+        # - v_002 (skip): should remain untouched
+        # - v_003 (overwrite): replaces availability
+        # - v_004 (create_new): creates duplicate row leaving v_004 untouched
+        # - v_013 (merge_fields): manual availability MUST be preserved, note merged
+        # - Family pair sharing phone +37369999000 -> merged_groups -> split_group_ids
+        vols_csv = (
+            "Nume complet,Email,Telefon,Vârsta,Disponibilitate,Post preferat,Observații\n"
+            "Gheorghe Railean,gheorghe.railean@gmail.com,+37369100001,28,ambele zile,Logistică,new note v1\n"
+            "Eugen Cucu,eugen.cucu@gmail.com,+37369100002,16,sâmbătă,Logistică,should skip\n"
+            "Ana Popescu,ana.popescu@gmail.com,+37369100003,22,duminică,Info-point,overwritten\n"
+            "Maria Ciobanu,maria.ciobanu@gmail.com,+37369100004,25,sâmbătă,Info-point,clone row\n"
+            "Sergiu Melnic,sergiu.melnic@gmail.com,+37369100013,33,duminică,Logistică,csv note v13\n"
+            "Ion Family,ion.fam@example.md,+37369999000,24,sâmbătă,Info-point,brother\n"
+            "Ana Family,ana.fam@example.md,+37369999000,22,duminică,Logistică,sister\n"
+        ).encode("utf-8")
+
+        prev_res = client.post(
+            "/api/v1/import/volunteers/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("volunteers.csv", vols_csv, "text/csv")},
+        )
+        assert prev_res.status_code == 200, prev_res.text
+        prev = prev_res.json()
+        assert len(prev["merged_groups"]) == 1
+        fam_group_id = prev["merged_groups"][0]["group_id"]
+        assert prev["merged_groups"][0]["row_count"] == 2
+        assert len(repo.list_volunteers()) == 20  # preview must NOT mutate DB
+
+        apply_res = client.post(
+            "/api/v1/import/volunteers/apply",
+            headers=_auth(org_token),
+            json={
+                "preview_id": prev["preview_id"],
+                "resolutions": {
+                    "v_001": "merge_fields",
+                    "v_002": "skip",
+                    "v_003": "overwrite",
+                    "v_004": "create_new",
+                    "v_013": "merge_fields",
+                },
+                "split_group_ids": [fam_group_id],
+            },
+        )
+        assert apply_res.status_code == 200, apply_res.text
+        # Started with 20 + 1 (create_new for v_004) + 2 (split family pair) = 23
+        assert apply_res.json()["volunteers_count"] == 23
+
+        # v_001 keeps ID, check-in, and merges new note
+        v1 = repo.get_volunteer("v_001")
+        assert v1 is not None and "new note v1" in v1.notes
+        assert repo.get_assignment("T05", "v_001").worked_hours == 4.0  # type: ignore[union-attr]
+
+        # v_002 skipped -> keeps original notes
+        v2 = repo.get_volunteer("v_002")
+        assert v2 is not None and "should skip" not in v2.notes
+
+        # v_003 overwritten -> availability switched to duminică while keeping v_003 assignment on T05
+        v3 = repo.get_volunteer("v_003")
+        assert v3 is not None and v3.availability_raw == "duminică"
+        assert repo.get_assignment("T05", "v_003") is not None
+
+        # v_013 merge_fields preserves manual availability slots & source='manual' while merging note!
+        v13 = repo.get_volunteer("v_013")
+        assert v13 is not None
+        assert "manual note" in v13.notes and "csv note v13" in v13.notes
+        assert len(v13.availability_slots) == 1
+        assert v13.availability_slots[0].day.value == "sat"
+        v13_rec = next(
+            r for r in org_store.list_volunteer_records(include_archived=False) if r[0].id == "v_013"
+        )
+        assert v13_rec[3] == "manual"
+
+        # Split family rows exist as two distinct volunteers sharing phone +37369999000
+        fam_vols = [
+            v for v in repo.list_volunteers() if v.pii and v.pii.phone == "+37369999000"
+        ]
+        assert {v.full_name for v in fam_vols} == {"Ion Family", "Ana Family"}
+
+
+def test_preview_conflict_truncation_rbac_ast_and_performance(tmp_path: Path) -> None:
+    db_file = tmp_path / "perf_rbac.db"
+    with _wired_client(db_file) as (client, _repo, _org_store):
+        org_token = _login(client, "organizer", "organizer123")
+        coord_token = _login(client, "coordinator", "coordinator123")
+        vol_token = _login(client, "volunteer", "volunteer123")
+
+        # RBAC: coordinator and volunteer get 403 on every organizer-only M2 endpoint
+        org_only_calls = [
+            ("POST", "/api/v1/shifts", {"json": {"id": "X1", "day": "sat", "start_time": "09:00", "end_time": "11:00", "post_name": "Info", "min_volunteers": 1, "max_volunteers": 2}}),
+            ("PATCH", "/api/v1/shifts/T01", {"json": {"min_volunteers": 1}}),
+            ("DELETE", "/api/v1/shifts/T01", {}),
+            ("POST", "/api/v1/volunteers", {"json": {"full_name": "No Access"}}),
+            ("PATCH", "/api/v1/volunteers/v_001", {"json": {"full_name": "Nope"}}),
+            ("DELETE", "/api/v1/volunteers/v_001", {}),
+            ("POST", "/api/v1/volunteers/merge", {"json": {"primary_id": "v_001", "secondary_id": "v_002"}}),
+            ("POST", "/api/v1/event/reset", {"json": {"confirm": True}}),
+            ("GET", "/api/v1/stats/overview", {}),
+            ("GET", "/api/v1/export/timesheet.csv", {}),
+            ("POST", "/api/v1/import/shifts/preview", {"files": {"file": ("s.csv", b"ID,Zi,Start,End,Post\n", "text/csv")}}),
+            ("POST", "/api/v1/import/shifts/apply", {"json": {"preview_id": "x"}}),
+            ("POST", "/api/v1/import/volunteers/preview", {"files": {"file": ("v.csv", b"Nume,Email,Disponibilitate\n", "text/csv")}}),
+            ("POST", "/api/v1/import/volunteers/apply", {"json": {"preview_id": "x"}}),
+        ]
+        for tok in (coord_token, vol_token):
+            for method, path, kwargs in org_only_calls:
+                res = client.request(method, path, headers=_auth(tok), **kwargs)
+                assert res.status_code == 403, f"{method} {path} returned {res.status_code}"
+                assert res.json()["error"]["code"] == "FORBIDDEN"
+
+        # Conflict truncation > 200 on shifts preview
+        existing_lines = ["ID,Zi,Start,End,Post,Minim,Maxim"]
+        incoming_lines = ["ID,Zi,Start,End,Post,Minim,Maxim"]
+        for i in range(205):
+            existing_lines.append(f"C{i:03d},Sâmbătă,09:00,13:00,Info,1,2")
+            incoming_lines.append(f"C{i:03d},Sâmbătă,09:00,13:00,Info,1,5")
+        assert (
+            client.post(
+                "/api/v1/import/shifts",
+                headers=_auth(org_token),
+                files={"file": ("e.csv", "\n".join(existing_lines).encode("utf-8"), "text/csv")},
+            ).status_code
+            == 200
+        )
+        trunc_prev = client.post(
+            "/api/v1/import/shifts/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("i.csv", "\n".join(incoming_lines).encode("utf-8"), "text/csv")},
+        )
+        assert trunc_prev.status_code == 200
+        tb = trunc_prev.json()
+        assert tb["conflicts_total"] == 205
+        assert tb["conflicts_truncated"] is True
+        assert len(tb["conflicts"]) == 200
+
+        # Performance target (< 1.0 s) on 14-shift / 120-volunteer dataset
+        perf_shifts = ["ID,Zi,Start,End,Post,Minim,Maxim"] + [
+            f"P{i:02d},{'Sâmbătă' if i < 7 else 'Duminică'},09:00,13:00,Info,2,6"
+            for i in range(14)
+        ]
+        perf_vols = ["Nume complet,Email,Telefon,Vârsta,Disponibilitate,Post preferat"] + [
+            f"Volunteer {i},vol{i}@example.md,+3736900{i:04d},25,ambele zile,Info"
+            for i in range(120)
+        ]
+        assert (
+            client.post(
+                "/api/v1/import/shifts",
+                headers=_auth(org_token),
+                files={"file": ("ps.csv", "\n".join(perf_shifts).encode("utf-8"), "text/csv")},
+            ).status_code
+            == 200
+        )
+        vols_csv_bytes = "\n".join(perf_vols).encode("utf-8")
+        assert (
+            client.post(
+                "/api/v1/import/volunteers",
+                headers=_auth(org_token),
+                files={"file": ("pv.csv", vols_csv_bytes, "text/csv")},
+            ).status_code
+            == 200
+        )
+
+        t0 = time.perf_counter()
+        pv = client.post(
+            "/api/v1/import/volunteers/preview",
+            headers=_auth(org_token),
+            data={"mode": "merge"},
+            files={"file": ("pv.csv", vols_csv_bytes, "text/csv")},
+        )
+        elapsed_preview = time.perf_counter() - t0
+        assert pv.status_code == 200
+        assert elapsed_preview < 1.0, f"preview took {elapsed_preview:.3f}s"
+
+        t1 = time.perf_counter()
+        st = client.get("/api/v1/stats/overview", headers=_auth(org_token))
+        elapsed_stats = time.perf_counter() - t1
+        assert st.status_code == 200
+        assert elapsed_stats < 1.0, f"stats/overview took {elapsed_stats:.3f}s"
+
+    # AST boundary checks on m2_organizer package & router
+    app_dir = Path(__file__).resolve().parent.parent / "app"
+    for py_file in (app_dir / "m2_organizer").rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".", 1)[0] not in {"fastapi", "starlette"}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".", 1)[0] not in {"fastapi", "starlette"}
+
+    router_file = app_dir / "routers" / "m2_organizer.py"
+    rtree = ast.parse(router_file.read_text(encoding="utf-8"), filename=str(router_file))
+    for node in ast.walk(rtree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("app.repositories")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith("app.repositories")
+
 
 
 
