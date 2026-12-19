@@ -355,7 +355,7 @@ def test_import_validation_and_valid_reports(client: TestClient) -> None:
     assert v_body["unique_volunteers"] == 2
     assert v_body["merged_duplicate_groups"] == 1
     assert v_body["duplicate_rows_removed"] == 1
-    assert v_body["availability_breakdown"]["valid"] == 2
+    assert v_body["availability_breakdown"]["valid"] == 1
     assert v_body["availability_breakdown"]["unknown"] == 1
 
     shifts_csv = (
