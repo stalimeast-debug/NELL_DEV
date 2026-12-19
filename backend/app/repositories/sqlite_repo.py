@@ -28,6 +28,11 @@ from app.domain.models import (
     VolunteerPII,
     day_order,
 )
+from app.repositories.event_scope import (
+    DEFAULT_EVENT_ID,
+    get_active_event_id,
+    scope_entity_id,
+)
 from app.repositories.mock_fixtures import build_fixtures
 
 _EMAIL_SEP = "\x1f"
@@ -93,11 +98,18 @@ class SQLiteRepository:
             self._init_schema()
             if seed_fixtures_if_empty:
                 with self._transaction():
+                    event_id = get_active_event_id()
                     shifts_count = int(
-                        self._conn.execute("SELECT COUNT(*) FROM shifts").fetchone()[0]
+                        self._conn.execute(
+                            "SELECT COUNT(*) FROM shifts WHERE event_id = ?",
+                            (event_id,),
+                        ).fetchone()[0]
                     )
                     volunteers_count = int(
-                        self._conn.execute("SELECT COUNT(*) FROM volunteers").fetchone()[0]
+                        self._conn.execute(
+                            "SELECT COUNT(*) FROM volunteers WHERE event_id = ?",
+                            (event_id,),
+                        ).fetchone()[0]
                     )
                     if shifts_count == 0 and volunteers_count == 0:
                         self._reset_to_fixtures_in_tx()
@@ -253,6 +265,25 @@ class SQLiteRepository:
             self._ensure_column(
                 "volunteers", "availability_source", "TEXT NOT NULL DEFAULT 'csv'"
             )
+            # V3 Wave 1 multi-event additive columns & indexes (idempotent).
+            self._ensure_column(
+                "shifts", "event_id", f"TEXT NOT NULL DEFAULT '{DEFAULT_EVENT_ID}'"
+            )
+            self._ensure_column(
+                "volunteers", "event_id", f"TEXT NOT NULL DEFAULT '{DEFAULT_EVENT_ID}'"
+            )
+            self._ensure_column(
+                "assignments", "event_id", f"TEXT NOT NULL DEFAULT '{DEFAULT_EVENT_ID}'"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_shifts_event_id ON shifts(event_id)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_volunteers_event_id ON volunteers(event_id)"
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_assignments_event_id ON assignments(event_id)"
+            )
 
     def _ensure_column(self, table: str, column: str, ddl: str) -> None:
         existing = {
@@ -268,11 +299,16 @@ class SQLiteRepository:
             self._reset_to_fixtures_in_tx()
 
     def _reset_to_fixtures_in_tx(self) -> None:
+        event_id = get_active_event_id()
         shifts, volunteers, assignments = build_fixtures()
-        self._conn.execute("DELETE FROM assignments")
-        self._conn.execute("DELETE FROM availability_slots")
-        self._conn.execute("DELETE FROM shifts")
-        self._conn.execute("DELETE FROM volunteers")
+        self._conn.execute("DELETE FROM assignments WHERE event_id = ?", (event_id,))
+        self._conn.execute(
+            "DELETE FROM availability_slots "
+            "WHERE volunteer_id IN (SELECT id FROM volunteers WHERE event_id = ?)",
+            (event_id,),
+        )
+        self._conn.execute("DELETE FROM shifts WHERE event_id = ?", (event_id,))
+        self._conn.execute("DELETE FROM volunteers WHERE event_id = ?", (event_id,))
         self._upsert_shifts_in_tx(shifts)
         self._upsert_volunteers_in_tx(volunteers)
         self._insert_assignments_in_tx(assignments)
@@ -343,9 +379,10 @@ class SQLiteRepository:
         )
 
     def _upsert_shifts_in_tx(self, shifts: list[Shift]) -> None:
+        event_id = get_active_event_id()
         rows = [
             (
-                shift.id,
+                scope_entity_id(shift.id, event_id),
                 shift.day.value,
                 day_order(shift.day),
                 shift.start_time,
@@ -356,6 +393,7 @@ class SQLiteRepository:
                 int(shift.min_volunteers),
                 int(shift.max_volunteers),
                 idx,
+                event_id,
             )
             for idx, shift in enumerate(shifts)
         ]
@@ -364,8 +402,8 @@ class SQLiteRepository:
                 """
                 INSERT INTO shifts (
                     id, day, day_order, start_time, end_time, duration_hours,
-                    post_key, post_name, min_volunteers, max_volunteers, sort_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    post_key, post_name, min_volunteers, max_volunteers, sort_order, event_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     day = excluded.day,
                     day_order = excluded.day_order,
@@ -377,6 +415,7 @@ class SQLiteRepository:
                     min_volunteers = excluded.min_volunteers,
                     max_volunteers = excluded.max_volunteers,
                     sort_order = excluded.sort_order,
+                    event_id = excluded.event_id,
                     archived = 0,
                     source = 'csv'
                 """,
@@ -384,7 +423,9 @@ class SQLiteRepository:
             )
 
     def _upsert_volunteers_in_tx(self, volunteers: list[Volunteer]) -> None:
+        event_id = get_active_event_id()
         for idx, vol in enumerate(volunteers):
+            scoped_vol_id = scope_entity_id(vol.id, event_id)
             full_name_norm = _normalize_search(vol.full_name)
             notes_json = json.dumps(list(vol.notes), ensure_ascii=False)
             if vol.pii is not None:
@@ -416,8 +457,8 @@ class SQLiteRepository:
                     id, full_name, full_name_norm, availability_raw, availability_status,
                     preferred_post, merged_count, notes_json, pii_present,
                     pii_email, pii_email_norm, pii_all_emails_json, pii_all_emails_norm,
-                    pii_phone, pii_phone_norm, pii_age, sort_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    pii_phone, pii_phone_norm, pii_age, sort_order, event_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     full_name = excluded.full_name,
                     full_name_norm = excluded.full_name_norm,
@@ -435,12 +476,13 @@ class SQLiteRepository:
                     pii_phone_norm = excluded.pii_phone_norm,
                     pii_age = excluded.pii_age,
                     sort_order = excluded.sort_order,
+                    event_id = excluded.event_id,
                     archived = 0,
                     source = 'csv',
                     availability_source = 'csv'
                 """,
                 (
-                    vol.id,
+                    scoped_vol_id,
                     vol.full_name,
                     full_name_norm,
                     vol.availability_raw,
@@ -457,11 +499,12 @@ class SQLiteRepository:
                     pii_phone_norm,
                     pii_age,
                     idx,
+                    event_id,
                 ),
             )
             self._conn.execute(
                 "DELETE FROM availability_slots WHERE volunteer_id = ?",
-                (vol.id,),
+                (scoped_vol_id,),
             )
             if vol.availability_slots:
                 self._conn.executemany(
@@ -472,7 +515,7 @@ class SQLiteRepository:
                     """,
                     [
                         (
-                            vol.id,
+                            scoped_vol_id,
                             slot.day.value,
                             slot.start_time,
                             slot.end_time,
@@ -485,26 +528,29 @@ class SQLiteRepository:
     def _insert_assignments_in_tx(self, assignments: list[Assignment]) -> None:
         if not assignments:
             return
+        event_id = get_active_event_id()
         self._conn.executemany(
             """
             INSERT INTO assignments (
                 shift_id, volunteer_id, checkin_status, late_minutes,
-                worked_hours, checked_in_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                worked_hours, checked_in_at, event_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(shift_id, volunteer_id) DO UPDATE SET
                 checkin_status = excluded.checkin_status,
                 late_minutes = excluded.late_minutes,
                 worked_hours = excluded.worked_hours,
-                checked_in_at = excluded.checked_in_at
+                checked_in_at = excluded.checked_in_at,
+                event_id = excluded.event_id
             """,
             [
                 (
-                    a.shift_id,
-                    a.volunteer_id,
+                    scope_entity_id(a.shift_id, event_id),
+                    scope_entity_id(a.volunteer_id, event_id),
                     a.checkin_status.value,
                     int(a.late_minutes),
                     float(a.worked_hours),
                     _format_iso_datetime(a.checked_in_at),
+                    event_id,
                 )
                 for a in assignments
             ],
@@ -559,15 +605,20 @@ class SQLiteRepository:
 
     def replace_shifts(self, shifts: list[Shift]) -> None:
         with self._transaction():
-            new_ids = {s.id for s in shifts}
+            event_id = get_active_event_id()
+            new_ids = {scope_entity_id(s.id, event_id) for s in shifts}
             existing_ids = {
-                row[0] for row in self._conn.execute("SELECT id FROM shifts").fetchall()
+                row[0]
+                for row in self._conn.execute(
+                    "SELECT id FROM shifts WHERE event_id = ?",
+                    (event_id,),
+                ).fetchall()
             }
             removed_ids = existing_ids - new_ids
             if removed_ids:
                 self._conn.executemany(
-                    "DELETE FROM shifts WHERE id = ?",
-                    [(sid,) for sid in removed_ids],
+                    "DELETE FROM shifts WHERE id = ? AND event_id = ?",
+                    [(sid, event_id) for sid in removed_ids],
                 )
             self._upsert_shifts_in_tx(shifts)
 
@@ -576,8 +627,9 @@ class SQLiteRepository:
         day: Optional[DayCode] = None,
         post_key: Optional[str] = None,
     ) -> list[Shift]:
-        where_clauses: list[str] = ["archived = 0"]
-        params: list[Any] = []
+        event_id = get_active_event_id()
+        where_clauses: list[str] = ["event_id = ?", "archived = 0"]
+        params: list[Any] = [event_id]
         if day is not None:
             where_clauses.append("day = ?")
             params.append(day.value)
@@ -595,17 +647,22 @@ class SQLiteRepository:
             return [self._row_to_shift(row) for row in rows]
 
     def get_shift(self, shift_id: str) -> Optional[Shift]:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(shift_id, event_id)
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM shifts WHERE id = ? AND archived = 0",
-                (shift_id,),
+                "SELECT * FROM shifts WHERE id = ? AND event_id = ? AND archived = 0",
+                (scoped_id, event_id),
             ).fetchone()
             return self._row_to_shift(row) if row is not None else None
 
     def get_event_days(self) -> tuple[DayCode, ...]:
+        event_id = get_active_event_id()
         with self._lock:
             rows = self._conn.execute(
-                "SELECT DISTINCT day, day_order FROM shifts WHERE archived = 0 ORDER BY day_order ASC"
+                "SELECT DISTINCT day, day_order FROM shifts "
+                "WHERE event_id = ? AND archived = 0 ORDER BY day_order ASC",
+                (event_id,),
             ).fetchall()
             return tuple(DayCode(row["day"]) for row in rows)
 
@@ -615,16 +672,20 @@ class SQLiteRepository:
 
     def replace_volunteers(self, volunteers: list[Volunteer]) -> None:
         with self._transaction():
-            new_ids = {v.id for v in volunteers}
+            event_id = get_active_event_id()
+            new_ids = {scope_entity_id(v.id, event_id) for v in volunteers}
             existing_ids = {
                 row[0]
-                for row in self._conn.execute("SELECT id FROM volunteers").fetchall()
+                for row in self._conn.execute(
+                    "SELECT id FROM volunteers WHERE event_id = ?",
+                    (event_id,),
+                ).fetchall()
             }
             removed_ids = existing_ids - new_ids
             if removed_ids:
                 self._conn.executemany(
-                    "DELETE FROM volunteers WHERE id = ?",
-                    [(vid,) for vid in removed_ids],
+                    "DELETE FROM volunteers WHERE id = ? AND event_id = ?",
+                    [(vid, event_id) for vid in removed_ids],
                 )
             self._upsert_volunteers_in_tx(volunteers)
 
@@ -635,9 +696,10 @@ class SQLiteRepository:
         availability_status: Optional[AvailabilityStatus] = None,
         day: Optional[DayCode] = None,
     ) -> list[Volunteer]:
+        event_id = get_active_event_id()
         needle = _normalize_search(search) if search else ""
-        where_clauses: list[str] = ["v.archived = 0"]
-        params: list[Any] = []
+        where_clauses: list[str] = ["v.event_id = ?", "v.archived = 0"]
+        params: list[Any] = [event_id]
 
         if availability_status is not None:
             where_clauses.append("v.availability_status = ?")
@@ -695,14 +757,16 @@ class SQLiteRepository:
         return volunteers
 
     def get_volunteer(self, volunteer_id: str) -> Optional[Volunteer]:
+        event_id = get_active_event_id()
+        scoped_id = scope_entity_id(volunteer_id, event_id)
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM volunteers WHERE id = ? AND archived = 0",
-                (volunteer_id,),
+                "SELECT * FROM volunteers WHERE id = ? AND event_id = ? AND archived = 0",
+                (scoped_id, event_id),
             ).fetchone()
             if row is None:
                 return None
-            slots = self._load_slots_for_volunteers([volunteer_id]).get(volunteer_id, [])
+            slots = self._load_slots_for_volunteers([scoped_id]).get(scoped_id, [])
             return self._row_to_volunteer(row, slots)
 
     # ------------------------------------------------------------------
@@ -714,14 +778,15 @@ class SQLiteRepository:
         shift_id: Optional[str] = None,
         volunteer_id: Optional[str] = None,
     ) -> list[Assignment]:
-        where_clauses: list[str] = []
-        params: list[Any] = []
+        event_id = get_active_event_id()
+        where_clauses: list[str] = ["event_id = ?"]
+        params: list[Any] = [event_id]
         if shift_id is not None:
             where_clauses.append("shift_id = ?")
-            params.append(shift_id)
+            params.append(scope_entity_id(shift_id, event_id))
         if volunteer_id is not None:
             where_clauses.append("volunteer_id = ?")
-            params.append(volunteer_id)
+            params.append(scope_entity_id(volunteer_id, event_id))
 
         sql = "SELECT * FROM assignments"
         if where_clauses:
@@ -737,10 +802,14 @@ class SQLiteRepository:
         shift_id: str,
         volunteer_id: str,
     ) -> Optional[Assignment]:
+        event_id = get_active_event_id()
+        scoped_shift = scope_entity_id(shift_id, event_id)
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
-                (shift_id, volunteer_id),
+                "SELECT * FROM assignments "
+                "WHERE event_id = ? AND shift_id = ? AND volunteer_id = ?",
+                (event_id, scoped_shift, scoped_vol),
             ).fetchone()
             return self._row_to_assignment(row) if row is not None else None
 
@@ -750,14 +819,22 @@ class SQLiteRepository:
 
     def replace_assignments(self, assignments: list[Assignment]) -> None:
         with self._transaction():
-            self._conn.execute("DELETE FROM assignments")
+            event_id = get_active_event_id()
+            self._conn.execute(
+                "DELETE FROM assignments WHERE event_id = ?",
+                (event_id,),
+            )
             self._insert_assignments_in_tx(assignments)
 
     def delete_assignment(self, shift_id: str, volunteer_id: str) -> bool:
+        event_id = get_active_event_id()
+        scoped_shift = scope_entity_id(shift_id, event_id)
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
         with self._transaction():
             cursor = self._conn.execute(
-                "DELETE FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
-                (shift_id, volunteer_id),
+                "DELETE FROM assignments "
+                "WHERE event_id = ? AND shift_id = ? AND volunteer_id = ?",
+                (event_id, scoped_shift, scoped_vol),
             )
             return cursor.rowcount > 0
 
