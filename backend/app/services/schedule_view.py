@@ -9,6 +9,7 @@ from app.domain.errors import ForbiddenError, VolunteerNotFoundError
 from app.domain.models import (
     Assignment,
     AvailabilityStatus,
+    CheckinStatus,
     DayCode,
     Role,
     Shift,
@@ -48,8 +49,13 @@ class ScheduleViewService:
     ) -> dict[str, Any]:
         shift_assignments = assignments_by_shift.get(shift.id, [])
         coverage = self._scheduler.compute_coverage(shift, len(shift_assignments))
+        absent_count = sum(1 for a in shift_assignments if a.checkin_status == CheckinStatus.ABSENT)
+        active_count = len(shift_assignments) - absent_count
         data = shift_to_dict(shift)
         data.update(coverage_to_dict(coverage))
+        data["absent_count"] = absent_count
+        data["active_count"] = active_count
+        data["is_understaffed_live"] = active_count < shift.min_volunteers
         data["assignments"] = [
             assignment_to_dict(a, volunteer_names.get(a.volunteer_id, a.volunteer_id))
             for a in shift_assignments
@@ -70,11 +76,13 @@ class ScheduleViewService:
             availability_status=availability_status,
             day=day,
         )
+        active_shift_ids = {s.id for s in self._repo.list_shifts()}
         all_assignments = self._repo.list_assignments()
         shift_ids_map: dict[str, list[str]] = {}
         hours_map: dict[str, float] = {}
         for assignment in all_assignments:
-            shift_ids_map.setdefault(assignment.volunteer_id, []).append(assignment.shift_id)
+            if assignment.shift_id in active_shift_ids:
+                shift_ids_map.setdefault(assignment.volunteer_id, []).append(assignment.shift_id)
             hours_map[assignment.volunteer_id] = (
                 hours_map.get(assignment.volunteer_id, 0.0) + assignment.worked_hours
             )
@@ -108,12 +116,15 @@ class ScheduleViewService:
                 {"volunteer_id": volunteer_id},
             )
 
+        active_shift_ids = {s.id for s in self._repo.list_shifts()}
         vol_assignments = self._repo.list_assignments(volunteer_id=volunteer.id)
         total_worked = round(sum(a.worked_hours for a in vol_assignments), 2)
         payload = self._security.serialize_volunteer(
             volunteer=volunteer,
             role=actor.role,
-            assigned_shift_ids=[a.shift_id for a in vol_assignments],
+            assigned_shift_ids=[
+                a.shift_id for a in vol_assignments if a.shift_id in active_shift_ids
+            ],
             total_worked_hours=total_worked,
         )
         payload["assignments"] = [
@@ -165,8 +176,9 @@ class ScheduleViewService:
             for shift in shifts
         ]
         uncovered_count = sum(1 for s in built_shifts if s["is_uncovered"])
+        active_assignments = [a for a in all_assignments if a.shift_id in shifts_by_id]
         total_planned = round(
-            sum(shifts_by_id[a.shift_id].duration_hours for a in all_assignments),
+            sum(shifts_by_id[a.shift_id].duration_hours for a in active_assignments),
             2,
         )
         total_worked = round(sum(a.worked_hours for a in all_assignments), 2)
@@ -177,7 +189,7 @@ class ScheduleViewService:
                 "total_shifts": len(built_shifts),
                 "covered_shifts": len(built_shifts) - uncovered_count,
                 "uncovered_shifts": uncovered_count,
-                "unique_assigned_volunteers": len({a.volunteer_id for a in all_assignments}),
+                "unique_assigned_volunteers": len({a.volunteer_id for a in active_assignments}),
                 "total_planned_hours": total_planned,
                 "total_worked_hours": total_worked,
             },
@@ -206,11 +218,10 @@ class ScheduleViewService:
         paired.sort(key=lambda pair: (day_order(pair[0].day), pair[0].start_time, pair[0].id))
 
         planned = 0.0
-        worked = 0.0
+        worked = round(sum(a.worked_hours for a in vol_assignments), 2)
         my_shifts: list[dict[str, Any]] = []
         for shift, assignment in paired:
             planned += shift.duration_hours
-            worked += assignment.worked_hours
             entry = shift_to_dict(shift)
             entry.update(
                 {

@@ -430,3 +430,83 @@ def test_volunteer_crud_minor_flag_merge_and_reset(tmp_path: Path) -> None:
         me_after = client.get("/api/v1/auth/me", headers=_auth(org_token))
         assert me_after.status_code == 200
         assert me_after.json()["role"] == "organizer"
+
+
+def test_live_coverage_checkin_freeze_and_action_required(tmp_path: Path) -> None:
+    db_file = tmp_path / "live_freeze.db"
+    with _wired_client(db_file) as (client, repo, org_store):
+        org_token = _login(client, "organizer", "organizer123")
+        coord_token = _login(client, "coordinator", "coordinator123")
+
+        # T05 has min=4, max=6, assigned=6 with v_004 already absent (active=5).
+        # Mark v_001 and v_002 absent too -> absent_count=3, active_count=3 < min=4 -> is_understaffed_live=True
+        # while M1 coverage_status stays "full".
+        for vid in ("v_001", "v_002"):
+            r = client.put(
+                f"/api/v1/shifts/T05/assignments/{vid}/checkin",
+                headers=_auth(coord_token),
+                json={"checkin_status": "absent"},
+            )
+            assert r.status_code == 200, r.text
+
+        shifts_res = client.get("/api/v1/shifts", headers=_auth(org_token)).json()["items"]
+        t05_shift = next(s for s in shifts_res if s["id"] == "T05")
+        assert t05_shift["coverage_status"] == "full"
+        assert t05_shift["assigned_count"] == 6
+        assert t05_shift["absent_count"] == 3
+        assert t05_shift["active_count"] == 3
+        assert t05_shift["is_understaffed_live"] is True
+
+        pub_shifts = client.get("/api/v1/public/schedule").json()["shifts"]
+        t05_pub = next(s for s in pub_shifts if s["id"] == "T05")
+        assert t05_pub["absent_count"] == 3
+        assert t05_pub["active_count"] == 3
+        assert t05_pub["is_understaffed_live"] is True
+
+        # Check-in freeze on auto_assign(reset_existing=True):
+        # All 5 non-pending check-ins on T05 (v_001, v_002, v_003, v_004, v_005) stay preserved,
+        # while pending assignments elsewhere are replaced.
+        auto_res = client.post(
+            "/api/v1/shifts/auto-assign",
+            headers=_auth(org_token),
+            json={"reset_existing": True},
+        )
+        assert auto_res.status_code == 200, auto_res.text
+
+        t05_after = repo.list_assignments(shift_id="T05")
+        assert len(t05_after) <= 6
+        frozen_map = {a.volunteer_id: a.checkin_status.value for a in t05_after}
+        assert frozen_map["v_001"] == "absent"
+        assert frozen_map["v_002"] == "absent"
+        assert frozen_map["v_003"] == "present"
+        assert frozen_map["v_004"] == "absent"
+        assert frozen_map["v_005"] == "present"
+
+        # No overlap introduced with frozen T05 (Sat 17-21) vs T07 (Sat 17-21)
+        t07_vols = {a.volunteer_id for a in repo.list_assignments(shift_id="T07")}
+        assert t07_vols.isdisjoint({"v_001", "v_002", "v_003", "v_004", "v_005"})
+
+        # Action Required flow: list unknown -> PATCH slots -> promoted to valid & availability_source='manual'
+        unk = client.get(
+            "/api/v1/volunteers",
+            params={"availability_status": "unknown"},
+            headers=_auth(org_token),
+        ).json()["items"]
+        assert any(v["id"] == "v_013" for v in unk)
+
+        promoted = client.patch(
+            "/api/v1/volunteers/v_013",
+            headers=_auth(org_token),
+            json={
+                "availability_slots": [
+                    {"day": "sun", "start_time": "16:00", "end_time": "21:00"}
+                ]
+            },
+        )
+        assert promoted.status_code == 200
+        assert promoted.json()["availability_status"] == "valid"
+        rec = next(
+            r for r in org_store.list_volunteer_records(include_archived=False) if r[0].id == "v_013"
+        )
+        assert rec[3] == "manual"
+
