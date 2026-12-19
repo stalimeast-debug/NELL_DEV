@@ -660,8 +660,18 @@ class M2OrganizerStore:
         )
         return cursor.rowcount
 
+    def _clear_optional_live_tables_in_tx(self) -> None:
+        for table in ("notifications", "event_log"):
+            exists = self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                (table,),
+            ).fetchone()
+            if exists is not None:
+                self._conn.execute(f"DELETE FROM {table}")
+
     def clear_event_data_in_tx(self) -> None:
         """Delete shifts, volunteers, slots, assignments, and previews; keep sessions."""
+        self._clear_optional_live_tables_in_tx()
         self._conn.execute("DELETE FROM import_previews")
         self._conn.execute("DELETE FROM assignments")
         self._conn.execute("DELETE FROM availability_slots")
@@ -669,6 +679,7 @@ class M2OrganizerStore:
         self._conn.execute("DELETE FROM volunteers")
 
     def reset_to_fixtures_in_tx(self) -> None:
+        self._clear_optional_live_tables_in_tx()
         self._conn.execute("DELETE FROM import_previews")
         self._repo._reset_to_fixtures_in_tx()
 

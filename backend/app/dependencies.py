@@ -30,6 +30,9 @@ from app.m2_organizer.export_stats import ExportStatsService
 from app.m2_organizer.import_merge import ImportMergeService
 from app.m2_organizer.service import M2OrganizerService
 from app.m2_organizer.store import M2OrganizerStore
+# M2 Live
+from app.m2_live.service import M2LiveService
+from app.m2_live.store import M2LiveStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -56,6 +59,9 @@ _m2_organizer_service = M2OrganizerService(
 )
 _m2_export_stats = ExportStatsService(_m2_organizer_store, _scheduler)
 _m2_import_merge = ImportMergeService(_m2_organizer_store, CsvParser())
+# M2 Live
+_m2_live_store = M2LiveStore(_repo)
+_m2_live_service = M2LiveService(_m2_live_store, _scheduler)
 
 
 def get_repository() -> StoragePort:
@@ -94,6 +100,11 @@ def get_m2_export_stats_service() -> ExportStatsService:
 
 def get_m2_import_merge_service() -> ImportMergeService:
     return _m2_import_merge
+
+
+# M2 Live
+def get_m2_live_service() -> M2LiveService:
+    return _m2_live_service
 
 
 def reset_state() -> None:

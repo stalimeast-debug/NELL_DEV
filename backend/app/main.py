@@ -8,6 +8,8 @@ from app.errors import register_exception_handlers
 from app.routers import auth, checkin, dev, imports, schedule, shifts, volunteers
 # M2 Organizer
 from app.routers import m2_organizer
+# M2 Live
+from app.routers import m2_live
 
 app = FastAPI(
     title="Volunteer Event Coordinator API (M0 Mock)",
@@ -34,3 +36,5 @@ app.include_router(schedule.router, prefix=API_PREFIX)
 app.include_router(dev.router, prefix=API_PREFIX)
 # M2 Organizer
 app.include_router(m2_organizer.router, prefix=API_PREFIX)
+# M2 Live
+app.include_router(m2_live.router, prefix=API_PREFIX)
