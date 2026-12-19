@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
 from fastapi.testclient import TestClient
+
+from app.domain.models import (
+    AvailabilitySlot,
+    AvailabilityStatus,
+    DayCode,
+    Role,
+    Shift,
+    UserContext,
+    Volunteer,
+)
 
 from app.dependencies import (
     get_checkin_service,
@@ -200,3 +211,124 @@ def test_swap_candidates_pii_free_and_atomic_swap_with_rollback(tmp_path: Path) 
         assert len(org_notifs) == 1
         assert len(v4_notifs) == 1
         assert len(v8_notifs) == 1
+
+
+def test_open_shifts_signup_toctou_race_and_drop_guards(tmp_path: Path) -> None:
+    # 1. File-backed SQLite TOCTOU race: 8 threads competing for 1 remaining seat.
+    race_db = tmp_path / "toctou_race.db"
+    with _wired_client(race_db, seed_fixtures_if_empty=False) as (client, repo, live_store):
+        one_seat_shift = Shift(
+            id="RACE1",
+            day=DayCode.SAT,
+            start_time="09:00",
+            end_time="13:00",
+            duration_hours=4.0,
+            post_key="info",
+            post_name="Info",
+            min_volunteers=1,
+            max_volunteers=1,
+        )
+        repo.replace_shifts([one_seat_shift])
+        vols = [
+            Volunteer(
+                id=f"v_{i:03d}",
+                full_name=f"Racer {i}",
+                availability_raw="sambata",
+                availability_status=AvailabilityStatus.PARSED,
+                availability_slots=[AvailabilitySlot(DayCode.SAT, "08:00", "20:00")],
+            )
+            for i in range(1, 9)
+        ]
+        repo.replace_volunteers(vols)
+
+        tokens: list[str] = []
+        for i in range(1, 9):
+            tok = f"race-tok-{i}"
+            repo.save_session(
+                tok,
+                UserContext(
+                    id=f"volunteer:v_{i:03d}",
+                    display_name=f"Racer {i}",
+                    role=Role.VOLUNTEER,
+                    volunteer_id=f"v_{i:03d}",
+                ),
+            )
+            tokens.append(tok)
+
+        def _try_signup(tok: str) -> tuple[int, str]:
+            r = client.post(
+                "/api/v1/volunteer/shifts/RACE1/signup",
+                headers=_auth(tok),
+            )
+            code = ""
+            if r.status_code >= 400:
+                code = r.json()["error"]["code"]
+            return (r.status_code, code)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(_try_signup, tokens))
+
+        statuses = [s for s, _ in results]
+        codes = [c for s, c in results if s == 409]
+        assert statuses.count(201) == 1, f"Expected 1x201, got {results}"
+        assert statuses.count(409) == 7, f"Expected 7x409, got {results}"
+        assert codes == ["SHIFT_FULL"] * 7
+        assert len(repo.list_assignments(shift_id="RACE1")) == 1
+
+    # 2. Open shifts ordering, signup, drop happy path, and CHECKIN_LOCKED guard.
+    db_file = tmp_path / "self_service.db"
+    with _wired_client(db_file) as (client, repo, live_store):
+        coord_token = _login(client, "coordinator", "coordinator123")
+        vol_token = _login(client, "volunteer", "volunteer123")  # v_001
+
+        open_res = client.get("/api/v1/volunteer/open-shifts", headers=_auth(vol_token))
+        assert open_res.status_code == 200, open_res.text
+        items = open_res.json()["items"]
+        assert items
+        _assert_zero_pii(open_res.text)
+        # Uncovered shifts sorted first
+        flags = [not i["is_uncovered"] for i in items]
+        assert flags == sorted(flags)
+        assert all(i["id"] not in {"T05", "T08"} for i in items)
+
+        # Sign up for T14 (Sun 17-20, uncovered, no overlap with T05/T08)
+        su = client.post("/api/v1/volunteer/shifts/T14/signup", headers=_auth(vol_token))
+        assert su.status_code == 201, su.text
+        assert su.json()["assignment"]["shift_id"] == "T14"
+        assert repo.get_assignment("T14", "v_001") is not None
+
+        # Drop pending T14 succeeds and writes uncovered alert
+        dr = client.post(
+            "/api/v1/volunteer/shifts/T14/drop",
+            headers=_auth(vol_token),
+            json={"reason": "family event"},
+        )
+        assert dr.status_code == 200, dr.text
+        assert dr.json()["shift_coverage"]["is_uncovered"] is True
+        assert repo.get_assignment("T14", "v_001") is None
+
+        # Drop checked-in shift T05 (present) -> 409 CHECKIN_LOCKED
+        locked_present = client.post(
+            "/api/v1/volunteer/shifts/T05/drop",
+            headers=_auth(vol_token),
+        )
+        assert locked_present.status_code == 409
+        assert locked_present.json()["error"]["code"] == "CHECKIN_LOCKED"
+
+        # Mark T05 as late / absent and confirm both return CHECKIN_LOCKED
+        for status in ("late", "absent"):
+            assert (
+                client.put(
+                    "/api/v1/shifts/T05/assignments/v_001/checkin",
+                    headers=_auth(coord_token),
+                    json={"checkin_status": status},
+                ).status_code
+                == 200
+            )
+            locked = client.post(
+                "/api/v1/volunteer/shifts/T05/drop",
+                headers=_auth(vol_token),
+            )
+            assert locked.status_code == 409
+            assert locked.json()["error"]["code"] == "CHECKIN_LOCKED"
+
