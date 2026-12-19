@@ -31,6 +31,26 @@ class SecurityService:
     def __init__(self, repo: StoragePort) -> None:
         self._repo = repo
 
+    def _resolve_demo_context(self, account: DemoAccount) -> UserContext:
+        if account.role == Role.VOLUNTEER and account.volunteer_id is not None:
+            if self._repo.get_volunteer(account.volunteer_id) is None:
+                volunteers = self._repo.list_volunteers()
+                if volunteers:
+                    first = volunteers[0]
+                    return UserContext(
+                        id=account.username,
+                        display_name=first.full_name,
+                        role=account.role,
+                        volunteer_id=first.id,
+                    )
+                return UserContext(
+                    id=account.username,
+                    display_name=account.display_name,
+                    role=account.role,
+                    volunteer_id=None,
+                )
+        return _account_to_context(account)
+
     def login(self, username: str, password: str) -> tuple[str, UserContext]:
         account = ACCOUNTS_BY_USERNAME.get(username)
         if account is None or account.password != password:
@@ -38,7 +58,7 @@ class SecurityService:
                 "Invalid username or password. Please check your credentials and try again."
             )
         token = secrets.token_urlsafe(24)
-        user = _account_to_context(account)
+        user = self._resolve_demo_context(account)
         self._repo.save_session(token, user)
         return token, user
 
@@ -50,7 +70,7 @@ class SecurityService:
             return user
         static_account = STATIC_TOKENS.get(token)
         if static_account is not None:
-            return _account_to_context(static_account)
+            return self._resolve_demo_context(static_account)
         raise UnauthorizedError(
             "Your session token is invalid or has expired. Please sign in again."
         )
@@ -101,4 +121,5 @@ class SecurityService:
                 if pii is not None
                 else None
             )
+            data["is_minor"] = bool(pii is not None and pii.age is not None and pii.age < 18)
         return data

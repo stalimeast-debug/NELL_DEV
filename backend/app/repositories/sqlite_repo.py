@@ -245,6 +245,22 @@ class SQLiteRepository:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_assignments_volunteer ON assignments(volunteer_id)"
             )
+            # M2 Organizer additive columns (idempotent for existing databases).
+            self._ensure_column("shifts", "archived", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("shifts", "source", "TEXT NOT NULL DEFAULT 'csv'")
+            self._ensure_column("volunteers", "archived", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column("volunteers", "source", "TEXT NOT NULL DEFAULT 'csv'")
+            self._ensure_column(
+                "volunteers", "availability_source", "TEXT NOT NULL DEFAULT 'csv'"
+            )
+
+    def _ensure_column(self, table: str, column: str, ddl: str) -> None:
+        existing = {
+            row["name"]
+            for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column not in existing:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
     def reset_to_fixtures(self) -> None:
         """Reset shifts, volunteers, and assignments to fixtures while preserving sessions."""
@@ -360,7 +376,9 @@ class SQLiteRepository:
                     post_name = excluded.post_name,
                     min_volunteers = excluded.min_volunteers,
                     max_volunteers = excluded.max_volunteers,
-                    sort_order = excluded.sort_order
+                    sort_order = excluded.sort_order,
+                    archived = 0,
+                    source = 'csv'
                 """,
                 rows,
             )
@@ -416,7 +434,10 @@ class SQLiteRepository:
                     pii_phone = excluded.pii_phone,
                     pii_phone_norm = excluded.pii_phone_norm,
                     pii_age = excluded.pii_age,
-                    sort_order = excluded.sort_order
+                    sort_order = excluded.sort_order,
+                    archived = 0,
+                    source = 'csv',
+                    availability_source = 'csv'
                 """,
                 (
                     vol.id,
@@ -555,7 +576,7 @@ class SQLiteRepository:
         day: Optional[DayCode] = None,
         post_key: Optional[str] = None,
     ) -> list[Shift]:
-        where_clauses: list[str] = []
+        where_clauses: list[str] = ["archived = 0"]
         params: list[Any] = []
         if day is not None:
             where_clauses.append("day = ?")
@@ -576,7 +597,7 @@ class SQLiteRepository:
     def get_shift(self, shift_id: str) -> Optional[Shift]:
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM shifts WHERE id = ?",
+                "SELECT * FROM shifts WHERE id = ? AND archived = 0",
                 (shift_id,),
             ).fetchone()
             return self._row_to_shift(row) if row is not None else None
@@ -584,7 +605,7 @@ class SQLiteRepository:
     def get_event_days(self) -> tuple[DayCode, ...]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT DISTINCT day, day_order FROM shifts ORDER BY day_order ASC"
+                "SELECT DISTINCT day, day_order FROM shifts WHERE archived = 0 ORDER BY day_order ASC"
             ).fetchall()
             return tuple(DayCode(row["day"]) for row in rows)
 
@@ -615,7 +636,7 @@ class SQLiteRepository:
         day: Optional[DayCode] = None,
     ) -> list[Volunteer]:
         needle = _normalize_search(search) if search else ""
-        where_clauses: list[str] = []
+        where_clauses: list[str] = ["v.archived = 0"]
         params: list[Any] = []
 
         if availability_status is not None:
@@ -676,7 +697,7 @@ class SQLiteRepository:
     def get_volunteer(self, volunteer_id: str) -> Optional[Volunteer]:
         with self._lock:
             row = self._conn.execute(
-                "SELECT * FROM volunteers WHERE id = ?",
+                "SELECT * FROM volunteers WHERE id = ? AND archived = 0",
                 (volunteer_id,),
             ).fetchone()
             if row is None:
