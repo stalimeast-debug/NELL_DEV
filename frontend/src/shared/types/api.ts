@@ -1,9 +1,9 @@
-// Shared API types mirroring backend/app/schemas.py 1:1.
+// Shared API types mirroring docs/api-contract.md and backend/app/domain/models.py.
 // Frozen after M0 — avoid editing in feature branches.
 
 export type Role = "organizer" | "coordinator" | "volunteer";
 
-export type DayCode = "sat" | "sun";
+export type DayCode = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 export type AvailabilityStatus = "valid" | "unknown" | "out_of_event" | "empty";
 
@@ -106,6 +106,7 @@ export interface Volunteer {
   merged_count: number;
   notes: string[];
   assigned_shift_ids: string[];
+  total_worked_hours: number;
   pii?: VolunteerPII;
 }
 
@@ -152,9 +153,14 @@ export interface AutoAssignResult {
   unassigned_volunteers_count: number;
 }
 
+export interface CandidateVolunteer extends Volunteer {
+  matches_preferred_post: boolean;
+  current_shifts_count: number;
+}
+
 export interface CandidatesResponse {
   shift_id: string;
-  items: Volunteer[];
+  items: CandidateVolunteer[];
 }
 
 export interface AssignRequest {
