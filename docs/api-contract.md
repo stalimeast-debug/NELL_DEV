@@ -97,7 +97,7 @@ Planned and worked hour totals are rounded to 2 decimals.
 `{ username: string, role: Role, display_name: string, volunteer_id: string | null }`
 
 ### `Shift`
-`{ id, day: DayCode, day_label: "Sâmbătă" | "Duminică", start_time: "HH:MM", end_time: "HH:MM", duration_hours: number, post_key, post_name, min_volunteers: int, max_volunteers: int }`
+`{ id, day: DayCode, day_label: string (e.g. "Sâmbătă", "Duminică"; supports all 7 days "Luni".."Duminică"), start_time: "HH:MM", end_time: "HH:MM", duration_hours: number, post_key, post_name, min_volunteers: int, max_volunteers: int }`
 
 ### `ShiftCoverage`
 `{ assigned_count: int, coverage_status: CoverageStatus, is_uncovered: bool, coverage_percent: int }`
@@ -157,7 +157,7 @@ Planned and worked hour totals are rounded to 2 decimals.
 - Query params:
   - `search` (optional): case-insensitive match on `full_name`; for `organizer` also searches `email`, `all_emails`, and `phone`.
   - `availability_status` (optional): exact match on `AvailabilityStatus`.
-  - `day` (optional): `sat | sun` — keeps volunteers with a slot on that day.
+  - `day` (optional): `DayCode` (`mon..sun`) — keeps volunteers with a slot on that day.
 - `200`: `{ total: int, items: Volunteer[] }` (`pii` included only for `organizer`).
 - Errors: `401`, `403`
 

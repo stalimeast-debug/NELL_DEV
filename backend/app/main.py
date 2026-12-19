@@ -30,8 +30,3 @@ app.include_router(shifts.router, prefix=API_PREFIX)
 app.include_router(checkin.router, prefix=API_PREFIX)
 app.include_router(schedule.router, prefix=API_PREFIX)
 app.include_router(dev.router, prefix=API_PREFIX)
-
-
-@app.get("/health", tags=["health"])
-async def health() -> dict[str, str]:
-    return {"status": "ok"}

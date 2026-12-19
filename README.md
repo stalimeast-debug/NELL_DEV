@@ -40,7 +40,7 @@ No sign-in is required for `/schedule`.
 
 ## Mock Fixtures Notice
 
-The original `ture.csv` and `voluntari.csv` files were not present in the repository at M0, so `backend/app/store/mock_fixtures.py` serves **synthetic representative fixtures** (14 shifts `T01`–`T14`, 20 volunteers with edge cases). Drop the real CSVs into `data/` later when replacing the mock store.
+The original `ture.csv` and `voluntari.csv` files were not present in the repository at M0, so `backend/app/repositories/mock_fixtures.py` serves **synthetic representative fixtures** (14 shifts `T01`–`T14`, 20 volunteers with edge cases). Drop the real CSVs into `data/` later when replacing the mock store.
 
 To reset in-memory data back to the initial fixtures at any time (without invalidating active login sessions):
 
