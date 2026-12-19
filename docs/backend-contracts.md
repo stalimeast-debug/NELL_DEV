@@ -1,4 +1,4 @@
-# Backend Inter-Module Contracts (As-Is M2 @ `833303e` & Target V3 Platform)
+# Backend Inter-Module Contracts (As-Is V3 Wave 1 @ `49fec9e` & Target V3 Waves 2–3)
 
 Архитектурный документ описывает **межмодульные контракты бэкенда** (границы слоёв, протоколы, схему SQLite, правила конкурентности и иерархию ошибок). Это **не** исполнительный контракт для AI-агента — на его основе позже нарезаются отдельные исполнительные контракты волн V3.
 
@@ -6,25 +6,28 @@
 
 ---
 
-## 1. Текущая архитектура — As-Is M2 (`main @ 833303e`)
+## 1. Текущая архитектура — As-Is V3 Wave 1 (`main @ 49fec9e`)
+
+> **Baseline:** На `main @ 49fec9e` (PR #7 `feat/v3-w1-accounts`, PR #8 `feat/v3-w1-events`, PR #9 `feat/v3-w1-frontend`) реализованы M0/M1/M2 и **V3 Волна 1** (`85 passed` backend tests + frontend build green).
 
 ### 1.1. Карта модулей и архитектурные границы
 
 ```text
 backend/app/
-├── main.py                       # FastAPI app, global error handler, routers
-├── config.py                     # Порты, DEFAULT_LATE_MINUTES, DEMO_ACCOUNTS
+├── main.py                       # FastAPI app, global error handler, EventScopeMiddleware, routers
+├── config.py                     # Порты, DEFAULT_LATE_MINUTES, DEMO_ACCOUNTS (incl. admin)
 ├── dependencies.py               # ЕДИНСТВЕННАЯ точка DI-сборки (SQLiteRepository + сервисы)
 ├── errors.py                     # Глобальный handler DomainError -> HTTP JSON envelope
 ├── schemas.py                    # Pydantic v2 HTTP-схемы базового контура
 ├── domain/                       # СТРОГО pure Python stdlib (0 FastAPI/Pydantic/SQLite)
-│   ├── models.py
+│   ├── models.py                 # Role: admin | organizer | coordinator | volunteer
 │   └── errors.py
 ├── repositories/
-│   ├── port.py                   # StoragePort (15 методов)
+│   ├── port.py                   # StoragePort (15 методов, без изменений сигнатур)
+│   ├── event_scope.py            # ContextVar active event_id (DEFAULT_EVENT_ID = "evt_default")
 │   ├── in_memory_repo.py         # Эталон для быстрых unit-тестов
 │   ├── mock_fixtures.py
-│   └── sqlite_repo.py            # Основное постоянное хранилище (WAL + RLock + close)
+│   └── sqlite_repo.py            # Основное постоянное хранилище (WAL + RLock + close + event_id scope)
 ├── services/                     # Чистые сервисы (0 импортов fastapi/starlette)
 │   ├── ports.py                  # 6 Protocol-интерфейсов
 │   ├── parser/csv_parser.py      # Парсер ture.csv / voluntari.csv + Disponibilitate
@@ -32,16 +35,22 @@ backend/app/
 │   ├── scheduler.py              # MRV + Swap + ограничения min/max/overlap
 │   ├── checkin.py
 │   ├── schedule_view.py
-│   ├── security.py
+│   ├── security.py               # Account lookup + suspension enforcement
 │   └── serialization.py
-├── m2_organizer/                 # Контур M2 Organizer (подклассы DomainError)
+├── m2_organizer/                 # Контур M2 Organizer (подклассы DomainError, event_id scope)
 │   ├── errors.py, schemas.py, store.py, service.py, export_stats.py, import_merge.py
-├── m2_live/                      # Контур M2 Live (подклассы DomainError)
+├── m2_live/                      # Контур M2 Live (подклассы DomainError, event_id scope)
 │   ├── errors.py, schemas.py, store.py, service.py
+├── v3_accounts/                  # V3 Волна 1: accounts, PBKDF2, CSV import, promote-account
+│   ├── errors.py, schemas.py, store.py, service.py
+├── v3_events/                    # V3 Волна 1: events, event_staff, completeness, ASGI middleware
+│   ├── errors.py, schemas.py, store.py, service.py, auth_compat.py, middleware.py
 └── routers/                      # Тонкий HTTP-слой (НИКОГДА не импортирует repositories)
     ├── auth.py, imports.py, volunteers.py, shifts.py, checkin.py, schedule.py, dev.py
     ├── m2_organizer.py
-    └── m2_live.py
+    ├── m2_live.py
+    ├── v3_accounts.py
+    └── v3_events.py
 ```
 
 **AST-инварианты (проверяются `backend/tests/test_m02_architecture.py`):**
@@ -114,6 +123,15 @@ backend/app/
 5. **`SwapBoardPort` (`v3_community`):**
    - При принятии P2P-заявки (`POST /volunteer/swap-requests/{id}/accept`) внутри **одной** SQLite-транзакции под `RLock` проверяет `status == "open"`, блокирует гонку (`409 SWAP_REQUEST_CLOSED`), делегирует саму замену существующей атомарной логике `M2LiveService` (`Quick Swap`), переводит заявку в `accepted` и эмитит уведомления через `NotificationEmitterPort`.
 
+### 2.3. Межмодульные правила интеграции (уроки V3 Волны 1)
+
+Обязательны для всех контрактов и PR в Волнах 2–3:
+
+1. **ASGI Middleware и `DomainError`:** любой ASGI middleware работает *снаружи* глобального обработчика ошибок FastAPI; он **обязан** перехватывать базовый `app.domain.errors.DomainError` (а не только локальный подкласс пакета) и сериализовать его через `error_response(exc.http_status, exc.code, exc.message, exc.details)`.
+2. **Единый владелец общих сериализаторов:** при добавлении аддитивных полей к существующим сущностям (`Volunteer.account_id`/`account_link_status`, `Assignment.confirmation_status`, `Notification.event_id`/`category`) ровно один backend-контракт явно назначается владельцем правки общего сериализатора, чтобы BE и FE не расходились. *(Конкретно: вывод `account_id`/`account_link_status` в `GET /api/v1/volunteers` закрепляется за Волной 2 BE-A.)*
+3. **Полный detail-объект в ответах мутаций:** эндпоинты `POST`/`PATCH`/`PUT`, изменяющие ресурс, обязаны возвращать полный канонический объект, зафиксированный в [api-contract.md](./api-contract.md), а не недокументированное частичное подмножество полей.
+4. **Без дублирования классов ошибок:** после мержа Волны 1 в `main` переиспользуйте классы из `app.domain.errors`, `app.v3_accounts.errors` и `app.v3_events.errors` напрямую вместо создания локальных дубликатов.
+
 ---
 
 ## 3. Эволюция схемы SQLite в V3 (идемпотентные аддитивные миграции)
@@ -127,7 +145,7 @@ backend/app/
   - Для **новых** (не-дефолтных) мероприятий ID формируются с префиксом события (например, `f"{event_id}:T01"`, `f"{event_id}:v_001"`), либо уникальным сгенерированным ID, с сохранением читаемого `display_code` (`"T01"`) для UI.
   - Запросы во всех старых роутерах получают неявный фильтр `WHERE event_id = ?` (с `event_id = 'evt_default'` при отсутствии query-параметра).
 
-### 3.2. Таблицы и колонки **Волны 1**
+### 3.2. Таблицы и колонки **Волны 1** *(реализовано на `main @ 49fec9e`)*
 
 | Таблица | Операция | Колонки |
 | --- | --- | --- |

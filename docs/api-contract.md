@@ -301,11 +301,12 @@ Additive endpoints introduced by `feat/m2-be-live`. All existing M0/M1 endpoints
 
 Additive target contract for transitioning to a multi-event platform with a 4th governance role (`admin`) under **Variant A** (exclusive platform account control by `admin`, while `organizer` retains event-scoped roster import and PII for their curated events).
 
-> **Status:** Planned (not yet implemented on `main @ 833303e`). Existing M0/M1/M2 endpoints and tests remain 100% backward compatible.
+> **Status:** Wave 1 implemented on `main @ 49fec9e` (`85 passed` backend tests + frontend build green); Waves 2–3 are target contracts ready for future execution contracts. Existing M0/M1/M2 endpoints remain 100% backward compatible.
 
 ### V3 Conventions, Backward Compatibility & PII Matrix
-- **Default Event Scoping:** All existing M0/M1/M2 routes accept an optional `?event_id=` query parameter (or header/body override where noted). When omitted, they transparently resolve to `evt_default` so the 70 existing tests and hackathon mentor checks run unmodified.
-- **Extended Role Enum:** `Role = "admin" | "organizer" | "coordinator" | "volunteer"`.
+- **Default Event Scoping:** All existing M0/M1/M2 routes accept an optional `?event_id=` query parameter (or `X-Event-Id` header override where noted). When omitted, they transparently resolve to `evt_default` so the 70 existing tests and hackathon mentor checks run unmodified.
+- **Extended Role Enum:** `Role = "admin" | "organizer" | "coordinator" | "volunteer"`. Demo `admin` account: `admin` / `admin123`, static dev token `demo-admin-token`.
+- **Reserved Volunteer Link Metadata:** `Volunteer` objects on `GET /api/v1/volunteers` and `GET /api/v1/volunteers/{id}` reserve optional non-PII fields `account_id: string | null` and `account_link_status: "linked" | "unlinked"` (populated in SQLite by Wave 1; serializer exposure scheduled for Wave 2).
 - **PII Matrix (Variant A):**
   - `organizer` (scoped strictly to their curated events in `event_staff`): receives `pii` (`email`, `all_emails`, `phone`, `age`, `is_minor`) on `/api/v1/volunteers`, `/api/v1/volunteers/{id}`, `/api/v1/shifts/{id}/candidates`, and `/api/v1/export/timesheet.csv`.
   - `admin`: manages platform `accounts` and moderation, **never** receives operational `pii` on `/api/v1/volunteers` or foreign event rosters.
@@ -330,70 +331,109 @@ Additive target contract for transitioning to a multi-event platform with a 4th 
 | 409 | `SWAP_REQUEST_CLOSED` | W3 | Swap request was already accepted or cancelled |
 | 422 | `INVALID_TRAINING_SCHEMA` | W2 | Training JSON/Markdown payload failed schema validation |
 
-### Wave 1 — Multi-Event, `admin` Governance & Platform Accounts (Variant A)
+### Wave 1 — Multi-Event, `admin` Governance & Platform Accounts (Variant A, implemented @ `49fec9e`)
+
+Canonical Wave 1 response shapes:
+- `PlatformAccount`: `{ id, username, role, is_super_admin, status, display_name, email, email_norm, phone, phone_norm, avatar_url, bio, experience_tier, created_at, updated_at }` *(never includes `password_hash`)*.
+- `EventStaffMember`: `{ account_id, staff_role: "organizer" | "coordinator", post_key: string | null, display_name: string | null, username: string | null, avatar_url: string | null }`.
+- `EventSummary`: `{ id, slug, title, description, category, location_name, address, lat, lng, maps_query, assembly_point, start_date, end_date, beginner_friendly, status, created_by_account_id, created_at, updated_at, missing_fields: string[], completeness_percent: int, is_enrolled: bool, shifts_count: int, volunteers_count: int }`.
+- `EventDetail`: `EventSummary` + `staff: EventStaffMember[]` + `venue_map: { lat, lng, maps_query, assembly_point, embed_url, open_url }`.
 
 #### Admin Account Management (`admin` only)
-- `GET /api/v1/admin/accounts` (`200`): query `role?`, `status?`, `search?`, `limit?`. Lists platform accounts (no password hashes).
-- `POST /api/v1/admin/accounts` (`201`): body `{ username, password, role, display_name, email?, phone?, is_super_admin? }`. Errors: `409 ACCOUNT_EXISTS`, `422 VALIDATION_ERROR`.
-- `PATCH /api/v1/admin/accounts/{account_id}` (`200`): edit `role`, `status` (`"active" | "suspended"`), `display_name`, `bio`, `avatar_url`. Suspending invalidates active sessions. Errors: `404 ACCOUNT_NOT_FOUND`, `422 VALIDATION_ERROR`.
-- `POST /api/v1/admin/accounts/import` (`200`): multipart `file` (CSV). Bulk-creates/links platform accounts exclusively under `admin`. Returns `{ created, skipped, conflicts, warnings }`. Errors: `400 INVALID_CSV`.
-- `POST /api/v1/admin/events/{event_id}/volunteers/{volunteer_id}/promote-account` (`201`): promotes an event-only guest roster entry (`account_link_status="unlinked"`) into a full platform `accounts` record and links it. Errors: `404 EVENT_NOT_FOUND`, `404 VOLUNTEER_NOT_FOUND`, `409 ACCOUNT_EXISTS`.
+- `GET /api/v1/admin/accounts` (`200`): query `role?`, `status?`, `search?`, `limit?`. Returns `{ total: int, items: PlatformAccount[] }`.
+- `POST /api/v1/admin/accounts` (`201`): body `{ username, password, role, display_name, email?, phone?, bio?, avatar_url?, is_super_admin? }`. Returns `PlatformAccount`. Errors: `409 ACCOUNT_EXISTS`, `422 VALIDATION_ERROR`.
+- `PATCH /api/v1/admin/accounts/{account_id}` (`200`): body `{ role?, status?: "active" | "suspended", display_name?, bio?, avatar_url? }`. Suspending invalidates active sessions. Returns `PlatformAccount`. Errors: `404 ACCOUNT_NOT_FOUND`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/admin/accounts/import` (`200`): multipart `file` (CSV). Bulk-creates/links platform accounts exclusively under `admin`. Returns `{ created: int, skipped: int, conflicts: Array<{ row_number: int, username: string, email: string, reason: string, message: string }>, warnings: string[] }`. Errors: `400 INVALID_CSV`.
+- `POST /api/v1/admin/events/{event_id}/volunteers/{volunteer_id}/promote-account` (`201`): promotes an event-only guest roster entry (`account_link_status="unlinked"`) into a full platform `accounts` record and links it. Returns `{ account: PlatformAccount, account_id: string, volunteer_id: string, event_id: string, account_link_status: "linked" }`. Errors: `404 EVENT_NOT_FOUND`, `404 VOLUNTEER_NOT_FOUND`, `409 ACCOUNT_EXISTS`.
 
 #### Events Catalog, Search, Editing & Completeness
-- `GET /api/v1/events` (Public / Authenticated, `200`): query `search?`, `location?`, `day?`, `category?`, `beginner_friendly?`, `status?` (non-staff callers see `"published"` only). Returns `{ total, items }` with `completeness_percent`, `missing_fields`, and `is_enrolled` (for volunteers).
-- `GET /api/v1/events/{event_id}` (Public / Authenticated, `200`): detailed event card including `missing_fields: string[]`, `completeness_percent: int`, staff summary (photos/names, no volunteer PII), and venue map summary. Errors: `404 EVENT_NOT_FOUND`.
-- `POST /api/v1/events` (`admin`, `organizer`, `201`): creates an event (`organizer`-created events start as `"draft"` until approved by `admin`). Returns event with `missing_fields` and `completeness_percent`.
-- `PATCH /api/v1/events/{event_id}` (`admin`, assigned `organizer`, `200`): updates metadata, dates, address, coordinates, `assembly_point`, `beginner_friendly`, and recomputes `missing_fields[]`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
-- `DELETE /api/v1/events/{event_id}` (`admin`, assigned `organizer`, `200`): archives event when check-ins exist (`status="archived"`), else deletes. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
-- `POST /api/v1/admin/events/{event_id}/approve` (`admin`, `200`): body `{ status: "published" | "draft" | "archived" }`.
-- `PUT /api/v1/events/{event_id}/staff` (`admin`, `200`): body `{ staff: Array<{ account_id, staff_role: "organizer" | "coordinator", post_key?: string | null }> }`. Replaces curated staff assignments for the event.
-- `POST /api/v1/events/{event_id}/enroll` (`volunteer`, `201`): enrolls caller into a published event's roster (linked by `account_id`). Errors: `404 EVENT_NOT_FOUND`, `409 ALREADY_ENROLLED`.
-- `DELETE /api/v1/events/{event_id}/enroll` (`volunteer`, `200`): unenrolls caller if no check-in history exists on this event. Errors: `409 HAS_CHECKINS`.
+- `GET /api/v1/events` (Public / Authenticated, `200`): query `search?`, `location?`, `day?`, `category?`, `beginner_friendly?`, `status?` (non-staff callers see `"published"` only). Returns `{ total: int, items: EventSummary[] }`.
+- `GET /api/v1/events/{event_id}` (Public / Authenticated, `200`): returns `EventDetail` (no volunteer PII). Errors: `404 EVENT_NOT_FOUND`.
+- `POST /api/v1/events` (`admin`, `organizer`, `201`): body `{ title, description?, category?, location_name?, address?, lat?, lng?, maps_query?, assembly_point?, start_date?, end_date?, beginner_friendly?, status? }` (`organizer`-created events start as `"draft"` until approved by `admin`). Returns `EventDetail`.
+- `PATCH /api/v1/events/{event_id}` (`admin`, assigned `organizer`, `200`): updates metadata, dates, address, coordinates, `assembly_point`, `beginner_friendly`, and recomputes `missing_fields[]`. Returns `EventDetail`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
+- `DELETE /api/v1/events/{event_id}` (`admin`, assigned `organizer`, `200`): archives event when check-ins exist (`status="archived"`), else deletes. Returns `{ event_id: string, deleted: bool, archived: bool, status: "archived" | "deleted", preserved_checkins: int }`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
+- `POST /api/v1/admin/events/{event_id}/approve` (`admin`, `200`): body `{ status: "published" | "draft" | "archived" }`. Returns `EventDetail`.
+- `PUT /api/v1/events/{event_id}/staff` (`admin`, `200`): body `{ staff: Array<{ account_id, staff_role: "organizer" | "coordinator", post_key?: string | null }> }`. Replaces curated staff assignments for the event. Returns `EventDetail` **plus** `"event_id": string`.
+- `POST /api/v1/events/{event_id}/enroll` (`volunteer`, `201`): enrolls caller into a published event's roster (linked by `account_id`). Returns `{ event_id: string, volunteer_id: string, enrolled: true, is_enrolled: true }`. Errors: `404 EVENT_NOT_FOUND`, `409 ALREADY_ENROLLED`.
+- `DELETE /api/v1/events/{event_id}/enroll` (`volunteer`, `200`): unenrolls caller if no check-in history exists on this event. Returns `{ event_id: string, volunteer_id: string, enrolled: false, is_enrolled: false, unenrolled: true }`. Errors: `409 HAS_CHECKINS`.
 
 ### Wave 2 — Charter, Anonymous Complaints, Dossier, Trainings & 72h/24h Notifications
 
 #### Charter & Anonymous Complaints
-- `GET /api/v1/charter` (Public, `200`): returns `{ version, title, content_md, updated_at }`.
-- `PUT /api/v1/admin/charter` (`admin`, `200`): body `{ title, content_md }`. Increments `version`.
-- `POST /api/v1/complaints` (Authenticated, `201`): body `{ target_role: "organizer" | "coordinator" | "admin", target_account_id, event_id?, category, body }`. Stores anonymously (`reporter_hash` only, never exposed). Complaints with `target_role == "admin"` are restricted to `role == "organizer"` and stored **append-only**. Returns `{ complaint_id, status: "open" }`. Errors: `403 FORBIDDEN`, `422 VALIDATION_ERROR`.
-- `GET /api/v1/admin/complaints` (`admin`, `200`): returns anonymous complaints **excluding** any row where `target_account_id == caller.account_id`. Zero reporter identity fields returned.
-- `PATCH /api/v1/admin/complaints/{complaint_id}` (`admin`, `200`): body `{ status: "open" | "reviewing" | "resolved", resolution_note? }`. Rejects if caller is the targeted `admin`. Errors: `403 SELF_MODERATION_FORBIDDEN`, `404 COMPLAINT_NOT_FOUND`.
+- Canonical `CharterDocument`: `{ id: "default", version: int, title: string, content_md: string, updated_by_account_id: string | null, updated_at: string }`.
+- Canonical `ComplaintItem`: `{ id: int, event_id: string | null, target_role: "organizer" | "coordinator" | "admin", target_account_id: string, target_display_name: string | null, category: "conduct" | "fairness" | "safety" | "abuse_of_power" | "other", body: string, is_append_only: bool, status: "open" | "reviewing" | "resolved", resolution_note: string | null, reviewed_by_account_id: string | null, created_at: string, updated_at: string }` *(zero reporter identity fields; `reporter_hash` is never returned)*.
+- `GET /api/v1/charter` (Public, `200`): returns `CharterDocument`.
+- `PUT /api/v1/admin/charter` (`admin`, `200`): body `{ title: string, content_md: string }`. Returns updated `CharterDocument` with incremented `version`. Errors: `422 VALIDATION_ERROR`.
+- `POST /api/v1/complaints` (Authenticated, `201`): body `{ target_role: "organizer" | "coordinator" | "admin", target_account_id: string, event_id?: string | null, category: "conduct" | "fairness" | "safety" | "abuse_of_power" | "other", body: string }`. Stores anonymously (`reporter_hash` only, never exposed). Complaints with `target_role == "admin"` are restricted strictly to `role == "organizer"` (else `403 FORBIDDEN`) and stored **append-only** (`is_append_only: true`). Returns `{ complaint_id: int, status: "open", is_append_only: bool, created_at: string }`. Errors: `403 FORBIDDEN`, `404 ACCOUNT_NOT_FOUND`, `422 VALIDATION_ERROR`.
+- `GET /api/v1/admin/complaints` (`admin`, `200`): query `status?`, `target_role?`, `event_id?`, `limit: int = 100` (max `200`). Excludes any row where `target_account_id == caller.account_id`. Returns `{ total: int, items: ComplaintItem[] }`.
+- `PATCH /api/v1/admin/complaints/{complaint_id}` (`admin`, `200`): body `{ status: "open" | "reviewing" | "resolved", resolution_note?: string | null }`. Rejects if caller is the targeted `admin`. Returns updated `ComplaintItem`. Errors: `403 SELF_MODERATION_FORBIDDEN`, `404 COMPLAINT_NOT_FOUND`, `422 VALIDATION_ERROR`.
 
 #### Cross-Event Volunteer Dossier & Certificate
-- `GET /api/v1/volunteers/{volunteer_id}/dossier` (Authenticated, `200`):
-  - Peer volunteer view: `{ display_name, avatar_url, experience_tier: "newcomer" | "active" | "mentor", total_verified_hours, events_count, opted_in_trainings }` (zero PII, zero organizer notes, zero punitive ratings).
-  - Assigned `organizer` view (only for volunteers in their curated `event_id`): adds event-scoped history and notes **strictly within that organizer's events**. Foreign event queries return `403 EVENT_ACCESS_DENIED`.
-- `GET /api/v1/volunteer/me/certificate` (`volunteer`, `200`): returns printable/JSON verified hours summary across completed check-ins (no third-party PII).
+- `GET /api/v1/volunteers/{volunteer_id}/dossier` (Authenticated, `200`): optional `?event_id=` (defaults to `evt_default`).
+  - Base `PeerDossier` (returned to `volunteer`, `coordinator`, and `admin` with `scope: "peer"`, zero PII, zero organizer notes, zero punitive ratings): `{ volunteer_id: string, account_id: string | null, display_name: string, avatar_url: string | null, experience_tier: "newcomer" | "active" | "mentor", total_verified_hours: float, events_count: int, completed_shifts_count: int, opted_in_trainings: Array<{ training_id: string, title: string, category: string, completed_at: string }>, scope: "peer" | "organizer" }`.
+  - Assigned `organizer` view (only when caller is in `event_staff` for `event_id` and volunteer belongs to that event): sets `scope: "organizer"` and adds `organizer_event_context: { event_id: string, notes: string[], preferred_post: string | null, shifts_in_event: Array<{ shift_id: string, day: string, start_time: string, end_time: string, post_name: string, checkin_status: string, worked_hours: float }>, pii?: VolunteerPII }` (`pii` omitted for every other role). Unassigned `organizer` receives `403 EVENT_ACCESS_DENIED`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`, `404 VOLUNTEER_NOT_FOUND`.
+- `GET /api/v1/volunteer/me/certificate` (`volunteer`, `200`): returns `{ certificate_id: string, generated_at: string, account_id: string | null, volunteer_name: string, experience_tier: "newcomer" | "active" | "mentor", total_verified_hours: float, events_count: int, completed_shifts_count: int, events: Array<{ event_id: string, event_title: string, start_date: string | null, end_date: string | null, verified_hours: float, shifts_completed: int }>, opted_in_trainings: Array<{ training_id: string, title: string, completed_at: string }> }` *(zero third-party PII)*.
 
-#### Anonymous & Voluntary Trainings (+ AI Authoring Format)
-- `GET /api/v1/trainings` (Authenticated / Public summary, `200`): query `status?`, `category?`. Non-admin callers see `"published"` (plus own drafts for `organizer`).
-- `GET /api/v1/trainings/{training_id}` (`200`): returns structured lesson JSON (`cards[]`, optional `quiz[]`, `duration_minutes`). Errors: `404 TRAINING_NOT_FOUND`.
-- `POST /api/v1/trainings` (`admin`, `organizer`, `201`): validates canonical lesson schema (AI-authorable JSON/Markdown format). `admin` publishes immediately; `organizer` submissions enter `"pending_approval"`. Errors: `422 INVALID_TRAINING_SCHEMA`.
-- `PATCH /api/v1/trainings/{training_id}` (`admin`, authoring `organizer`, `200`): edits lesson content/status. Errors: `403 FORBIDDEN`, `422 INVALID_TRAINING_SCHEMA`.
-- `POST /api/v1/admin/trainings/{training_id}/review` (`admin`, `200`): body `{ decision: "published" | "rejected", review_note? }`.
-- `POST /api/v1/trainings/{training_id}/complete` (`volunteer`, `200`): body `{ quiz_answers?, show_badge: bool = false }`. Records anonymous aggregate completion; attaches to caller dossier **only** when `show_badge == true`.
+#### Anonymous & Voluntary Trainings (+ Canonical AI-Authorable Schema)
+
+Canonical `TrainingContent` JSON schema (validated by BE, rendered by FE, authorable by AI prompt/skill):
+
+```json
+{
+  "schema_version": 1,
+  "summary": "Short intro explaining what the volunteer will learn.",
+  "cards": [
+    {
+      "id": "card_1",
+      "title": "Section title",
+      "body_md": "Concise Markdown body.",
+      "tip": "Optional practical tip."
+    }
+  ],
+  "quiz": [
+    {
+      "id": "q_1",
+      "question": "Question text?",
+      "options": ["Option A", "Option B"],
+      "correct_index": 0,
+      "explanation": "Optional explanation."
+    }
+  ]
+}
+```
+
+Constraints: `cards` has `1..30` items; optional `quiz` has `0..20` items, `options.length >= 2`, `0 <= correct_index < len(options)`.
+- Canonical `TrainingSummary`: `{ id: string, title: string, description: string | null, category: string, duration_minutes: int, status: "draft" | "pending_approval" | "published" | "rejected", author_account_id: string, author_role: string, review_note: string | null, completion_count: int, caller_completed: bool, caller_show_badge: bool, created_at: string, updated_at: string }`.
+- Canonical `TrainingDetail`: `TrainingSummary` + `content: TrainingContent`.
+- `GET /api/v1/trainings` (Authenticated / Public summary, `200`): query `status?`, `category?`, `search?`. Non-admin callers see `"published"` (plus own drafts/submissions for `organizer`). Returns `{ total: int, items: TrainingSummary[] }`.
+- `GET /api/v1/trainings/{training_id}` (`200`): returns `TrainingDetail`. Errors: `404 TRAINING_NOT_FOUND` (for missing or unauthorized drafts).
+- `POST /api/v1/trainings` (`admin`, `organizer`, `201`): body `{ title: string, description?: string | null, category: string, duration_minutes: int, content: TrainingContent, submit_for_review?: bool = true }`. `admin` publishes immediately; `organizer` submissions enter `"pending_approval"` (or `"draft"` when `submit_for_review == false`). Returns `TrainingDetail`. Errors: `422 INVALID_TRAINING_SCHEMA`, `422 VALIDATION_ERROR`.
+- `PATCH /api/v1/trainings/{training_id}` (`admin`, authoring `organizer`, `200`): body `{ title?, description?, category?, duration_minutes?, content?, submit_for_review? }`. Returns `TrainingDetail`. Errors: `403 FORBIDDEN`, `404 TRAINING_NOT_FOUND`, `422 INVALID_TRAINING_SCHEMA`.
+- `POST /api/v1/admin/trainings/{training_id}/review` (`admin`, `200`): body `{ decision: "published" | "rejected", review_note?: string | null }`. Returns `TrainingDetail`. Errors: `404 TRAINING_NOT_FOUND`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/trainings/{training_id}/complete` (`volunteer`, `200`): body `{ quiz_answers?: Record<string, int>, show_badge?: bool = false }`. Records anonymous aggregate completion; toggling `show_badge` is idempotent and does **not** inflate `completion_count`; attaches to caller dossier **only** when `show_badge == true`. Returns `{ training_id: string, completed: true, show_badge: bool, quiz_score: int | null, quiz_total: int, completion_count: int }`. Errors: `404 TRAINING_NOT_FOUND`.
 
 #### 72h Confirmation, 24h Reminders & Staffing Alerts
-- `POST /api/v1/shifts/{shift_id}/reminders` (`organizer`, `admin`, `200`): body `{ kind: "confirmation_72h" | "reminder_24h" }`. Creates in-app notifications scoped to assigned volunteers and returns `{ sent_count, mailto_digest }` for optional off-platform email use.
-- `POST /api/v1/volunteer/shifts/{shift_id}/confirm` (`volunteer`, `200`): body `{ status: "confirmed" | "declined" }`. On `"declined"`, notifies the event's curated `organizer` and `coordinator` with swap prompt. Errors: `404 ASSIGNMENT_NOT_FOUND`, `409 CONFIRMATION_LOCKED`.
-- `GET /api/v1/notifications` (additive V3 filters): `event_id?`, `category?` (`"shift" | "confirmation" | "staffing_alert" | "swap" | "training" | "governance" | "system"`).
+- `POST /api/v1/shifts/{shift_id}/reminders` (`organizer`, `admin`, `200`): body `{ kind: "confirmation_72h" | "reminder_24h" }`. Creates in-app notifications scoped to assigned volunteers (never embeds volunteer emails in notifications). Returns `{ shift_id: string, kind: "confirmation_72h" | "reminder_24h", sent_count: int, mailto_digest: { subject: string, body: string, recipients_count: int } }`. Errors: `404 SHIFT_NOT_FOUND`, `422 VALIDATION_ERROR`.
+- `POST /api/v1/volunteer/shifts/{shift_id}/confirm` (`volunteer`, `200`): body `{ status: "confirmed" | "declined" }`. On `"declined"`, notifies the event's curated `organizer` and `coordinator` with swap prompt. Returns `{ shift_id: string, volunteer_id: string, confirmation_status: "confirmed" | "declined", confirmed_at: string, alert_emitted: bool }`. Errors: `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`, `409 CONFIRMATION_LOCKED`, `422 VALIDATION_ERROR`.
+- `GET /api/v1/notifications` (additive V3 filters): query `unread_only?: bool = false`, `limit?: int = 50` (max `100`), `event_id?: string`, `category?: "shift" | "confirmation" | "staffing_alert" | "swap" | "training" | "governance" | "system"`. Returns `{ unread_count: int, items: Array<{ id: int, event_id: string, category: string, shift_id: string | null, title: string, message: string, is_read: bool, created_at: string }> }`.
 
 ### Wave 3 — Maps, Staff Profiles, P2P Swap Board & Daily Puzzle
 
 #### Venue & Post Maps (`Google Maps iframe`, zero API keys)
-- `GET /api/v1/events/{event_id}/map` (Public, `200`): returns venue and post coordinates, `assembly_point`, `maps_query`, safe `embed_url` (`https://maps.google.com/maps?q=...&output=embed`), and external `open_url` fallback.
-- `PUT /api/v1/events/{event_id}/posts/{post_key}/location` (`admin`, assigned `organizer`, `200`): body `{ description?, assembly_point?, lat?, lng?, maps_query?, coordinator_account_id? }`. Errors: `403 EVENT_ACCESS_DENIED`.
+- `GET /api/v1/events/{event_id}/map` (Public, `200`): returns `{ event_id: string, venue: { location_name: string | null, address: string | null, assembly_point: string | null, lat: float | null, lng: float | null, maps_query: string | null, embed_url: string | null, open_url: string | null }, posts: Array<{ post_key: string, post_name: string, description: string | null, assembly_point: string | null, lat: float | null, lng: float | null, maps_query: string | null, embed_url: string | null, open_url: string | null, coordinator_account_id: string | null, coordinator_display_name: string | null }> }` (safe `embed_url`: `https://maps.google.com/maps?q=...&output=embed`). Errors: `404 EVENT_NOT_FOUND`.
+- `PUT /api/v1/events/{event_id}/posts/{post_key}/location` (`admin`, assigned `organizer`, `200`): body `{ post_name?, description?, assembly_point?, lat?, lng?, maps_query?, coordinator_account_id? }`. Returns `{ event_id: string, post_key: string, post_name: string, description: string | null, assembly_point: string | null, lat: float | null, lng: float | null, maps_query: string | null, embed_url: string | null, open_url: string | null, coordinator_account_id: string | null }`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`, `422 VALIDATION_ERROR`.
 
 #### Staff Public Profiles (`organizer`, `coordinator`)
-- `GET /api/v1/staff/{account_id}/profile` (Public, `200`): returns `{ account_id, display_name, role, avatar_url, bio, curated_events, curated_posts }` (strictly zero volunteer PII).
-- `PATCH /api/v1/staff/me/profile` (`organizer`, `coordinator`, `200`): updates own `display_name`, `avatar_url`, `bio`.
+- Canonical `StaffProfile`: `{ account_id: string, display_name: string, role: "organizer" | "coordinator", avatar_url: string | null, bio: string | null, curated_events: Array<{ event_id: string, title: string, status: string, staff_role: "organizer" | "coordinator", post_key: string | null }>, curated_posts: string[] }` *(strictly zero volunteer PII)*.
+- `GET /api/v1/staff/{account_id}/profile` (Public, `200`): returns `StaffProfile`. Errors: `404 ACCOUNT_NOT_FOUND`.
+- `PATCH /api/v1/staff/me/profile` (`organizer`, `coordinator`, `200`): body `{ display_name?, avatar_url?, bio? }`. Returns updated `StaffProfile`. Errors: `422 VALIDATION_ERROR`.
 
 #### Peer-to-Peer Shift Swap Board
-- `GET /api/v1/volunteer/swap-requests` (`volunteer`, `200`): query `event_id?`. Returns open swap requests for shifts eligible under caller's availability without overlaps (zero PII).
-- `POST /api/v1/volunteer/shifts/{shift_id}/swap-request` (`volunteer`, `201`): body `{ reason? }`. Requires `checkin_status == "pending"`. Errors: `409 CHECKIN_LOCKED`, `409 SWAP_REQUEST_EXISTS`.
-- `DELETE /api/v1/volunteer/swap-requests/{request_id}` (`volunteer`, `200`): cancels own open swap request. Errors: `404 SWAP_REQUEST_NOT_FOUND`, `409 SWAP_REQUEST_CLOSED`.
-- `POST /api/v1/volunteer/swap-requests/{request_id}/accept` (`volunteer`, `200`): atomically swaps outgoing volunteer for caller under `RLock` via M2 `Quick Swap` transaction logic, emits `event_log` and notifications. Errors: `404 SWAP_REQUEST_NOT_FOUND`, `409 SWAP_REQUEST_CLOSED`, `409 SHIFT_OVERLAP`, `422 NOT_AVAILABLE`.
+- `GET /api/v1/volunteer/swap-requests` (`volunteer`, `200`): query `event_id?`. Returns `{ total: int, items: Array<{ id: int, event_id: string, shift_id: string, shift_day: string, start_time: string, end_time: string, post_name: string, out_volunteer_id: string, out_volunteer_name: string, reason: string | null, status: "open", is_mine: bool, created_at: string }> }` *(zero PII)*.
+- `POST /api/v1/volunteer/shifts/{shift_id}/swap-request` (`volunteer`, `201`): body `{ reason?: string | null }`. Requires `checkin_status == "pending"`. Returns `{ id: int, event_id: string, shift_id: string, out_volunteer_id: string, reason: string | null, status: "open", created_at: string }`. Errors: `404 SHIFT_NOT_FOUND`, `404 ASSIGNMENT_NOT_FOUND`, `409 CHECKIN_LOCKED`, `409 SWAP_REQUEST_EXISTS`.
+- `DELETE /api/v1/volunteer/swap-requests/{request_id}` (`volunteer`, `200`): cancels own open swap request. Returns `{ id: int, status: "cancelled", resolved_at: string }`. Errors: `403 FORBIDDEN`, `404 SWAP_REQUEST_NOT_FOUND`, `409 SWAP_REQUEST_CLOSED`.
+- `POST /api/v1/volunteer/swap-requests/{request_id}/accept` (`volunteer`, `200`): atomically swaps outgoing volunteer for caller under `RLock` via M2 `Quick Swap` transaction logic, emits `event_log` and notifications. Returns `{ request_id: int, status: "accepted", shift_id: string, removed_volunteer_id: string, assigned_volunteer_id: string, shift_coverage: object, event_log_id: int }`. Errors: `404 SWAP_REQUEST_NOT_FOUND`, `409 SWAP_REQUEST_CLOSED`, `409 SHIFT_OVERLAP`, `422 NOT_AVAILABLE`.
 
 #### Between-Event Daily Route Puzzle (LinkedIn Zip-style)
-- `GET /api/v1/community/daily-puzzle` (`volunteer`, `200`): returns deterministic daily grid puzzle ("connect all posts in one path") and caller's completion status.
-- `POST /api/v1/community/daily-puzzle/complete` (`volunteer`, `200`): body `{ puzzle_date, moves_count, duration_sec }`. Idempotent daily completion record.
+- `GET /api/v1/community/daily-puzzle` (`volunteer`, `200`): returns `{ puzzle_date: string, size: int, waypoints: Array<{ order: int, row: int, col: int, label: string }>, completed: bool, best_moves: int | null, best_duration_sec: int | null }`.
+- `POST /api/v1/community/daily-puzzle/complete` (`volunteer`, `200`): body `{ puzzle_date: string, moves_count: int, duration_sec: int }`. Idempotent daily completion record. Returns `{ puzzle_date: string, completed: true, moves_count: int, duration_sec: int, completed_at: string }`. Errors: `422 VALIDATION_ERROR`.
