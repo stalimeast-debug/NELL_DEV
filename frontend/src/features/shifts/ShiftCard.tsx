@@ -1,7 +1,15 @@
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowLeftRight, CheckSquare, Trash2, UserPlus } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  BellRing,
+  CheckSquare,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
 import type {
   Assignment,
+  ConfirmationStatus,
   CoverageStatus,
   ShiftWithAssignments,
 } from "../../shared/types/api";
@@ -16,7 +24,23 @@ export interface ShiftCardProps {
   onAddVolunteer: (shift: ShiftWithAssignments) => void;
   onRemoveVolunteer: (shift: ShiftWithAssignments, assignment: Assignment) => void;
   onSwapVolunteer: (shift: ShiftWithAssignments, assignment: Assignment) => void;
+  onSendReminder?: (shift: ShiftWithAssignments) => void;
 }
+
+const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
+  unconfirmed: "Unconfirmed",
+  confirmed: "Confirmed",
+  declined: "Declined",
+};
+
+const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
+  unconfirmed:
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+  confirmed:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  declined:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+};
 
 function progressTone(status: CoverageStatus): string {
   switch (status) {
@@ -46,6 +70,7 @@ export function ShiftCard({
   onAddVolunteer,
   onRemoveVolunteer,
   onSwapVolunteer,
+  onSendReminder,
 }: ShiftCardProps) {
   const isFull = shift.coverage_status === "full";
   const needed = Math.max(0, shift.min_volunteers - shift.assigned_count);
@@ -56,6 +81,9 @@ export function ShiftCard({
   const absentCount = shift.absent_count ?? 0;
   const activeCount = shift.active_count ?? Math.max(0, shift.assigned_count - absentCount);
   const isUnderstaffedLive = Boolean(shift.is_understaffed_live);
+  const declinedCount = shift.assignments.filter(
+    (a) => a.confirmation_status === "declined"
+  ).length;
 
   const maxCap = Math.max(shift.max_volunteers, shift.min_volunteers, 1);
   const fillPct = Math.min(100, Math.round((shift.assigned_count / maxCap) * 100));
@@ -92,6 +120,22 @@ export function ShiftCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onSendReminder && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={shift.assignments.length === 0}
+              leftIcon={<BellRing className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => onSendReminder(shift)}
+              title={
+                shift.assignments.length === 0
+                  ? "Assign volunteers before sending reminders"
+                  : "Send 72h confirmation or 24h reminder"
+              }
+            >
+              Send Reminder
+            </Button>
+          )}
           <Link
             to={`/checkin/${shift.id}`}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
@@ -130,6 +174,26 @@ export function ShiftCard({
             <strong>Understaffed live:</strong> {activeCount} active of{" "}
             {shift.min_volunteers} required ({absentCount} absent). Use Swap on an
             absent row to replace immediately.
+          </span>
+        </div>
+      )}
+
+      {/* Declined confirmation alert so organizer can swap immediately */}
+      {declinedCount > 0 && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-xs text-[var(--text)]"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+            aria-hidden="true"
+          />
+          <span>
+            <strong>
+              {declinedCount} volunteer{declinedCount === 1 ? "" : "s"} declined
+              confirmation.
+            </strong>{" "}
+            Use Swap on the highlighted row to assign a replacement.
           </span>
         </div>
       )}
@@ -197,10 +261,17 @@ export function ShiftCard({
             {shift.assignments.map((a) => {
               const isRemoving =
                 removingKey === `${shift.id}:${a.volunteer_id}`;
+              const confirmStatus: ConfirmationStatus =
+                a.confirmation_status ?? "unconfirmed";
+              const isDeclined = confirmStatus === "declined";
               return (
                 <div
                   key={a.volunteer_id}
-                  className="flex flex-col gap-2 bg-[var(--surface)] px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  className={`flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                    isDeclined
+                      ? "bg-[var(--danger-bg)]/60"
+                      : "bg-[var(--surface)]"
+                  }`}
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -208,10 +279,16 @@ export function ShiftCard({
                         {a.volunteer_name}
                       </span>
                       <StatusBadge status={a.checkin_status} />
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${CONFIRMATION_STYLES[confirmStatus]}`}
+                      >
+                        {CONFIRMATION_LABELS[confirmStatus]}
+                      </span>
                     </div>
                     <p className="mt-0.5 text-xs tabular-nums text-[var(--text-muted)]">
                       Worked: {formatHours(a.worked_hours)}
                       {a.late_minutes > 0 ? ` · Late ${a.late_minutes} min` : ""}
+                      {isDeclined ? " · Declined — swap recommended" : ""}
                     </p>
                   </div>
 

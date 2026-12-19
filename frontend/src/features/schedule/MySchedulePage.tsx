@@ -6,8 +6,10 @@ import {
   Award,
   Calendar,
   CalendarPlus,
+  CheckCircle2,
   Clock,
   Download,
+  FileBadge2,
   LogOut,
   Plus,
   QrCode,
@@ -15,9 +17,12 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  UserRound,
+  XCircle,
 } from "lucide-react";
 import { ApiError } from "../../shared/api/client";
 import {
+  confirmVolunteerShift,
   dropShift,
   getMySchedule,
   getVolunteer,
@@ -31,6 +36,7 @@ import type {
   AvailabilitySlot,
   AvailabilityStatus,
   CheckinStatus,
+  ConfirmationStatus,
   DayCode,
   MyScheduleResponse,
   MyScheduleShift,
@@ -115,6 +121,21 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
+  unconfirmed: "Unconfirmed",
+  confirmed: "Confirmed",
+  declined: "Declined",
+};
+
+const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
+  unconfirmed:
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+  confirmed:
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+  declined:
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+};
+
 function readConflictingShiftIds(details: Record<string, unknown>): string[] {
   const raw = details.conflicting_shift_ids ?? details.shift_ids;
   return Array.isArray(raw) ? raw.map((x) => String(x)) : [];
@@ -139,8 +160,9 @@ export function MySchedulePage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedDay, setSelectedDay] = useState<DayCode | "">("");
 
-  // Self-signup & drop
+  // Self-signup, confirmation & drop
   const [signingUpId, setSigningUpId] = useState<string | null>(null);
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<MyScheduleShift | null>(null);
   const [dropReason, setDropReason] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -348,6 +370,55 @@ export function MySchedulePage() {
       }
     } finally {
       setSigningUpId(null);
+    }
+  };
+
+  const handleConfirmShift = async (
+    shift: MyScheduleShift,
+    status: "confirmed" | "declined"
+  ) => {
+    const key = `${shift.id}:${status}`;
+    setError(null);
+    setConfirmingKey(key);
+    try {
+      const res = await confirmVolunteerShift(shift.id, { status });
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              shifts: prev.shifts.map((s) =>
+                s.id === shift.id
+                  ? {
+                      ...s,
+                      confirmation_status: res.confirmation_status,
+                      confirmed_at: res.confirmed_at,
+                    }
+                  : s
+              ),
+            }
+          : prev
+      );
+      toast.success(
+        status === "confirmed"
+          ? `Shift ${shift.id} confirmed.`
+          : `Marked shift ${shift.id} as declined — staff were alerted.`
+      );
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === "CONFIRMATION_LOCKED"
+      ) {
+        setError(
+          `CONFIRMATION_LOCKED: Shift ${shift.id} can no longer be confirmed or declined because check-in has already started.`
+        );
+        await load(true);
+      } else {
+        setError(err);
+      }
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setConfirmingKey(null);
     }
   };
 
@@ -690,24 +761,42 @@ export function MySchedulePage() {
             <Card
               padding="md"
               accent="success"
-              className="flex items-center gap-3.5"
+              className="space-y-3"
             >
-              <div
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
-                aria-hidden="true"
-              >
-                <Award className="h-5 w-5" />
+              <div className="flex items-center gap-3.5">
+                <div
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
+                  aria-hidden="true"
+                >
+                  <Award className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                    Volunteer Impact Rank
+                  </p>
+                  <p className="text-base font-bold text-[var(--text)]">
+                    {impact.title}
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {impact.subtitle}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
-                  Volunteer Impact Rank
-                </p>
-                <p className="text-base font-bold text-[var(--text)]">
-                  {impact.title}
-                </p>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {impact.subtitle}
-                </p>
+              <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
+                <Link
+                  to="/dossier/me"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+                >
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                  <span>My Dossier</span>
+                </Link>
+                <Link
+                  to="/certificate"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 text-sm font-semibold text-[var(--accent)] transition-colors hover:brightness-95"
+                >
+                  <FileBadge2 className="h-4 w-4" aria-hidden="true" />
+                  <span>Hours Certificate</span>
+                </Link>
               </div>
             </Card>
 
@@ -819,11 +908,17 @@ export function MySchedulePage() {
                 {group.shifts.map((shift) => {
                   const checkedAt = formatTime(shift.checked_in_at);
                   const canDrop = shift.checkin_status === "pending";
+                  const confirmStatus: ConfirmationStatus =
+                    shift.confirmation_status ?? "unconfirmed";
+                  const isConfirmBusy =
+                    confirmingKey === `${shift.id}:confirmed` ||
+                    confirmingKey === `${shift.id}:declined`;
                   return (
                     <Card
                       key={shift.id}
                       padding="md"
                       accent={shiftAccent(shift.checkin_status)}
+                      className="space-y-3"
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
@@ -836,6 +931,11 @@ export function MySchedulePage() {
                             </span>
                             <span className="text-xs text-[var(--text-muted)]">
                               {formatHours(shift.duration_hours)} planned
+                            </span>
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${CONFIRMATION_STYLES[confirmStatus]}`}
+                            >
+                              {CONFIRMATION_LABELS[confirmStatus]}
                             </span>
                           </div>
 
@@ -877,6 +977,65 @@ export function MySchedulePage() {
                             Drop / Request Swap
                           </Button>
                         </div>
+                      </div>
+
+                      {/* 72h Confirmation Controls */}
+                      <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3 sm:flex-row sm:items-center sm:justify-between">
+                        {canDrop ? (
+                          <>
+                            <p className="text-xs text-[var(--text-muted)]">
+                              Please confirm your attendance for this shift.
+                            </p>
+                            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                              <Button
+                                variant={
+                                  confirmStatus === "confirmed"
+                                    ? "primary"
+                                    : "secondary"
+                                }
+                                size="md"
+                                loading={
+                                  confirmingKey === `${shift.id}:confirmed`
+                                }
+                                disabled={isConfirmBusy}
+                                leftIcon={
+                                  <CheckCircle2
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                  />
+                                }
+                                onClick={() =>
+                                  void handleConfirmShift(shift, "confirmed")
+                                }
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="md"
+                                loading={
+                                  confirmingKey === `${shift.id}:declined`
+                                }
+                                disabled={isConfirmBusy}
+                                leftIcon={
+                                  <XCircle
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                  />
+                                }
+                                onClick={() =>
+                                  void handleConfirmShift(shift, "declined")
+                                }
+                              >
+                                Can&apos;t make it
+                              </Button>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="text-xs text-[var(--text-subtle)]">
+                            Confirmation locked — check-in has already started.
+                          </p>
+                        )}
                       </div>
                     </Card>
                   );
