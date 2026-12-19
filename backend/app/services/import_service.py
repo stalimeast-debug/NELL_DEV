@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, Callable, Optional
+
 from app.domain.models import DayCode, ImportReport, ImportWarning, ShiftsImportResult
 from app.repositories.port import StoragePort
 from app.services.ports import CsvParserPort
@@ -10,9 +12,15 @@ from app.services.ports import CsvParserPort
 class ImportService:
     """Implements ImportServicePort and persists imported data through StoragePort."""
 
-    def __init__(self, repo: StoragePort, parser: CsvParserPort) -> None:
+    def __init__(
+        self,
+        repo: StoragePort,
+        parser: CsvParserPort,
+        on_volunteers_imported: Optional[Callable[[], Any]] = None,
+    ) -> None:
         self._repo = repo
         self._parser = parser
+        self._on_volunteers_imported = on_volunteers_imported
 
     def import_shifts(self, content: bytes) -> ShiftsImportResult:
         parsed = self._parser.parse_shifts(content)
@@ -40,6 +48,8 @@ class ImportService:
         parsed = self._parser.parse_volunteers(content, event_days)
         self._repo.replace_volunteers(parsed.volunteers)
         self._repo.replace_assignments([])
+        if self._on_volunteers_imported is not None:
+            self._on_volunteers_imported()
         return ImportReport(
             shifts_count=len(self._repo.list_shifts()),
             raw_volunteer_rows=parsed.raw_rows,
