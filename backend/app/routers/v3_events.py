@@ -96,10 +96,10 @@ async def approve_event(
 async def replace_event_staff(
     event_id: str,
     payload: EventStaffPutRequest,
-    _caller: CallerContext = Depends(require_v3_roles(ADMIN_ROLE_VALUE)),
+    caller: CallerContext = Depends(require_v3_roles(ADMIN_ROLE_VALUE)),
     service: V3EventsService = Depends(get_v3_events_service),
 ) -> dict[str, Any]:
-    return service.replace_staff(event_id, payload.staff)
+    return service.replace_staff(event_id, payload.staff, caller=caller)
 
 
 @router.post("/events/{event_id}/enroll", status_code=201)

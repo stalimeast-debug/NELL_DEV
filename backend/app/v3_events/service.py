@@ -647,6 +647,8 @@ class V3EventsService:
         self,
         event_id: str,
         staff_inputs: list[EventStaffMemberInput],
+        *,
+        caller: Optional[CallerContext] = None,
     ) -> dict[str, Any]:
         with self._store.transaction():
             event = self._store.get_event(event_id)
@@ -667,16 +669,9 @@ class V3EventsService:
 
         event_after = self._store.get_event(event_id)
         assert event_after is not None
-        metrics = self._store.get_event_operational_metrics(event_id)
-        missing_fields, completeness_percent = compute_event_completeness(
-            event_after, metrics
-        )
-        return {
-            "event_id": event_id,
-            "staff": self._store.get_event_staff(event_id),
-            "missing_fields": missing_fields,
-            "completeness_percent": completeness_percent,
-        }
+        detail = self._serialize_event_detail(event_after, caller=caller)
+        detail["event_id"] = event_id
+        return detail
 
     # ------------------------------------------------------------------
     # 8. POST /api/v1/events/{event_id}/enroll
