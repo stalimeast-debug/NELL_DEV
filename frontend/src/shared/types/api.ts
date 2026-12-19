@@ -66,6 +66,8 @@ export interface Assignment {
   late_minutes: number;
   worked_hours: number;
   checked_in_at: string | null;
+  confirmation_status?: ConfirmationStatus;
+  confirmed_at?: string | null;
 }
 
 export interface ShiftWithAssignments extends Shift, ShiftCoverage {
@@ -218,6 +220,8 @@ export interface MyScheduleShift extends Shift {
   late_minutes: number;
   worked_hours: number;
   checked_in_at: string | null;
+  confirmation_status?: ConfirmationStatus;
+  confirmed_at?: string | null;
 }
 
 export interface MyScheduleResponse {
@@ -602,6 +606,9 @@ export interface WithdrawApplicationResponse {
 
 export interface NotificationItem {
   id: number;
+  event_id?: string;
+  category?: NotificationCategory;
+  shift_id?: string | null;
   recipient_role: Role;
   recipient_volunteer_id: string | null;
   event_log_id: number | null;
@@ -825,3 +832,286 @@ export interface PromoteAccountResponse {
   account_link_status?: "linked" | "unlinked";
   temp_password?: string;
 }
+
+// --- V3 Wave 2 Types ---
+
+export interface CharterDocument {
+  id: string;
+  version: number;
+  title: string;
+  content_md: string;
+  updated_by_account_id: string | null;
+  updated_at: string;
+}
+
+export interface CharterUpdateRequest {
+  title: string;
+  content_md: string;
+}
+
+export type ComplaintCategory =
+  | "conduct"
+  | "fairness"
+  | "safety"
+  | "abuse_of_power"
+  | "other";
+
+export type ComplaintStatus = "open" | "reviewing" | "resolved";
+
+export type ComplaintTargetRole = "organizer" | "coordinator" | "admin";
+
+export interface ComplaintTarget {
+  account_id: string;
+  display_name: string;
+  role: ComplaintTargetRole;
+  event_id: string | null;
+}
+
+export interface ComplaintTargetsResponse {
+  items: ComplaintTarget[];
+}
+
+export interface ComplaintItem {
+  id: number;
+  event_id: string | null;
+  target_role: ComplaintTargetRole;
+  target_account_id: string;
+  target_display_name: string | null;
+  category: ComplaintCategory;
+  body: string;
+  is_append_only: boolean;
+  status: ComplaintStatus;
+  resolution_note: string | null;
+  reviewed_by_account_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ComplaintsListResponse {
+  total: number;
+  items: ComplaintItem[];
+}
+
+export interface ComplaintCreateRequest {
+  target_role: ComplaintTargetRole;
+  target_account_id: string;
+  event_id?: string | null;
+  category: ComplaintCategory;
+  body: string;
+}
+
+export interface ComplaintCreateResponse {
+  id: number;
+  complaint_id: number;
+  status: "open";
+  is_append_only: boolean;
+  created_at: string;
+}
+
+export interface ComplaintUpdateRequest {
+  status: ComplaintStatus;
+  resolution_note?: string | null;
+}
+
+export interface OptedInTrainingBadge {
+  training_id: string;
+  title: string;
+  category: string;
+  completed_at: string;
+}
+
+export interface DossierEventShift {
+  shift_id: string;
+  day: string;
+  start_time: string;
+  end_time: string;
+  post_name: string;
+  checkin_status: CheckinStatus | string;
+  worked_hours: number;
+}
+
+export interface PeerDossier {
+  volunteer_id: string;
+  account_id: string | null;
+  display_name: string;
+  avatar_url: string | null;
+  experience_tier: ExperienceTier;
+  total_verified_hours: number;
+  events_count: number;
+  completed_shifts_count: number;
+  opted_in_trainings: OptedInTrainingBadge[];
+  scope: "peer" | "organizer";
+}
+
+export interface OrganizerEventContext {
+  event_id: string;
+  notes: string[];
+  preferred_post: string | null;
+  shifts_in_event: DossierEventShift[];
+  pii?: VolunteerPII | null;
+}
+
+export interface VolunteerDossier extends PeerDossier {
+  organizer_event_context?: OrganizerEventContext;
+}
+
+export interface CertificateEventBreakdown {
+  event_id: string;
+  event_title: string;
+  start_date: string | null;
+  end_date: string | null;
+  verified_hours: number;
+  shifts_completed: number;
+}
+
+export interface CertificateTrainingBadge {
+  training_id: string;
+  title: string;
+  completed_at: string;
+}
+
+export interface VolunteerCertificate {
+  certificate_id: string;
+  generated_at: string;
+  account_id: string | null;
+  volunteer_name: string;
+  experience_tier: ExperienceTier;
+  total_verified_hours: number;
+  events_count: number;
+  completed_shifts_count: number;
+  events: CertificateEventBreakdown[];
+  opted_in_trainings: CertificateTrainingBadge[];
+}
+
+export type TrainingStatus =
+  | "draft"
+  | "pending_approval"
+  | "published"
+  | "rejected";
+
+export interface TrainingCard {
+  id: string;
+  title: string;
+  body_md: string;
+  tip?: string | null;
+}
+
+export interface TrainingQuizQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  correct_index: number;
+  explanation?: string | null;
+}
+
+export interface TrainingContent {
+  schema_version: 1;
+  summary: string;
+  cards: TrainingCard[];
+  quiz?: TrainingQuizQuestion[];
+}
+
+export interface TrainingSummary {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  duration_minutes: number;
+  status: TrainingStatus;
+  author_account_id: string;
+  author_role: string;
+  review_note: string | null;
+  completion_count: number;
+  caller_completed: boolean;
+  caller_show_badge: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrainingDetail extends TrainingSummary {
+  content: TrainingContent;
+}
+
+export interface TrainingsListResponse {
+  total: number;
+  items: TrainingSummary[];
+}
+
+export interface TrainingCreateRequest {
+  title: string;
+  description?: string | null;
+  category: string;
+  duration_minutes: number;
+  content: TrainingContent;
+  submit_for_review?: boolean;
+}
+
+export interface TrainingUpdateRequest {
+  title?: string;
+  description?: string | null;
+  category?: string;
+  duration_minutes?: number;
+  content?: TrainingContent;
+  submit_for_review?: boolean;
+}
+
+export interface TrainingReviewRequest {
+  decision: "published" | "rejected";
+  review_note?: string | null;
+}
+
+export interface TrainingCompleteRequest {
+  quiz_answers?: Record<string, number>;
+  show_badge?: boolean;
+}
+
+export interface TrainingCompleteResponse {
+  training_id: string;
+  completed: true;
+  show_badge: boolean;
+  quiz_score: number | null;
+  quiz_total: number;
+  completion_count: number;
+}
+
+export type ConfirmationStatus = "unconfirmed" | "confirmed" | "declined";
+
+export type ReminderKind = "confirmation_72h" | "reminder_24h";
+
+export interface ShiftReminderRequest {
+  kind: ReminderKind;
+}
+
+export interface ShiftReminderDigest {
+  subject: string;
+  body: string;
+  recipients_count: number;
+}
+
+export interface ShiftReminderResponse {
+  shift_id: string;
+  kind: ReminderKind;
+  sent_count: number;
+  mailto_digest: ShiftReminderDigest;
+}
+
+export interface ShiftConfirmRequest {
+  status: "confirmed" | "declined";
+}
+
+export interface ShiftConfirmResponse {
+  shift_id: string;
+  volunteer_id: string;
+  confirmation_status: "confirmed" | "declined";
+  confirmed_at: string;
+  alert_emitted: boolean;
+}
+
+export type NotificationCategory =
+  | "shift"
+  | "confirmation"
+  | "staffing_alert"
+  | "swap"
+  | "training"
+  | "governance"
+  | "system";

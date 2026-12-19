@@ -11,8 +11,18 @@ import type {
   AutoAssignResult,
   AvailabilityStatus,
   CandidatesResponse,
+  CharterDocument,
+  CharterUpdateRequest,
   CheckinRequest,
   CheckinResponse,
+  ComplaintCreateRequest,
+  ComplaintCreateResponse,
+  ComplaintItem,
+  ComplaintsListResponse,
+  ComplaintStatus,
+  ComplaintTargetRole,
+  ComplaintTargetsResponse,
+  ComplaintUpdateRequest,
   CsvImportMode,
   DayCode,
   DeleteShiftResponse,
@@ -37,6 +47,7 @@ import type {
   LoginRequest,
   LoginResponse,
   MyScheduleResponse,
+  NotificationCategory,
   NotificationItem,
   NotificationsResponse,
   OpenShiftsResponse,
@@ -45,7 +56,11 @@ import type {
   PublicScheduleResponse,
   ReadAllNotificationsResponse,
   Role,
+  ShiftConfirmRequest,
+  ShiftConfirmResponse,
   ShiftCreateRequest,
+  ShiftReminderRequest,
+  ShiftReminderResponse,
   ShiftsApplyRequest,
   ShiftsApplyResponse,
   ShiftsPreviewResponse,
@@ -57,12 +72,22 @@ import type {
   SwapCandidatesResponse,
   SwapRequest,
   SwapResponse,
+  TrainingCompleteRequest,
+  TrainingCompleteResponse,
+  TrainingCreateRequest,
+  TrainingDetail,
+  TrainingReviewRequest,
+  TrainingsListResponse,
+  TrainingStatus,
+  TrainingUpdateRequest,
   UnassignResponse,
   UpdateAvailabilityRequest,
   UpdateAvailabilityResponse,
   User,
+  VolunteerCertificate,
   VolunteerCreateRequest,
   VolunteerDetail,
+  VolunteerDossier,
   VolunteerLoginRequest,
   VolunteerMergeRequest,
   VolunteerMergeResponse,
@@ -447,6 +472,8 @@ export function withdrawMyApplication(): Promise<WithdrawApplicationResponse> {
 export function listNotifications(params?: {
   unread_only?: boolean;
   limit?: number;
+  event_id?: string;
+  category?: NotificationCategory;
 }): Promise<NotificationsResponse> {
   return apiRequest<NotificationsResponse>("/notifications", {
     query: params,
@@ -622,5 +649,179 @@ export function unenrollFromEvent(
   return apiRequest<EventEnrollResponse>(
     `/events/${encodeURIComponent(eventId)}/enroll`,
     { method: "DELETE" }
+  );
+}
+
+// --- V3 Wave 2: Governance, Charter, Anonymous Complaints, Dossier & Certificate ---
+
+export function getCharter(): Promise<CharterDocument> {
+  return apiRequest<CharterDocument>("/charter");
+}
+
+export function updateCharter(
+  payload: CharterUpdateRequest
+): Promise<CharterDocument> {
+  return apiRequest<CharterDocument>("/admin/charter", {
+    method: "PUT",
+    json: payload,
+  });
+}
+
+export function listComplaintTargets(params?: {
+  event_id?: string;
+}): Promise<ComplaintTargetsResponse> {
+  return apiRequest<ComplaintTargetsResponse>("/complaints/targets", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function submitComplaint(
+  payload: ComplaintCreateRequest
+): Promise<ComplaintCreateResponse> {
+  return apiRequest<ComplaintCreateResponse>("/complaints", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export interface ListAdminComplaintsParams {
+  status?: ComplaintStatus;
+  target_role?: ComplaintTargetRole;
+  event_id?: string;
+  limit?: number;
+}
+
+export function listAdminComplaints(
+  params?: ListAdminComplaintsParams
+): Promise<ComplaintsListResponse> {
+  return apiRequest<ComplaintsListResponse>("/admin/complaints", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function updateAdminComplaint(
+  complaintId: number,
+  payload: ComplaintUpdateRequest
+): Promise<ComplaintItem> {
+  return apiRequest<ComplaintItem>(
+    `/admin/complaints/${encodeURIComponent(String(complaintId))}`,
+    {
+      method: "PATCH",
+      json: payload,
+    }
+  );
+}
+
+export function getVolunteerDossier(
+  volunteerId: string,
+  params?: { event_id?: string }
+): Promise<VolunteerDossier> {
+  return apiRequest<VolunteerDossier>(
+    `/volunteers/${encodeURIComponent(volunteerId)}/dossier`,
+    {
+      query: params ? { ...params } : undefined,
+    }
+  );
+}
+
+export function getMyCertificate(): Promise<VolunteerCertificate> {
+  return apiRequest<VolunteerCertificate>("/volunteer/me/certificate");
+}
+
+// --- V3 Wave 2: Voluntary Anonymous Trainings ---
+
+export interface ListTrainingsParams {
+  status?: TrainingStatus;
+  category?: string;
+  search?: string;
+}
+
+export function listTrainings(
+  params?: ListTrainingsParams
+): Promise<TrainingsListResponse> {
+  return apiRequest<TrainingsListResponse>("/trainings", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function getTraining(trainingId: string): Promise<TrainingDetail> {
+  return apiRequest<TrainingDetail>(
+    `/trainings/${encodeURIComponent(trainingId)}`
+  );
+}
+
+export function createTraining(
+  payload: TrainingCreateRequest
+): Promise<TrainingDetail> {
+  return apiRequest<TrainingDetail>("/trainings", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export function updateTraining(
+  trainingId: string,
+  payload: TrainingUpdateRequest
+): Promise<TrainingDetail> {
+  return apiRequest<TrainingDetail>(
+    `/trainings/${encodeURIComponent(trainingId)}`,
+    {
+      method: "PATCH",
+      json: payload,
+    }
+  );
+}
+
+export function reviewTraining(
+  trainingId: string,
+  payload: TrainingReviewRequest
+): Promise<TrainingDetail> {
+  return apiRequest<TrainingDetail>(
+    `/admin/trainings/${encodeURIComponent(trainingId)}/review`,
+    {
+      method: "POST",
+      json: payload,
+    }
+  );
+}
+
+export function completeTraining(
+  trainingId: string,
+  payload: TrainingCompleteRequest
+): Promise<TrainingCompleteResponse> {
+  return apiRequest<TrainingCompleteResponse>(
+    `/trainings/${encodeURIComponent(trainingId)}/complete`,
+    {
+      method: "POST",
+      json: payload,
+    }
+  );
+}
+
+// --- V3 Wave 2: 72h Confirmation & 24h Reminders ---
+
+export function sendShiftReminders(
+  shiftId: string,
+  payload: ShiftReminderRequest
+): Promise<ShiftReminderResponse> {
+  return apiRequest<ShiftReminderResponse>(
+    `/shifts/${encodeURIComponent(shiftId)}/reminders`,
+    {
+      method: "POST",
+      json: payload,
+    }
+  );
+}
+
+export function confirmVolunteerShift(
+  shiftId: string,
+  payload: ShiftConfirmRequest
+): Promise<ShiftConfirmResponse> {
+  return apiRequest<ShiftConfirmResponse>(
+    `/volunteer/shifts/${encodeURIComponent(shiftId)}/confirm`,
+    {
+      method: "POST",
+      json: payload,
+    }
   );
 }
