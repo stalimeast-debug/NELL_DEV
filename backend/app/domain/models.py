@@ -61,6 +61,7 @@ class CoverageStatus(str, Enum):
 
 
 class Role(str, Enum):
+    ADMIN = "admin"
     ORGANIZER = "organizer"
     COORDINATOR = "coordinator"
     VOLUNTEER = "volunteer"
@@ -170,6 +171,7 @@ class UserContext:
     display_name: str
     role: Role
     volunteer_id: Optional[str] = None
+    account_id: Optional[str] = None
 
 
 # Inter-module DTOs
