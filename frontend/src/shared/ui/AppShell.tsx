@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
+  BookOpen,
   Calendar,
   CalendarCheck,
   CheckSquare,
@@ -9,6 +10,7 @@ import {
   LogIn,
   LogOut,
   Radio,
+  Scale,
   ShieldCheck,
   Upload,
 } from "lucide-react";
@@ -33,6 +35,16 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       to: "/events",
       label: "Events",
       icon: <Compass className="h-4 w-4" />,
+    },
+    {
+      to: "/trainings",
+      label: "Trainings",
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    {
+      to: "/charter",
+      label: "Charter",
+      icon: <Scale className="h-4 w-4" />,
     },
     {
       to: "/schedule",
@@ -75,6 +87,16 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       icon: <CheckSquare className="h-4 w-4" />,
     },
     {
+      to: "/trainings",
+      label: "Trainings",
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    {
+      to: "/charter",
+      label: "Charter",
+      icon: <Scale className="h-4 w-4" />,
+    },
+    {
       to: "/schedule",
       label: "Schedule",
       icon: <Calendar className="h-4 w-4" />,
@@ -92,6 +114,16 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       icon: <CalendarCheck className="h-4 w-4" />,
     },
     {
+      to: "/trainings",
+      label: "Trainings",
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    {
+      to: "/charter",
+      label: "Charter",
+      icon: <Scale className="h-4 w-4" />,
+    },
+    {
       to: "/schedule",
       label: "Schedule",
       icon: <Calendar className="h-4 w-4" />,
@@ -104,6 +136,16 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       icon: <Compass className="h-4 w-4" />,
     },
     {
+      to: "/trainings",
+      label: "Trainings",
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    {
+      to: "/charter",
+      label: "Charter",
+      icon: <Scale className="h-4 w-4" />,
+    },
+    {
       to: "/schedule",
       label: "Schedule",
       icon: <Calendar className="h-4 w-4" />,
@@ -111,6 +153,19 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
     { to: "/login", label: "Sign In", icon: <LogIn className="h-4 w-4" /> },
   ],
 };
+
+const ORGANIZER_EXTRA_NAV: NavItem[] = [
+  {
+    to: "/trainings",
+    label: "Trainings",
+    icon: <BookOpen className="h-4 w-4" />,
+  },
+  {
+    to: "/charter",
+    label: "Charter",
+    icon: <Scale className="h-4 w-4" />,
+  },
+];
 
 const ROLE_LABELS: Record<Role | "public", string> = {
   admin: "Admin",
@@ -126,6 +181,10 @@ export function AppShell() {
   const navigate = useNavigate();
   const roleKey: Role | "public" = user ? user.role : "public";
   const items = NAV_BY_ROLE[roleKey];
+  const desktopItems =
+    roleKey === "organizer"
+      ? [...items.slice(0, 4), ...ORGANIZER_EXTRA_NAV, items[4]]
+      : items;
 
   const handleLogout = async () => {
     await logout();
@@ -167,12 +226,12 @@ export function AppShell() {
             aria-label="Primary"
             className="hidden items-center gap-1 md:flex"
           >
-            {items.map((item) => (
+            {desktopItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] px-3.5 text-sm font-semibold transition-colors ${
+                  `inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] px-2.5 text-xs font-semibold transition-colors lg:px-3.5 lg:text-sm ${
                     isActive
                       ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                       : "text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
@@ -206,6 +265,32 @@ export function AppShell() {
             )}
           </div>
         </div>
+
+        {roleKey === "organizer" && (
+          <nav
+            aria-label="More organizer links"
+            className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 md:hidden"
+          >
+            <div className="mx-auto flex max-w-5xl items-center gap-2">
+              {ORGANIZER_EXTRA_NAV.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    `inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] px-3 text-xs font-semibold transition-colors ${
+                      isActive
+                        ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "text-[var(--text-muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+                    }`
+                  }
+                >
+                  <span aria-hidden="true">{item.icon}</span>
+                  <span>{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       <main className="mx-auto max-w-5xl px-3 py-5 pb-24 sm:px-4 md:py-7 md:pb-12">
