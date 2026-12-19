@@ -708,12 +708,12 @@ class V3EventsService:
                     {"event_id": event_id, "volunteer_id": existing["id"]},
                 )
 
-            if caller.volunteer_id:
+            acc_key = caller.account_id or caller.user_id
+            if event_id == DEFAULT_EVENT_ID and caller.volunteer_id:
                 base_vid = caller.volunteer_id.split(":", 1)[-1]
                 target_vol_id = scope_entity_id(base_vid, event_id)
             else:
-                acc_key = caller.account_id or caller.user_id
-                target_vol_id = scope_entity_id(f"acc_{acc_key}", event_id)
+                target_vol_id = scope_entity_id(f"enr_{acc_key}", event_id)
 
             enrolled_id = self._store.enroll_volunteer_in_tx(
                 event_id,
