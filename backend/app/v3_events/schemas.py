@@ -29,14 +29,14 @@ class EventCreateRequest(BaseModel):
     id: Optional[str] = Field(default=None, max_length=64)
     slug: Optional[str] = Field(default=None, max_length=120)
     title: str = Field(..., min_length=1, max_length=200)
-    description: str = Field(default="", max_length=5000)
-    category: str = Field(default="general", max_length=80)
-    location_name: str = Field(default="", max_length=200)
-    address: str = Field(default="", max_length=300)
+    description: Optional[str] = Field(default="", max_length=5000)
+    category: Optional[str] = Field(default="general", max_length=80)
+    location_name: Optional[str] = Field(default="", max_length=200)
+    address: Optional[str] = Field(default="", max_length=300)
     lat: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
     lng: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
-    maps_query: str = Field(default="", max_length=300)
-    assembly_point: str = Field(default="", max_length=300)
+    maps_query: Optional[str] = Field(default="", max_length=300)
+    assembly_point: Optional[str] = Field(default="", max_length=300)
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     beginner_friendly: bool = True

@@ -940,3 +940,87 @@ def test_suspended_organizer_through_middleware_and_put_staff_event_detail(
     finally:
         app.dependency_overrides.clear()
         repo.close()
+
+
+def test_create_and_update_event_accept_null_optional_strings(tmp_path: Path) -> None:
+    db_path = tmp_path / "null_strings.db"
+    with _wired_v3_client(db_path=db_path) as (client, _repo, _store, _live, _org):
+        # Exact payload shape sent by EventEditorModal.tsx when optional fields are blank
+        create_res = client.post(
+            "/api/v1/events",
+            headers=ADMIN_AUTH,
+            json={
+                "title": "Minimal Event",
+                "description": None,
+                "category": None,
+                "location_name": None,
+                "address": None,
+                "assembly_point": None,
+                "maps_query": None,
+                "lat": None,
+                "lng": None,
+                "start_date": None,
+                "end_date": None,
+                "beginner_friendly": True,
+                "status": "draft",
+            },
+        )
+        assert create_res.status_code == 201, create_res.text
+        created = create_res.json()
+        event_id = created["id"]
+        assert created["title"] == "Minimal Event"
+        assert created["description"] == ""
+        assert created["category"] == "general"
+        assert created["location_name"] == ""
+        assert created["address"] == ""
+        assert created["assembly_point"] == ""
+        assert created["maps_query"] == ""
+        assert "description" in created["missing_fields"]
+        assert "assembly_point" in created["missing_fields"]
+
+        # Populate optional fields
+        fill_res = client.patch(
+            f"/api/v1/events/{event_id}",
+            headers=ADMIN_AUTH,
+            json={
+                "description": "City marathon volunteer team",
+                "category": "sport",
+                "location_name": "Great National Assembly Square",
+                "address": "Bd. Ștefan cel Mare",
+                "assembly_point": "Main arch entrance",
+                "maps_query": "Chisinau Great National Assembly Square",
+            },
+        )
+        assert fill_res.status_code == 200, fill_res.text
+        filled = fill_res.json()
+        assert filled["description"] == "City marathon volunteer team"
+        assert filled["category"] == "sport"
+        assert filled["location_name"] == "Great National Assembly Square"
+        assert filled["address"] == "Bd. Ștefan cel Mare"
+        assert filled["assembly_point"] == "Main arch entrance"
+        assert filled["maps_query"] == "Chisinau Great National Assembly Square"
+        assert "description" not in filled["missing_fields"]
+        assert "assembly_point" not in filled["missing_fields"]
+
+        # Explicit null clears fields; omitted location_name stays preserved
+        clear_res = client.patch(
+            f"/api/v1/events/{event_id}",
+            headers=ADMIN_AUTH,
+            json={
+                "description": None,
+                "category": None,
+                "address": None,
+                "assembly_point": None,
+                "maps_query": None,
+            },
+        )
+        assert clear_res.status_code == 200, clear_res.text
+        cleared = clear_res.json()
+        assert cleared["description"] == ""
+        assert cleared["category"] == "general"
+        assert cleared["location_name"] == "Great National Assembly Square"
+        assert cleared["address"] == ""
+        assert cleared["assembly_point"] == ""
+        assert cleared["maps_query"] == ""
+        assert "description" in cleared["missing_fields"]
+        assert "assembly_point" in cleared["missing_fields"]
