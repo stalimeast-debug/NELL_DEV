@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from app.config import ACCOUNTS_BY_USERNAME, DemoAccount, STATIC_TOKENS
 from app.domain.errors import (
@@ -14,6 +14,22 @@ from app.domain.errors import (
 from app.domain.models import Role, UserContext, Volunteer
 from app.repositories.port import StoragePort
 from app.services.serialization import slot_to_dict
+
+
+class AccountAuthPort(Protocol):
+    """Optional DB account lookup & suspension port implemented by V3AccountsStore."""
+
+    def authenticate(self, username: str, password: str) -> Optional[UserContext]: ...
+
+    def bind_session_account(self, token: str, account_id: str) -> None: ...
+
+    def resolve_active_account(
+        self,
+        user: UserContext,
+        token: Optional[str] = None,
+    ) -> UserContext: ...
+
+    def check_revoked_suspended_token(self, token: str) -> None: ...
 
 
 def _account_to_context(account: DemoAccount) -> UserContext:
@@ -28,8 +44,13 @@ def _account_to_context(account: DemoAccount) -> UserContext:
 class SecurityService:
     """Implements SecurityServicePort over a StoragePort session store."""
 
-    def __init__(self, repo: StoragePort) -> None:
+    def __init__(
+        self,
+        repo: StoragePort,
+        account_lookup: Optional[AccountAuthPort] = None,
+    ) -> None:
         self._repo = repo
+        self._account_lookup = account_lookup
 
     def _resolve_demo_context(self, account: DemoAccount) -> UserContext:
         if account.role == Role.VOLUNTEER and account.volunteer_id is not None:
@@ -52,6 +73,15 @@ class SecurityService:
         return _account_to_context(account)
 
     def login(self, username: str, password: str) -> tuple[str, UserContext]:
+        if self._account_lookup is not None:
+            db_user = self._account_lookup.authenticate(username, password)
+            if db_user is not None:
+                token = secrets.token_urlsafe(24)
+                self._repo.save_session(token, db_user)
+                if db_user.account_id:
+                    self._account_lookup.bind_session_account(token, db_user.account_id)
+                return token, db_user
+
         account = ACCOUNTS_BY_USERNAME.get(username)
         if account is None or account.password != password:
             raise InvalidCredentialsError(
@@ -67,10 +97,17 @@ class SecurityService:
             raise UnauthorizedError("Please sign in to access this resource.")
         user = self._repo.get_session(token)
         if user is not None:
+            if self._account_lookup is not None:
+                return self._account_lookup.resolve_active_account(user, token=token)
             return user
         static_account = STATIC_TOKENS.get(token)
         if static_account is not None:
-            return self._resolve_demo_context(static_account)
+            ctx = self._resolve_demo_context(static_account)
+            if self._account_lookup is not None:
+                return self._account_lookup.resolve_active_account(ctx)
+            return ctx
+        if self._account_lookup is not None:
+            self._account_lookup.check_revoked_suspended_token(token)
         raise UnauthorizedError(
             "Your session token is invalid or has expired. Please sign in again."
         )

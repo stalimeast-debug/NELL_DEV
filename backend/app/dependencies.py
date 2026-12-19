@@ -33,6 +33,9 @@ from app.m2_organizer.store import M2OrganizerStore
 # M2 Live
 from app.m2_live.service import M2LiveService
 from app.m2_live.store import M2LiveStore
+# V3 Accounts
+from app.v3_accounts.service import V3AccountsService
+from app.v3_accounts.store import V3AccountsStore
 # V3 Events
 from app.v3_events.auth_compat import (
     CallerContext,
@@ -56,10 +59,17 @@ _repo: SQLiteRepository = SQLiteRepository(
     db_path=_resolve_db_path(),
     seed_fixtures_if_empty=True,
 )
-_security = SecurityService(_repo)
+# V3 Accounts
+_v3_accounts_store = V3AccountsStore(_repo)
+_v3_accounts_service = V3AccountsService(_v3_accounts_store)
+_security = SecurityService(_repo, account_lookup=_v3_accounts_store)
 _scheduler = SchedulerService(_repo)
 _checkin = CheckinService(_repo)
-_import_service = ImportService(_repo, CsvParser())
+_import_service = ImportService(
+    _repo,
+    CsvParser(),
+    on_volunteers_imported=_v3_accounts_service.reconcile_imported_volunteers,
+)
 _schedule_view = ScheduleViewService(_repo, _scheduler, _security)
 # M2 Organizer
 _m2_organizer_store = M2OrganizerStore(_repo)
@@ -117,6 +127,11 @@ def get_m2_import_merge_service() -> ImportMergeService:
 # M2 Live
 def get_m2_live_service() -> M2LiveService:
     return _m2_live_service
+
+
+# V3 Accounts
+def get_v3_accounts_service() -> V3AccountsService:
+    return _v3_accounts_service
 
 
 # V3 Events
