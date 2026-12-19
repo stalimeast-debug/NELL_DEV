@@ -5,9 +5,15 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
-from app.dependencies import get_current_user, get_schedule_view_service, require_roles
+from app.dependencies import (
+    get_current_user,
+    get_schedule_view_service,
+    get_v3_governance_service,
+    require_roles,
+)
 from app.domain.models import AvailabilityStatus, DayCode, Role, UserContext
 from app.services.ports import ScheduleViewServicePort
+from app.v3_governance.service import V3GovernanceService
 
 router = APIRouter(prefix="/volunteers", tags=["volunteers"])
 
@@ -19,6 +25,7 @@ async def list_volunteers(
     day: Optional[DayCode] = Query(default=None),
     user: UserContext = Depends(require_roles(Role.ORGANIZER, Role.COORDINATOR)),
     schedule_view: ScheduleViewServicePort = Depends(get_schedule_view_service),
+    governance: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> JSONResponse:
     payload = schedule_view.list_volunteers(
         actor=user,
@@ -26,7 +33,7 @@ async def list_volunteers(
         availability_status=availability_status,
         day=day,
     )
-    return JSONResponse(content=payload)
+    return JSONResponse(content=governance.enrich_volunteers_payload(payload))
 
 
 @router.get("/{volunteer_id}")
@@ -34,6 +41,7 @@ async def get_volunteer(
     volunteer_id: str,
     user: UserContext = Depends(get_current_user),
     schedule_view: ScheduleViewServicePort = Depends(get_schedule_view_service),
+    governance: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> JSONResponse:
     payload = schedule_view.get_volunteer_detail(actor=user, volunteer_id=volunteer_id)
-    return JSONResponse(content=payload)
+    return JSONResponse(content=governance.enrich_volunteer_detail(payload))
