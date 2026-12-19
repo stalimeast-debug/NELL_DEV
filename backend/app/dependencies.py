@@ -27,6 +27,7 @@ from app.services.scheduler import SchedulerService
 from app.services.security import SecurityService
 # M2 Organizer
 from app.m2_organizer.export_stats import ExportStatsService
+from app.m2_organizer.import_merge import ImportMergeService
 from app.m2_organizer.service import M2OrganizerService
 from app.m2_organizer.store import M2OrganizerStore
 
@@ -54,6 +55,7 @@ _m2_organizer_service = M2OrganizerService(
     _m2_organizer_store, _security, _scheduler, _checkin
 )
 _m2_export_stats = ExportStatsService(_m2_organizer_store, _scheduler)
+_m2_import_merge = ImportMergeService(_m2_organizer_store, CsvParser())
 
 
 def get_repository() -> StoragePort:
@@ -88,6 +90,10 @@ def get_m2_organizer_service() -> M2OrganizerService:
 
 def get_m2_export_stats_service() -> ExportStatsService:
     return _m2_export_stats
+
+
+def get_m2_import_merge_service() -> ImportMergeService:
+    return _m2_import_merge
 
 
 def reset_state() -> None:

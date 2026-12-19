@@ -4,22 +4,27 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 
 from app.dependencies import (
     get_m2_export_stats_service,
+    get_m2_import_merge_service,
     get_m2_organizer_service,
     require_roles,
 )
+from app.domain.errors import InvalidCsvError
 from app.domain.models import Role, UserContext
 from app.m2_organizer.export_stats import ExportStatsService
+from app.m2_organizer.import_merge import ImportMergeService
 from app.m2_organizer.schemas import (
     EventResetRequest,
     ShiftCreateRequest,
+    ShiftsApplyRequest,
     ShiftUpdateRequest,
     VolunteerCreateRequest,
     VolunteerLoginRequest,
     VolunteerMergeRequest,
+    VolunteersApplyRequest,
     VolunteerUpdateRequest,
 )
 from app.m2_organizer.service import M2OrganizerService
@@ -164,4 +169,65 @@ async def export_schedule_csv(
         content=content,
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="schedule.csv"'},
+    )
+
+
+_ALLOWED_CSV_CONTENT_TYPES = {"text/csv", "application/vnd.ms-excel", "text/plain"}
+
+
+def _validate_csv_upload_metadata(file: UploadFile) -> None:
+    filename = (file.filename or "").lower()
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if not filename.endswith(".csv") and content_type not in _ALLOWED_CSV_CONTENT_TYPES:
+        raise InvalidCsvError(
+            "Please upload a .csv file.",
+            {"filename": file.filename or "", "content_type": content_type},
+        )
+
+
+@router.post("/import/shifts/preview")
+async def preview_shifts_import(
+    file: UploadFile = File(...),
+    mode: Literal["replace", "merge"] = Form(default="merge"),
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    import_merge: ImportMergeService = Depends(get_m2_import_merge_service),
+) -> dict[str, Any]:
+    content = await file.read()
+    if content and content.strip() and b"\x00" not in content:
+        _validate_csv_upload_metadata(file)
+    return import_merge.preview_shifts(content, mode=mode)
+
+
+@router.post("/import/shifts/apply")
+async def apply_shifts_import(
+    payload: ShiftsApplyRequest,
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    import_merge: ImportMergeService = Depends(get_m2_import_merge_service),
+) -> dict[str, Any]:
+    return import_merge.apply_shifts(payload.preview_id, payload.resolutions)
+
+
+@router.post("/import/volunteers/preview")
+async def preview_volunteers_import(
+    file: UploadFile = File(...),
+    mode: Literal["replace", "merge"] = Form(default="merge"),
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    import_merge: ImportMergeService = Depends(get_m2_import_merge_service),
+) -> dict[str, Any]:
+    content = await file.read()
+    if content and content.strip() and b"\x00" not in content:
+        _validate_csv_upload_metadata(file)
+    return import_merge.preview_volunteers(content, mode=mode)
+
+
+@router.post("/import/volunteers/apply")
+async def apply_volunteers_import(
+    payload: VolunteersApplyRequest,
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    import_merge: ImportMergeService = Depends(get_m2_import_merge_service),
+) -> dict[str, Any]:
+    return import_merge.apply_volunteers(
+        payload.preview_id,
+        payload.resolutions,
+        payload.split_group_ids,
     )
