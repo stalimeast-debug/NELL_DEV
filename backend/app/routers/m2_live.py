@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
 
 from app.dependencies import get_m2_live_service, require_roles
 from app.domain.models import Role, UserContext
@@ -98,3 +98,51 @@ async def withdraw_my_application(
     service: M2LiveService = Depends(get_m2_live_service),
 ) -> dict[str, Any]:
     return service.withdraw_my_application(user)
+
+
+@router.get("/notifications")
+async def list_notifications(
+    unread_only: bool = Query(default=False),
+    limit: int = Query(default=50),
+    user: UserContext = Depends(
+        require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
+    ),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.list_notifications(user, unread_only=unread_only, limit=limit)
+
+
+@router.post("/notifications/read-all")
+async def mark_all_notifications_read(
+    user: UserContext = Depends(
+        require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
+    ),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.mark_all_notifications_read(user)
+
+
+@router.post("/notifications/{notification_id}/read")
+async def mark_notification_read(
+    notification_id: int,
+    user: UserContext = Depends(
+        require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
+    ),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.mark_notification_read(notification_id, user)
+
+
+@router.get("/events/log")
+async def list_event_log(
+    event_type: Optional[str] = Query(default=None),
+    shift_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=100),
+    _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
+    service: M2LiveService = Depends(get_m2_live_service),
+) -> dict[str, Any]:
+    return service.list_event_log(
+        event_type=event_type,
+        shift_id=shift_id,
+        limit=limit,
+    )

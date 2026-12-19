@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import concurrent.futures
 from contextlib import contextmanager
 from pathlib import Path
@@ -454,5 +455,187 @@ def test_availability_update_walk_in_claim_and_withdraw(tmp_path: Path) -> None:
         assert wd.json()["withdrawn"] is True
         assert repo.get_volunteer(walk_id) is None
         assert client.get("/api/v1/auth/me", headers=_auth(walk_token)).status_code == 401
+
+
+def test_notifications_idor_event_log_rbac_and_ast(tmp_path: Path) -> None:
+    db_file = tmp_path / "notifs.db"
+    with _wired_client(db_file) as (client, repo, live_store):
+        org_token = _login(client, "organizer", "organizer123")
+        coord_token = _login(client, "coordinator", "coordinator123")
+        vol1_token = _login(client, "volunteer", "volunteer123")  # v_001
+
+        # Create a session for volunteer v_008
+        vol8_token = "tok-v008-test"
+        repo.save_session(
+            vol8_token,
+            UserContext(
+                id="volunteer:v_008",
+                display_name="Cristina Moraru",
+                role=Role.VOLUNTEER,
+                volunteer_id="v_008",
+            ),
+        )
+
+        # Trigger swap on T05 (v_004 out, v_008 in) -> notifies organizer, v_004, v_008
+        sw = client.post(
+            "/api/v1/shifts/T05/swap",
+            headers=_auth(coord_token),
+            json={"out_volunteer_id": "v_004", "in_volunteer_id": "v_008", "reason": "sick"},
+        )
+        assert sw.status_code == 200
+
+        # v_008 sees 1 unread notification
+        n8_res = client.get("/api/v1/notifications", headers=_auth(vol8_token))
+        assert n8_res.status_code == 200
+        _assert_zero_pii(n8_res.text)
+        assert n8_res.json()["unread_count"] == 1
+        n8_id = n8_res.json()["items"][0]["id"]
+
+        # IDOR: v_001 cannot mark v_008's notification read -> 404 NOT_FOUND
+        idor = client.post(f"/api/v1/notifications/{n8_id}/read", headers=_auth(vol1_token))
+        assert idor.status_code == 404
+        assert idor.json()["error"]["code"] == "NOT_FOUND"
+
+        # v_008 marks own notification read -> 200, unread_count drops to 0
+        own_read = client.post(f"/api/v1/notifications/{n8_id}/read", headers=_auth(vol8_token))
+        assert own_read.status_code == 200
+        assert own_read.json()["is_read"] is True
+        assert (
+            client.get("/api/v1/notifications", headers=_auth(vol8_token)).json()["unread_count"]
+            == 0
+        )
+
+        # Organizer read-all marks organizer notifications read without touching volunteer scope
+        org_n_before = client.get("/api/v1/notifications", headers=_auth(org_token))
+        assert org_n_before.status_code == 200
+        _assert_zero_pii(org_n_before.text)
+        assert org_n_before.json()["unread_count"] >= 1
+        read_all = client.post("/api/v1/notifications/read-all", headers=_auth(org_token))
+        assert read_all.status_code == 200
+        assert read_all.json()["updated_count"] >= 1
+        assert (
+            client.get("/api/v1/notifications", headers=_auth(org_token)).json()["unread_count"]
+            == 0
+        )
+
+        # events/log: organizer allowed (zero PII), coordinator & volunteer forbidden (403)
+        for tok in (coord_token, vol1_token):
+            assert client.get("/api/v1/events/log", headers=_auth(tok)).status_code == 403
+
+        el_res = client.get(
+            "/api/v1/events/log",
+            params={"event_type": "quick_swap", "shift_id": "T05"},
+            headers=_auth(org_token),
+        )
+        assert el_res.status_code == 200
+        _assert_zero_pii(el_res.text)
+        assert el_res.json()["total"] == 1
+        assert el_res.json()["items"][0]["shift_id"] == "T05"
+
+    # AST boundary checks for m2_live package & router
+    app_dir = Path(__file__).resolve().parent.parent / "app"
+    for py_file in (app_dir / "m2_live").rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".", 1)[0] not in {"fastapi", "starlette"}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert node.module.split(".", 1)[0] not in {"fastapi", "starlette"}
+
+    router_file = app_dir / "routers" / "m2_live.py"
+    rtree = ast.parse(router_file.read_text(encoding="utf-8"), filename=str(router_file))
+    for node in ast.walk(rtree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith("app.repositories")
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith("app.repositories")
+
+
+def test_defensive_compatibility_with_organizer_optional_columns(tmp_path: Path) -> None:
+    """Verify M2 Live works identically when m2_organizer optional columns exist."""
+    db_file = tmp_path / "compat_cols.db"
+    repo = SQLiteRepository(db_path=db_file, seed_fixtures_if_empty=True)
+    with repo._transaction():
+        repo._conn.execute("ALTER TABLE shifts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        repo._conn.execute("ALTER TABLE shifts ADD COLUMN source TEXT NOT NULL DEFAULT 'csv'")
+        repo._conn.execute("ALTER TABLE volunteers ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        repo._conn.execute("ALTER TABLE volunteers ADD COLUMN source TEXT NOT NULL DEFAULT 'csv'")
+        repo._conn.execute(
+            "ALTER TABLE volunteers ADD COLUMN availability_source TEXT NOT NULL DEFAULT 'csv'"
+        )
+        # Mark T01 and v_009 archived so M2 Live filters them out
+        repo._conn.execute("UPDATE shifts SET archived = 1 WHERE id = 'T01'")
+        repo._conn.execute("UPDATE volunteers SET archived = 1 WHERE id = 'v_009'")
+
+    scheduler = SchedulerService(repo)
+    live_store = M2LiveStore(repo)
+    live_svc = M2LiveService(live_store, scheduler)
+    security = SecurityService(repo)
+
+    app.dependency_overrides[get_security_service] = lambda: security
+    app.dependency_overrides[get_scheduler_service] = lambda: scheduler
+    app.dependency_overrides[get_m2_live_service] = lambda: live_svc
+
+    try:
+        assert live_store.has_shifts_archived is True
+        assert live_store.has_volunteers_archived is True
+        assert live_store.has_volunteers_source is True
+        assert live_store.has_volunteers_availability_source is True
+        assert live_store.get_shift("T01") is None
+        assert live_store.get_volunteer("v_009") is None
+
+        client = TestClient(app)
+        apply_res = client.post(
+            "/api/v1/volunteers/apply",
+            json={
+                "full_name": "Compat Walkin",
+                "email": "compat.walkin@example.md",
+                "availability_slots": [
+                    {"day": "sat", "start_time": "08:00", "end_time": "16:00"}
+                ],
+            },
+        )
+        assert apply_res.status_code == 201, apply_res.text
+        vid = apply_res.json()["volunteer_id"]
+        tok = apply_res.json()["token"]
+
+        row = repo._conn.execute(
+            "SELECT source, availability_source, archived FROM volunteers WHERE id = ?",
+            (vid,),
+        ).fetchone()
+        assert (row["source"], row["availability_source"], row["archived"]) == (
+            "walk_in",
+            "manual",
+            0,
+        )
+
+        # Updating availability keeps availability_source='manual'
+        up = client.put(
+            "/api/v1/volunteer/me/availability",
+            headers=_auth(tok),
+            json={
+                "availability_slots": [
+                    {"day": "sun", "start_time": "09:00", "end_time": "17:00"}
+                ]
+            },
+        )
+        assert up.status_code == 200
+
+        # Withdraw archives row instead of hard-deleting when archived column exists
+        wd = client.delete("/api/v1/volunteer/me/application", headers=_auth(tok))
+        assert wd.status_code == 200
+        assert wd.json()["archived"] is True
+        row_after = repo._conn.execute(
+            "SELECT archived FROM volunteers WHERE id = ?",
+            (vid,),
+        ).fetchone()
+        assert row_after is not None and row_after["archived"] == 1
+        assert live_store.get_volunteer(vid) is None
+    finally:
+        app.dependency_overrides.clear()
+        repo.close()
+
 
 
