@@ -1,17 +1,26 @@
-"""M0.1 regression adapter; app code must never import mock_state.
+"""Pytest session isolation and M0.1 regression adapter.
 
-Registers in-memory `app.store` and `app.store.mock_state` shims in sys.modules
-so the unmodified M0.1 test suite (`tests/test_m0_contract.py`) continues to
-resolve its original imports after `backend/app/store/` was removed in M0.2.
+Sets VOLUNTEER_DB_PATH=":memory:" before importing app.dependencies so automated
+tests never read or mutate backend/data/event.db. Also registers in-memory
+`app.store` and `app.store.mock_state` shims in sys.modules so the unmodified
+M0.1 contract suite (`tests/test_m0_contract.py`) continues to resolve its
+original imports after `backend/app/store/` was removed in M0.2.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import types
+from typing import Iterator
 
-from app.dependencies import get_repository
-from app.domain.models import Assignment, Shift, Volunteer
+import pytest
+
+# Must run before importing app.dependencies / app.main so pytest is strictly isolated.
+os.environ["VOLUNTEER_DB_PATH"] = ":memory:"
+
+from app.dependencies import close_repository, get_repository  # noqa: E402
+from app.domain.models import Assignment, Shift, Volunteer  # noqa: E402
 
 
 class _LegacyStoreAdapter:
@@ -44,3 +53,9 @@ def _install_legacy_mock_state_shim() -> None:
 
 
 _install_legacy_mock_state_shim()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _close_default_repository_after_session() -> Iterator[None]:
+    yield
+    close_repository()
