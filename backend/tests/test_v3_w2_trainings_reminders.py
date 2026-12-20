@@ -7,6 +7,7 @@ tracking & check-in lock, notification categories/filters/staffing alerts, and A
 from __future__ import annotations
 
 import ast
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -39,6 +40,7 @@ from app.v3_accounts.service import V3AccountsService
 from app.v3_accounts.store import V3AccountsStore
 from app.v3_events.service import V3EventsService
 from app.v3_events.store import V3EventsStore
+from app.v3_trainings.schemas import validate_training_content
 from app.v3_trainings.service import V3TrainingsService
 from app.v3_trainings.store import STARTER_TRAINING_ID, V3TrainingsStore
 
@@ -587,6 +589,118 @@ def test_staffing_alerts_on_full_signup_and_uncovered_drop(tmp_path: Path) -> No
                 n["shift_id"] == "T14" and "uncovered" in n["title"].lower()
                 for n in res.json()["items"]
             )
+
+
+def test_starter_training_fresh_seed_content_and_scoring(tmp_path: Path) -> None:
+    with _wired_trainings_client(tmp_path / "starter_fresh.db") as (client, *_):
+        vol_tok = _login(client, "volunteer", "volunteer123")
+        detail_res = client.get(f"/api/v1/trainings/{STARTER_TRAINING_ID}")
+        assert detail_res.status_code == 200, detail_res.text
+        content = detail_res.json()["content"]
+        validated = validate_training_content(content)
+        assert len(validated["cards"]) == 5
+        assert len(validated["quiz"]) == 6
+
+        quiz_answers: dict[str, int] = {}
+        for item in validated["quiz"]:
+            assert len(item["options"]) == 3
+            assert all(opt.strip() for opt in item["options"])
+            assert 0 <= item["correct_index"] < len(item["options"])
+            quiz_answers[item["id"]] = item["correct_index"]
+
+        complete_res = client.post(
+            f"/api/v1/trainings/{STARTER_TRAINING_ID}/complete",
+            headers=_auth(vol_tok),
+            json={"quiz_answers": quiz_answers, "show_badge": False},
+        )
+        assert complete_res.status_code == 200, complete_res.text
+        body = complete_res.json()
+        assert body["quiz_score"] == 6
+        assert body["quiz_total"] == 6
+
+
+def test_starter_training_legacy_row_upgrades_idempotently(tmp_path: Path) -> None:
+    db_path = tmp_path / "starter_legacy.db"
+    legacy_content = {
+        "schema_version": 1,
+        "summary": "Legacy summary",
+        "cards": [
+            {"id": "card_1", "title": "Old 1", "body_md": "Legacy body 1."},
+            {"id": "card_2", "title": "Old 2", "body_md": "Legacy body 2."},
+        ],
+        "quiz": [
+            {
+                "id": "q_1",
+                "question": "Legacy question?",
+                "options": ["Yes", "No"],
+                "correct_index": 0,
+            }
+        ],
+    }
+
+    with _wired_trainings_client(db_path) as (_client, repo, *_):
+        repo._conn.execute(
+            "UPDATE trainings SET content_json = ?, author_account_id = 'acc_demo_admin', status = 'published' "
+            "WHERE id = ?",
+            (json.dumps(legacy_content), STARTER_TRAINING_ID),
+        )
+        repo._conn.commit()
+
+    with _wired_trainings_client(db_path) as (client, *_):
+        res = client.get(f"/api/v1/trainings/{STARTER_TRAINING_ID}")
+        assert res.status_code == 200, res.text
+        content = res.json()["content"]
+        assert len(content["cards"]) == 5
+        assert len(content["quiz"]) == 6
+
+
+def test_starter_training_customized_row_not_overwritten(tmp_path: Path) -> None:
+    # (a) Admin-edited row with >= 2 quiz items keeps custom content
+    db_multi_quiz = tmp_path / "starter_custom_quiz.db"
+    custom_two_quiz = _valid_content()
+    with _wired_trainings_client(db_multi_quiz) as (_client, repo, *_):
+        repo._conn.execute(
+            "UPDATE trainings SET content_json = ?, author_account_id = 'acc_demo_admin', status = 'published' "
+            "WHERE id = ?",
+            (json.dumps(custom_two_quiz), STARTER_TRAINING_ID),
+        )
+        repo._conn.commit()
+
+    with _wired_trainings_client(db_multi_quiz) as (client, *_):
+        res = client.get(f"/api/v1/trainings/{STARTER_TRAINING_ID}")
+        assert res.status_code == 200, res.text
+        content = res.json()["content"]
+        assert content["summary"] == custom_two_quiz["summary"]
+        assert len(content["cards"]) == 1
+        assert len(content["quiz"]) == 2
+
+    # (b) Custom author with <= 1 quiz item keeps custom content
+    db_custom_author = tmp_path / "starter_custom_author.db"
+    custom_one_quiz = _valid_content(
+        quiz=[
+            {
+                "id": "q1",
+                "question": "Custom author question?",
+                "options": ["Keep", "Drop"],
+                "correct_index": 0,
+            }
+        ]
+    )
+    with _wired_trainings_client(db_custom_author) as (_client, repo, *_):
+        repo._conn.execute(
+            "UPDATE trainings SET content_json = ?, author_account_id = 'acc_custom_admin', status = 'published' "
+            "WHERE id = ?",
+            (json.dumps(custom_one_quiz), STARTER_TRAINING_ID),
+        )
+        repo._conn.commit()
+
+    with _wired_trainings_client(db_custom_author) as (client, *_):
+        res = client.get(f"/api/v1/trainings/{STARTER_TRAINING_ID}")
+        assert res.status_code == 200, res.text
+        content = res.json()["content"]
+        assert content["summary"] == custom_one_quiz["summary"]
+        assert len(content["cards"]) == 1
+        assert len(content["quiz"]) == 1
 
 
 def test_trainings_and_m2_live_ast_purity() -> None:

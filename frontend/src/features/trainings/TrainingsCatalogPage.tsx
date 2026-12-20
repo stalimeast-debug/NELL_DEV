@@ -13,6 +13,11 @@ import {
 } from "lucide-react";
 import { listTrainings } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
+import {
+  formatCategoryLabel,
+  normalizeCategoryValue,
+  TRAINING_CATEGORIES,
+} from "../../shared/constants/categories";
 import type { TrainingStatus, TrainingSummary } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -96,12 +101,28 @@ export function TrainingsCatalogPage() {
   }, [load]);
 
   const categories = useMemo(() => {
-    const set = new Set<string>();
+    const known = new Set<string>(TRAINING_CATEGORIES.map((c) => c.value));
+    const options = TRAINING_CATEGORIES.map((c) => ({
+      value: c.value,
+      label: c.label,
+    }));
+    const extras = new Map<string, string>();
     for (const t of trainings) {
-      if (t.category) set.add(t.category);
+      const norm = normalizeCategoryValue(t.category);
+      if (norm && !known.has(norm) && !extras.has(norm)) {
+        extras.set(norm, formatCategoryLabel(t.category));
+      }
     }
-    if (categoryFilter) set.add(categoryFilter);
-    return Array.from(set).sort();
+    const activeNorm = normalizeCategoryValue(categoryFilter);
+    if (activeNorm && !known.has(activeNorm) && !extras.has(activeNorm)) {
+      extras.set(activeNorm, formatCategoryLabel(categoryFilter));
+    }
+    return [
+      ...options,
+      ...Array.from(extras.entries())
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([value, label]) => ({ value, label })),
+    ];
   }, [trainings, categoryFilter]);
 
   return (
@@ -158,13 +179,13 @@ export function TrainingsCatalogPage() {
             <Select
               id="trainings-category-filter"
               aria-label="Filter by category"
-              value={categoryFilter}
+              value={normalizeCategoryValue(categoryFilter)}
               onChange={(e) => setCategoryFilter(e.target.value)}
             >
               <option value="">All categories</option>
               {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
                 </option>
               ))}
             </Select>
@@ -250,7 +271,7 @@ export function TrainingsCatalogPage() {
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text)]">
-                      {item.category}
+                      {formatCategoryLabel(item.category)}
                     </span>
                     {item.status !== "published" && (
                       <span

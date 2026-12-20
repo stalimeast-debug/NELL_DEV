@@ -20,6 +20,13 @@ import {
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
 import { useActiveEvent } from "../../shared/auth/EventContext";
+import {
+  DEFAULT_EVENT_COVER_URL,
+  EVENT_CATEGORIES,
+  formatCategoryLabel,
+  normalizeCategoryValue,
+  resolveEventCoverUrl,
+} from "../../shared/constants/categories";
 import type {
   DayCode,
   EventStatus,
@@ -100,7 +107,9 @@ export function EventsCatalogPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
-  const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({});
+  const [coverFailures, setCoverFailures] = useState<
+    Record<string, 1 | 2 | undefined>
+  >({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -172,6 +181,31 @@ export function EventsCatalogPage() {
       beginnerOnly ||
       (canManage && statusFilter)
   );
+
+  const eventCategoryOptions = useMemo(() => {
+    const options = EVENT_CATEGORIES.map((c) => ({
+      value: c.value,
+      label: c.label,
+    }));
+    const known = new Set(options.map((c) => c.value));
+    const extras = new Map<string, string>();
+    for (const ev of events) {
+      const norm = normalizeCategoryValue(ev.category);
+      if (norm && !known.has(norm) && !extras.has(norm)) {
+        extras.set(norm, formatCategoryLabel(ev.category));
+      }
+    }
+    const activeNorm = normalizeCategoryValue(category);
+    if (activeNorm && !known.has(activeNorm) && !extras.has(activeNorm)) {
+      extras.set(activeNorm, formatCategoryLabel(category));
+    }
+    return [
+      ...options,
+      ...Array.from(extras.entries())
+        .sort((a, b) => a[1].localeCompare(b[1]))
+        .map(([value, label]) => ({ value, label })),
+    ];
+  }, [events, category]);
 
   const publishedCount = useMemo(
     () => events.filter((e) => e.status === "published").length,
@@ -396,14 +430,19 @@ export function EventsCatalogPage() {
               />
             </div>
             <div>
-              <TextInput
+              <SelectField
                 id="events-category"
                 label="Category"
-                type="text"
-                value={category}
+                value={normalizeCategoryValue(category)}
                 onChange={(e) => setCategory(e.target.value)}
-                placeholder="e.g. Festival, Tech"
-              />
+              >
+                <option value="">All categories</option>
+                {eventCategoryOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </SelectField>
             </div>
             <div>
               <TextInput
@@ -415,6 +454,43 @@ export function EventsCatalogPage() {
                 placeholder="e.g. Registration, Logistics"
               />
             </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Quick filter by category"
+            className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3"
+          >
+            <button
+              type="button"
+              aria-pressed={normalizeCategoryValue(category) === ""}
+              onClick={() => setCategory("")}
+              className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] sm:min-h-[36px] ${
+                normalizeCategoryValue(category) === ""
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+              }`}
+            >
+              All
+            </button>
+            {EVENT_CATEGORIES.map((cat) => {
+              const selected = normalizeCategoryValue(category) === cat.value;
+              return (
+                <button
+                  key={cat.value}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setCategory(selected ? "" : cat.value)}
+                  className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] sm:min-h-[36px] ${
+                    selected
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-end gap-2.5">
@@ -581,9 +657,20 @@ export function EventsCatalogPage() {
                 );
                 const missingFields = event.missing_fields ?? [];
 
-                const coverUrl = event.cover_image_url?.trim() || "";
-                const coverKey = `${event.id}:${coverUrl}`;
-                const showCover = Boolean(coverUrl && !brokenCovers[coverKey]);
+                const primaryCoverUrl = resolveEventCoverUrl(
+                  event.cover_image_url,
+                  event.category
+                );
+                const coverKey = `${event.id}:${primaryCoverUrl}`;
+                const failStage: 0 | 1 | 2 = coverFailures[coverKey] ?? 0;
+                const coverUrl =
+                  failStage === 0
+                    ? primaryCoverUrl
+                    : failStage === 1 &&
+                      primaryCoverUrl !== DEFAULT_EVENT_COVER_URL
+                    ? DEFAULT_EVENT_COVER_URL
+                    : "";
+                const showCover = Boolean(coverUrl && failStage < 2);
 
                 return (
                   <Card
@@ -600,9 +687,13 @@ export function EventsCatalogPage() {
                           loading="lazy"
                           className="h-full w-full object-cover"
                           onError={() =>
-                            setBrokenCovers((prev) => ({
+                            setCoverFailures((prev) => ({
                               ...prev,
-                              [coverKey]: true,
+                              [coverKey]:
+                                prev[coverKey] === 1 ||
+                                primaryCoverUrl === DEFAULT_EVENT_COVER_URL
+                                  ? 2
+                                  : 1,
                             }))
                           }
                         />
@@ -632,7 +723,7 @@ export function EventsCatalogPage() {
                         )}
                         {event.category && (
                           <StatusBadge tone="neutral">
-                            {event.category}
+                            {formatCategoryLabel(event.category)}
                           </StatusBadge>
                         )}
                       </div>

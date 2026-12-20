@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="Charity drive cover illustration">
+  <defs>
+    <linearGradient id="char-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#16352b"/>
+      <stop offset="65%" stop-color="#1f473a"/>
+      <stop offset="100%" stop-color="#2f6150"/>
+    </linearGradient>
+    <radialGradient id="char-hearth" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#d99b43" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#d99b43" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#char-bg)"/>
+  <rect width="1200" height="675" fill="url(#char-hearth)"/>
+  <!-- Concentric dashed warmth rings -->
+  <circle cx="600" cy="340" r="275" fill="none" stroke="#e7decb" stroke-opacity="0.18" stroke-width="2" stroke-dasharray="10 12"/>
+  <circle cx="600" cy="340" r="210" fill="none" stroke="#d99b43" stroke-opacity="0.34" stroke-width="2"/>
+  <circle cx="600" cy="340" r="148" fill="#d99b43" fill-opacity="0.18"/>
+  <!-- Sheltering spruce arches -->
+  <path d="M180 600 L180 390 A170 170 0 0 1 520 390 L520 600 Z" fill="#16352b" fill-opacity="0.62"/>
+  <path d="M680 600 L680 390 A170 170 0 0 1 1020 390 L1020 600 Z" fill="#16352b" fill-opacity="0.62"/>
+  <!-- Central warm heart & lantern emblem -->
+  <g transform="translate(600,335)">
+    <circle cx="0" cy="0" r="96" fill="#f3ece0"/>
+    <path d="M0 44 C-10 34 -56 4 -56 -24 A28 28 0 0 1 -2 -36 L0 -32 L2 -36 A28 28 0 0 1 56 -24 C56 4 10 34 0 44 Z" fill="#d99b43"/>
+    <circle cx="0" cy="-4" r="10" fill="#f3ece0" fill-opacity="0.88"/>
+  </g>
+  <!-- Intertwined ribbon arcs -->
+  <path d="M120 520 Q360 445 600 500 T1080 490" fill="none" stroke="#e7decb" stroke-opacity="0.45" stroke-width="3"/>
+  <path d="M120 552 Q360 482 600 532 T1080 522" fill="none" stroke="#d99b43" stroke-opacity="0.62" stroke-width="2.5"/>
+  <!-- Pine silhouettes -->
+  <g fill="#122b23">
+    <polygon points="62,595 104,430 146,595"/><polygon points="72,535 104,408 136,535"/>
+    <polygon points="1054,595 1096,430 1138,595"/><polygon points="1064,535 1096,408 1128,535"/>
+  </g>
+  <!-- Soft snow dots -->
+  <g fill="#f3ece0" fill-opacity="0.65">
+    <circle cx="156" cy="116" r="2.5"/><circle cx="298" cy="168" r="2"/><circle cx="432" cy="94" r="2.8"/>
+    <circle cx="768" cy="108" r="2.5"/><circle cx="912" cy="162" r="2.2"/><circle cx="1048" cy="112" r="3"/>
+    <circle cx="242" cy="284" r="2"/><circle cx="958" cy="272" r="2.2"/>
+  </g>
+  <!-- Cream ground band -->
+  <path d="M0 590 Q340 556 640 592 T1200 578 L1200 675 L0 675 Z" fill="#f3ece0"/>
+  <path d="M0 622 Q420 596 820 624 T1200 612 L1200 675 L0 675 Z" fill="#e7decb"/>
+  <line x1="72" y1="642" x2="1128" y2="642" stroke="#1f473a" stroke-opacity="0.24" stroke-width="1.5"/>
+</svg>

@@ -261,9 +261,9 @@ export function LoginPage() {
 
   return (
     <PageContainer className="animate-ui-in py-6 md:py-10 md:pb-14">
-      <div className="mx-auto max-w-4xl space-y-8">
+      <div className="mx-auto w-full max-w-4xl space-y-6 sm:space-y-8">
         <div className="flex flex-col items-center gap-4 border-b border-[var(--border)] pb-6 text-center sm:flex-row sm:justify-between sm:text-left">
-          <div className="max-w-lg space-y-2">
+          <div className="min-w-0 max-w-lg space-y-2">
             <h1 className="font-display text-[length:var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
               Sign in to Volunteer Coordinator
             </h1>
@@ -303,7 +303,7 @@ export function LoginPage() {
               </Button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {DEMO_ROLES.map((role) => {
                 const Icon = role.icon;
                 const loadingThis = submittingRole === role.username;
@@ -366,7 +366,11 @@ export function LoginPage() {
             </div>
 
             {demoVolunteers.length > 0 && (
-              <Card variant="subtle" padding="sm" className="max-w-md space-y-2">
+              <Card
+                variant="subtle"
+                padding="sm"
+                className="mx-auto w-full max-w-lg space-y-2"
+              >
                 <Select
                   id="demo-volunteer-picker"
                   label={`Loaded volunteers (${demoVolunteers.length})`}
@@ -387,7 +391,11 @@ export function LoginPage() {
           </section>
         )}
 
-        <Card variant="operate" padding="lg" className="max-w-md space-y-5">
+        <Card
+          variant="operate"
+          padding="lg"
+          className="mx-auto w-full max-w-lg space-y-5"
+        >
           <div
             role="tablist"
             aria-label="Sign-in method"
