@@ -27,3 +27,7 @@ class ComplaintCreateRequest(BaseModel):
 class ComplaintUpdateRequest(BaseModel):
     status: ComplaintStatus
     resolution_note: Optional[str] = None
+
+
+class VolunteerSkillsUpdateRequest(BaseModel):
+    skills: list[str]
