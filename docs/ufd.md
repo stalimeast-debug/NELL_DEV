@@ -251,3 +251,8 @@ flowchart TD
   - Более `10` уникальных навыков, пустая строка, длина `< 2` или `> 40`, управляющие символы или строка только из пунктуации → `422 VALIDATION_ERROR`.
   - Фильтр `?skill=%` или `?skill=_` (или несуществующий навык) → `total: 0, items: []` без wildcard-обхода.
   - Ответ `coordinator` на `GET /api/v1/volunteers?skill=...` физически не содержит ключ `pii` (`email`/`phone`/`age`).
+
+### `UC-34` — Социальные ссылки мероприятий, штаба, админов и волонтёров (`feat/v5-social-links`, branch-local)
+- **Публичные ссылки мероприятий:** `admin` и назначенный `organizer` редактируют опциональные `website`/`instagram`/`facebook`/`linkedin`/`telegram` (`https://` only) в `EventEditorModal`. Отображаются на `/events/:id` через `SocialLinksRow` (`rel="noopener noreferrer"`), а в каталоге `/events` показывается компактный бейдж количества ссылок.
+- **Публичные ссылки штаба и админов:** `admin`, `organizer` и `coordinator` редактируют свои ссылки через `EditMyProfileModal` (`PATCH /api/v1/staff/me/profile`); также доступно админу в `AccountCrudModal` для любой роли. Публично читаются на `/staff/:accountId` (аккаунты волонтёров остаются `404 ACCOUNT_NOT_FOUND`).
+- **Приватные ссылки волонтёров:** волонтёр управляет своими ссылками в блоке `My Social Links` на `/my-schedule` (`PUT /api/v1/volunteer/me/social-links`). Ссылки видны только самому волонтёру, назначенному `organizer` и `admin` в досье; полностью скрыты из `/schedule`, координаторских экранов, `/staff/:accountId` и peer-досье.

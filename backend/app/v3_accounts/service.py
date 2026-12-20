@@ -32,6 +32,7 @@ from app.v3_accounts.errors import (
 )
 from app.v3_accounts.schemas import AccountCreateRequest, AccountUpdateRequest
 from app.v3_accounts.store import V3AccountsStore, hash_password
+from app.v3_maps_profiles.social_links import validate_social_links
 
 MAX_IMPORT_ROWS = 5000
 MIN_PASSWORD_LEN = 6
@@ -145,6 +146,9 @@ class V3AccountsService:
                 experience_tier=payload.experience_tier,
                 is_super_admin=bool(payload.is_super_admin),
                 status="active",
+                social_links_json=json.dumps(
+                    validate_social_links(payload.social_links), sort_keys=True
+                ),
             )
             self._store.link_volunteers_to_accounts_in_tx(reset_unmatched=False)
         if self._email_service is not None and account.get("email_norm"):
@@ -205,6 +209,10 @@ class V3AccountsService:
                 )
             if "experience_tier" in fields_set and payload.experience_tier is not None:
                 updates["experience_tier"] = payload.experience_tier
+            if "social_links" in fields_set:
+                updates["social_links_json"] = json.dumps(
+                    validate_social_links(payload.social_links), sort_keys=True
+                )
             if "email" in fields_set:
                 new_email = normalize_email(payload.email)
                 if new_email:

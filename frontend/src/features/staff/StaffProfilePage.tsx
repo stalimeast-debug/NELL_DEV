@@ -18,6 +18,7 @@ import {
   LoadingState,
   PageContainer,
   PageHeader,
+  SocialLinksRow,
   StatusBadge,
 } from "../../shared/ui";
 import { EditMyProfileModal, isSafeAvatarUrl } from "./EditMyProfileModal";
@@ -33,7 +34,10 @@ export function StaffProfilePage() {
   const { accountId = "" } = useParams<{ accountId: string }>();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const isStaff = user?.role === "organizer" || user?.role === "coordinator";
+  const isStaff =
+    user?.role === "admin" ||
+    user?.role === "organizer" ||
+    user?.role === "coordinator";
 
   const [profile, setProfile] = useState<StaffProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -147,6 +151,7 @@ export function StaffProfilePage() {
                     No bio added yet.
                   </p>
                 )}
+                <SocialLinksRow links={profile.social_links} className="pt-1" />
                 <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>Public profile · Zero private contact details</span>
@@ -243,6 +248,9 @@ export function StaffProfilePage() {
             profile && profile.role === user?.role ? profile.avatar_url : ""
           }
           initialBio={profile && profile.role === user?.role ? profile.bio : ""}
+          initialSocialLinks={
+            profile && profile.role === user?.role ? profile.social_links : null
+          }
           onClose={() => setEditOpen(false)}
           onSaved={(updated) => {
             setAvatarFailed(false);
