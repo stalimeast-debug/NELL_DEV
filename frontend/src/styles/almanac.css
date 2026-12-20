@@ -1,0 +1,211 @@
+/* ==========================================================================
+   ALMANAC RECIPES — Opt-in visual motifs (masthead, ticket stub, ledger)
+   ========================================================================== */
+
+/* Fixed-height architectural masthead — zero layout shift across routes */
+.almanac-masthead {
+  height: var(--masthead-h-mobile);
+  background-color: var(--masthead-bg);
+  color: var(--masthead-fg);
+  border-bottom: 1px solid var(--masthead-border);
+}
+
+@media (min-width: 768px) {
+  .almanac-masthead {
+    height: var(--masthead-h-desktop);
+  }
+}
+
+/* Full-height masthead nav link with flush bottom editorial indicator */
+.almanac-nav-link {
+  position: relative;
+  display: inline-flex;
+  height: 100%;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--masthead-muted);
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+.almanac-nav-link:hover {
+  color: var(--masthead-fg);
+}
+
+.almanac-nav-link:focus-visible {
+  outline: 2px solid var(--focus-ring-hero);
+  outline-offset: -4px;
+  border-radius: var(--radius-xs);
+}
+
+.almanac-nav-link[aria-current="page"] {
+  color: var(--masthead-fg);
+}
+
+.almanac-nav-link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.625rem;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--masthead-accent);
+  border-radius: 2px 2px 0 0;
+}
+
+/* Ticket-stub perforated divider with aligned semicircular side notches */
+.ticket-divider {
+  position: relative;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.ticket-divider::before,
+.ticket-divider::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--bg);
+}
+
+.ticket-divider::before {
+  left: -28px;
+}
+
+.ticket-divider::after {
+  right: -28px;
+}
+
+@media (min-width: 640px) {
+  .ticket-divider::before {
+    left: -32px;
+  }
+
+  .ticket-divider::after {
+    right: -32px;
+  }
+}
+
+/* Clean 2-col mobile / 4-col desktop summary ledger bar */
+.almanac-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  overflow: hidden;
+}
+
+.almanac-ledger > * {
+  border-style: solid;
+  border-width: 0;
+  border-color: var(--border);
+}
+
+.almanac-ledger > *:nth-child(even) {
+  border-left-width: 1px;
+}
+
+.almanac-ledger > *:nth-child(n + 3) {
+  border-top-width: 1px;
+}
+
+@media (min-width: 640px) {
+  .almanac-ledger {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .almanac-ledger > *:nth-child(even) {
+    border-left-width: 0;
+  }
+
+  .almanac-ledger > *:nth-child(n + 3) {
+    border-top-width: 0;
+  }
+
+  .almanac-ledger > * + * {
+    border-left-width: 1px;
+  }
+}
+
+/* Motion keyframes */
+@keyframes ui-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes mascot-bob {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(1.05) rotate(-3deg);
+  }
+  65% {
+    transform: scale(1.05) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.animate-ui-in {
+  animation: ui-fade-up 200ms var(--ease-out) both;
+}
+
+.animate-mascot-float {
+  animation: mascot-float 3.8s ease-in-out infinite;
+}
+
+.animate-mascot-bob {
+  animation: mascot-bob 360ms var(--ease-out) both;
+}
+
+@keyframes ui-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-line {
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 25%,
+    var(--border) 50%,
+    var(--surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: ui-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ui-in,
+  .animate-mascot-float,
+  .animate-mascot-bob,
+  .skeleton-line {
+    animation: none;
+  }
+}
