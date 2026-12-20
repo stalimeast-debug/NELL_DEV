@@ -1,16 +1,15 @@
-# Requirements — Volunteer Event Coordinator (As-Is V3 Waves 1–2 & Target Wave 3)
+# Requirements — Volunteer Event Coordinator (As-Is V3 Complete — Waves 1–3 @ `main` `2da40fe`)
 
-Документ фиксирует текущие требования и реальный статус реализации на базе `main` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волна 1** и **V3 Волна 2** + фиксы аудита стыков), а также оставшуюся волну **V3 Волна 3** (контракты `10..12` в `docs/contracts/`).
+Документ фиксирует актуальные требования и фактический статус реализации на базе `main @ 2da40fe` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волны 1–3** — PR #7–#15, `19` таблиц SQLite, `85` OpenAPI-операций, `113 passed` тестов бэкенда, `2406` модулей фронтенда, `python3 start.py --check` прошёл).
 
 ---
 
 ## 1. Назначение и принцип итеративного развития
 
-- **Текущая база (As-Is @ `main`):**
-  - **M1 + M2 (BE + FE) и V3 Волны 1–2 (BE + FE)** интегрированы в `main`: парсер CSV + `Disponibilitate`, MRV-распределитель, `SQLiteRepository` (`backend/data/event.db`), мульти-ивент (`evt_default`), 4 роли с `admin` (**Вариант A**), устав и анонимные жалобы, кросс-ивент досье и сертификат, добровольные анонимные обучалки, 72ч/24ч уведомления (включая `all_events=true`).
-  - **M2 Frontend Upgrade** подключён к M2-бэкенду без правки дизайн-слоя `index.css` и `shared/ui/*`.
-- **Целевая эволюция (V3 — Волна 3):** карты Google Maps `output=embed` + офлайн-fallback (`v3_maps_profiles`), публичные профили персонала, P2P-биржа замен поверх Quick Swap и ежедневная головоломка Zip + отключаемый онбординг-гид (`v3_community`).
-- **Главное правило совместимости:** все изменения `/api/v1` выполняются **строго аддитивно** — существующие M0/M1/M2 маршруты (см. [api-contract.md](./api-contract.md)) работают на прозрачном ивенте по умолчанию (`evt_default`) без ломки чеклиста менторов.
+- **Текущая база (As-Is @ `main` `2da40fe`):**
+  - **M1 + M2 (BE + FE) и V3 Волны 1–3 (BE + FE)** полностью интегрированы в `main`: парсер CSV + `Disponibilitate`, MRV-распределитель, `SQLiteRepository` (`backend/data/event.db`), мульти-ивент (`evt_default`), 4 роли с `admin` (**Вариант A**), устав и анонимные жалобы, кросс-ивент досье и сертификат, добровольные анонимные обучалки, 72ч/24ч уведомления (включая `all_events=true`), карты Google Maps `output=embed` + офлайн-fallback (`v3_maps_profiles`), публичные профили персонала, P2P-биржа замен поверх Quick Swap и ежедневная головоломка Zip + отключаемый онбординг-гид (`v3_community`).
+  - **M2 Frontend Upgrade** и **V3 FE Waves 1–3** подключены к бэкенду без правки дизайн-слоя `index.css` и визуальных примитивов `shared/ui/*`.
+- **Главное правило совместимости:** все изменения `/api/v1` выполнены **строго аддитивно** — существующие M0/M1/M2 маршруты (см. [api-contract.md](./api-contract.md)) работают на прозрачном ивенте по умолчанию (`evt_default`) без ломки чеклиста менторов.
 
 ---
 
@@ -40,9 +39,9 @@
 
 ---
 
-## 3. Текущие требования — As-Is (M1 + M2 @ `main` `833303e`)
+## 3. Текущие требования — As-Is (M1 + M2 @ `main` `2da40fe`)
 
-> Легенда: **BE Done** — реализовано и покрыто тестами на `main`; **FE Done** — реализовано в `feat/frontend`; **FE Pending (M2-Upgrade)** — бэкенд готов, подключение UI запланировано в [03-fe-m2-upgrade.md](./contracts/03-fe-m2-upgrade.md).
+> Легенда: **BE Done** — реализовано и покрыто тестами на `main`; **FE Done** — реализовано и собрано на `main`.
 
 ### 3.1. M1 Baseline (50/50 Technical Core)
 
@@ -53,9 +52,9 @@
 | `REQ-M1-03` | Парсинг свободного текста доступности (`Disponibilitate`) | **BE Done** | **FE Done** | Статусы `valid`, `unknown`, `out_of_event`, `empty`, показ `availability_raw` и слотов. |
 | `REQ-M1-04` | Автораспределение (`POST /api/v1/shifts/auto-assign`) с MRV, `min/max`, `uncovered` | **BE Done** | **FE Done** | Выбор `Keep existing` / `Reset & Reassign All`, сводка `uncovered_shift_ids`, баннер недобора. |
 | `REQ-M1-05` | Просмотр смен и фильтры (`GET /api/v1/shifts?day=&post_key=&only_uncovered=`) | **BE Done** | **FE Done** | `ShiftsPage.tsx` + `ShiftCard.tsx` с фильтрами, прогрессом `min/max` и списком назначенных. |
-| `REQ-M1-06` | Ручное назначение, снятие и быстрая замена | **BE Done** | **FE Done** | `CandidatePickerModal.tsx` + `QuickSwapModal.tsx` *(в `feat/m2-fe-upgrade` переходит на атомарный `POST .../swap`)*. |
+| `REQ-M1-06` | Ручное назначение, снятие и быстрая замена | **BE Done** | **FE Done** | `CandidatePickerModal.tsx` + атомарный `QuickSwapModal.tsx` (`POST .../swap`). |
 | `REQ-M1-07` | Мобильный чекин (`present`, `late`, `absent`, `pending`) и пересчёт часов | **BE Done** | **FE Done** | `CheckinShiftsPage.tsx` + `CheckinDetailPage.tsx`: кнопки `>= 50px`, чипы `5/10/15/30/45/60m` + свой ввод, `Reset`, поиск, 3-режимный `QrCheckinModal.tsx`. |
-| `REQ-M1-08` | Ролевая модель (`organizer`, `coordinator`, `volunteer`, `public`) и сессии | **BE Done** | **FE Done** | `LoginPage.tsx` + `AppShell.tsx` *(риск жёсткой привязки `v_001` на бэкенде уже закрыт `Claimable Profile`, подключение UI в `feat/m2-fe-upgrade`)*. |
+| `REQ-M1-08` | Ролевая модель (`admin`, `organizer`, `coordinator`, `volunteer`, `public`) и сессии | **BE Done** | **FE Done** | `LoginPage.tsx` + `AppShell.tsx`, `Claimable Profile`, 4 роли V3. |
 | `REQ-M1-09` | Серверная защита PII (`email`, `all_emails`, `phone`, `age`) | **BE Done** | **FE Done** | Ключ `pii` физически отсутствует для всех кроме `organizer`; SQL `WHERE` при `include_pii_in_search=False` не трогает PII-колонки. |
 | `REQ-M1-10` | Публичное расписание (`GET /api/v1/public/schedule`) | **BE Done** | **FE Done** | Список имён волонтёров в каждой смене, KPI покрытия/часов, фильтры, `Export CSV` (с защитой от formula injection) и `@media print`. |
 | `REQ-M1-11` | Личное расписание волонтёра (`GET /api/v1/volunteer/my-schedule`) | **BE Done** | **FE Done** | `MySchedulePage.tsx`: ближайшая смена, часы, бейджи, QR-пропуск `volcheck:v1:<id>` и сохранение PNG. |
@@ -81,11 +80,11 @@
 | `REQ-M2-14` | Очередь «Требуют внимания» (`Action Required`) | **BE Done** (`m2_organizer`) | **FE Done** (`ActionRequiredTab.tsx`) |
 | `REQ-M2-15` | Живое покрытие (`active_count`, `is_understaffed_live`) и заморозка чекинов | **BE Done** (`m2_organizer`) | **FE Done** (`ShiftsPage.tsx`, `CheckinDetailPage.tsx`) |
 
-> **Статус V3:** Волны 1–2 (`REQ-V3-01`..`REQ-V3-08`) — **BE Done + FE Done** на `main` (включая автопривязку Варианта A во всех 4 точках создания волонтёров, мульти-ивент резолв волонтёров и `all_events=true` для уведомлений). Волна 3 (`REQ-V3-09`..`REQ-V3-12`) — контракты `docs/contracts/10..12` нарезаны и ожидают реализации.
+> **Статус V3:** Все волны **V3 Волны 1–3 (`REQ-V3-01`..`REQ-V3-12`) — BE Done + FE Done** на `main @ 2da40fe` (PR #7–#15), включая автопривязку Варианта A во всех 4 точках создания волонтёров, мульти-ивент резолв волонтёров, `all_events=true` для уведомлений, Google Maps `output=embed` + профили штаба (`v3_maps_profiles`), P2P-биржу замен и ежедневную Zip-головоломку с отключаемым онбординг-гидом (`v3_community`).
 
 ---
 
-## 4. Целевые требования — V3 Multi-Event & 4-Role Platform
+## 4. Требования V3 Multi-Event & 4-Role Platform — реализованы в Волнах 1–3
 
 Принцип приоритизации: **сложные и объёмные идеи не отбрасываются, а упорядочиваются от фундамента к надстройкам** — сначала тяжёлые миграции схемы, ролей и аккаунтов (Волна 1), затем продуктовое ядро доверия, обучения и уведомлений (Волна 2), затем визуально-операционные и комьюнити-расширения (Волна 3).
 
@@ -102,7 +101,7 @@
 | 6 | Игра (как LinkedIn Zip) для волонтёров между ивентами | `REQ-V3-12` | V3 Волна 3 |
 | 7 | Маскот-гид + обучалка для новичков (отключаемый, без помех чекину) | `REQ-V3-12` *(база в `Mascot.tsx`)* | V3 Волна 3 |
 | 8 | Редактирование мероприятия и подсветка незаполненных полей | `REQ-V3-04` | V3 Волна 1 |
-| 9 | Ручной перебор конфликтующих CSV-записей | `REQ-M2-13` | BE готов → `feat/m2-fe-upgrade` |
+| 9 | Ручной перебор конфликтующих CSV-записей | `REQ-M2-13` | M2 (готово) |
 | 10 | Анонимные добровольные обучалки (+ формат для генерации ИИ) | `REQ-V3-07` | V3 Волна 2 |
 | 11 | Фото организаторов и координаторов и инфо о курируемых ивентах | `REQ-V3-10` | V3 Волна 3 |
 | 12 | Разделение **`admin`** и **`organizer`** (изоляция по курируемым ивентам) | `REQ-V3-02` | V3 Волна 1 |
@@ -175,22 +174,22 @@
 | Прямое действие | Обратное / парное действие | Статус |
 | --- | --- | --- |
 | `POST /auth/login` (вход) | `POST /auth/logout` (отзыв токена) | **M1** |
-| `POST /import/shifts` / `volunteers` | Редактирование/удаление (`REQ-M2-01/02`), `POST /event/reset` (`REQ-M2-03`) | **M2 BE** *(FE: M2-Upgrade)* |
-| `POST /shifts/auto-assign` | Повторный запуск с `reset_existing: true` (с заморозкой чекинов в M2) + снятие | **M1/M2 BE** |
+| `POST /import/shifts` / `volunteers` | Редактирование/удаление (`REQ-M2-01/02`), `POST /event/reset` (`REQ-M2-03`) | **M2** |
+| `POST /shifts/auto-assign` | Повторный запуск с `reset_existing: true` (с заморозкой чекинов в M2) + снятие | **M1/M2** |
 | `POST /shifts/{id}/assignments` | `DELETE /shifts/{id}/assignments/{vol_id}` или Quick Swap `A → B` | **M1/M2** |
 | `PUT .../checkin` (`present/late/absent`) | Повторный `PUT .../checkin` со статусом `pending` | **M1** |
-| Самозапись волонтёра (`REQ-M2-07`) | Отказ до чекина (`REQ-M2-08`) | **M2 BE** *(FE: M2-Upgrade)* |
-| Walk-in заявка (`REQ-M2-10`) | Отзыв заявки волонтёром / удаление организатором | **M2 BE** *(FE: M2-Upgrade)* |
-| Доимпорт CSV `merge` (`REQ-M2-13`) | `Preview → Resolve` (`skip/overwrite/merge_fields/create_new`), отмена автосклейки | **M2 BE** *(FE: M2-Upgrade)* |
-| Создание/выдача аккаунта `admin` (`REQ-V3-02`) | Редактирование роли / блокировка `suspended` (и разблокировка) | **V3 Волна 1** |
-| Продвижение гостевой записи в аккаунт (`REQ-V3-02`) | Деактивация аккаунта (`suspended`) без потери истории ивента | **V3 Волна 1** |
-| Запись волонтёра на мероприятие (`REQ-V3-03`) | Отмена записи `DELETE /events/{id}/enroll` (до чекина) | **V3 Волна 1** |
-| Отправка обучалки на модерацию (`REQ-V3-07`) | `approve` / `reject` админом; возврат в `draft` / снятие с публикации | **V3 Волна 2** |
-| Показ бейджа обучалки в досье (`REQ-V3-07`) | Отключение `show_badge: false` (снова полностью анонимно) | **V3 Волна 2** |
-| Подтверждение смены 72ч (`confirmed`) | Отказ (`declined`) / создание заявки на замену (`swap-request`) | **V3 Волна 2** |
-| Подача жалобы (`REQ-V3-05`) | Смена статуса рассмотрения другим `admin` (`open → reviewing → resolved`); *удаление жалоб на `admin` запрещено (append-only)* | **V3 Волна 2** |
-| Публикация заявки в P2P-бирже (`REQ-V3-11`) | Отмена заявки `DELETE /swap-requests/{id}` (до принятия) | **V3 Волна 3** |
-| Открытие онбординг-тура / мини-игры (`REQ-V3-12`) | Пропуск / скрытие тура; сброс текущей сетки головоломки | **V3 Волна 3** |
+| Самозапись волонтёра (`REQ-M2-07`) | Отказ до чекина (`REQ-M2-08`) | **M2** |
+| Walk-in заявка (`REQ-M2-10`) | Отзыв заявки волонтёром / удаление организатором | **M2** |
+| Доимпорт CSV `merge` (`REQ-M2-13`) | `Preview → Resolve` (`skip/overwrite/merge_fields/create_new`), отмена автосклейки | **M2** |
+| Создание/выдача аккаунта `admin` (`REQ-V3-02`) | Редактирование роли / блокировка `suspended` (и разблокировка) | **V3 W1** |
+| Продвижение гостевой записи в аккаунт (`REQ-V3-02`) | Деактивация аккаунта (`suspended`) без потери истории ивента | **V3 W1** |
+| Запись волонтёра на мероприятие (`REQ-V3-03`) | Отмена записи `DELETE /events/{id}/enroll` (до чекина) | **V3 W1** |
+| Отправка обучалки на модерацию (`REQ-V3-07`) | `approve` / `reject` админом; возврат в `draft` / снятие с публикации | **V3 W2** |
+| Показ бейджа обучалки в досье (`REQ-V3-07`) | Отключение `show_badge: false` (снова полностью анонимно) | **V3 W2** |
+| Подтверждение смены 72ч (`confirmed`) | Отказ (`declined`) / создание заявки на замену (`swap-request`) | **V3 W2** |
+| Подача жалобы (`REQ-V3-05`) | Смена статуса рассмотрения другим `admin` (`open → reviewing → resolved`); *удаление жалоб на `admin` запрещено (append-only)* | **V3 W2** |
+| Публикация заявки в P2P-бирже (`REQ-V3-11`) | Отмена заявки `DELETE /swap-requests/{id}` (до принятия) | **V3 W3** |
+| Открытие онбординг-тура / мини-игры (`REQ-V3-12`) | Пропуск / скрытие тура; сброс текущей сетки головоломки | **V3 W3** |
 
 ### Out of Scope и осознанные ограничения
 
@@ -226,12 +225,12 @@
 
 ## 7. Цикл волн и PR
 
-| Фаза / Волна | Ветка (ориентир) | Состав | Изменяет `/api/v1`? |
-| --- | --- | --- | --- |
-| **Phase 0 (финал M2)** | `feat/m2-fe-upgrade` | Подключение готового M2-бэкенда к UI по [03-fe-m2-upgrade.md](./contracts/03-fe-m2-upgrade.md) (без правки `index.css` / `shared/ui/`) → тег `v2.0-stable` + базовый Playwright | Нет |
-| **Phase 1 (Docs Sync)** | `main` *(только `docs/`)* | Синхронизация `requirements.md`, `ufd.md`, `backend-contracts.md`, `api-contract.md` под V3 и **Вариант A** | Документация |
-| **V3 Волна 1 (Фундамент)** | `feat/v3-w1-*` | `REQ-V3-01`..`04`: мульти-ивент (`events`, `evt_default`), 4 роли (`admin`) и `accounts` (**Вариант A** + bulk CSV import + promote), каталог/поиск мероприятий, редактирование карточки и `missing_fields` | Да (аддитивно) |
-| **V3 Волна 2 (Ядро платформы)** | `feat/v3-w2-*` | `REQ-V3-05`..`08`: устав и анонимные жалобы (append-only для `admin`), досье с защитой новичков и сертификат, добровольные анонимные обучалки + модерация + AI-формат, 72ч/24ч уведомления и алерты штаба | Да (аддитивно) |
-| **V3 Волна 3 (UX и комьюнити)** | `feat/v3-w3-*` | `REQ-V3-09`..`12`: Google Maps `iframe` + fallback, фото/профили персонала, P2P-биржа замен, ежедневная Zip-игра + отключаемый онбординг-гид | Да (аддитивно) |
+| Фаза / Волна | Ветка (ориентир) | Состав | Изменяет `/api/v1`? | Статус |
+| --- | --- | --- | --- | --- |
+| **Phase 0 (финал M2)** | `feat/m2-fe-upgrade` | Подключение готового M2-бэкенда к UI (без правки `index.css` / `shared/ui/`) | Нет | **Done (`main`)** |
+| **Phase 1 (Docs Sync)** | `main` *(только `docs/`)* | Синхронизация `requirements.md`, `ufd.md`, `backend-contracts.md`, `api-contract.md` под V3 и **Вариант A** | Документация | **Done (`main`)** |
+| **V3 Волна 1 (Фундамент)** | `feat/v3-w1-*` (PR #7–#9) | `REQ-V3-01`..`04`: мульти-ивент (`events`, `evt_default`), 4 роли (`admin`) и `accounts` (**Вариант A** + bulk CSV import + promote), каталог/поиск мероприятий, редактирование карточки и `missing_fields` | Да (аддитивно) | **Done (`main`)** |
+| **V3 Волна 2 (Ядро платформы)** | `feat/v3-w2-*` (PR #10–#12) | `REQ-V3-05`..`08`: устав и анонимные жалобы (append-only для `admin`), досье с защитой новичков и сертификат, добровольные анонимные обучалки + модерация + AI-формат, 72ч/24ч уведомления и алерты штаба | Да (аддитивно) | **Done (`main`)** |
+| **V3 Волна 3 (UX и комьюнити)** | `feat/v3-w3-*` (PR #13–#15) | `REQ-V3-09`..`12`: Google Maps `iframe` + fallback, фото/профили персонала, P2P-биржа замен, ежедневная Zip-игра + отключаемый онбординг-гид | Да (аддитивно) | **Done (`main @ 2da40fe`)** |
 
 **Правило процесса:** 1 PR = 1 законченный инкремент с проверками (`pytest -v`, `tsc --noEmit`, `npm run build`, Playwright-сценарий). Новые эндпоинты сначала согласуются в [api-contract.md](./api-contract.md) и [backend-contracts.md](./backend-contracts.md), затем нарезаются на исполнительные контракты.

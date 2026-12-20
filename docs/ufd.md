@@ -1,29 +1,28 @@
-# User Flow & Use Case Document (UFD) — As-Is V3 Waves 1–2 & Target Wave 3
+# User Flow & Use Case Document (UFD) — As-Is V3 Complete (Waves 1–3 @ `main` `2da40fe`)
 
-Документ описывает пользовательские потоки и сценарии использования (Use Cases) на базе `main` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волны 1–2** + фиксы аудита стыков) и целевую **V3 Волну 3** (карты, профили персонала, P2P-замены, мини-игра/гид). Связан с [requirements.md](./requirements.md), [backend-contracts.md](./backend-contracts.md) и [api-contract.md](./api-contract.md).
+Документ описывает актуальные пользовательские потоки и сценарии использования (Use Cases) на базе `main @ 2da40fe` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волны 1–3** — PR #7–#15: мульти-ивент, 4 роли с `admin`, устав и жалобы, досье/сертификат, обучалки, 72ч/24ч уведомления, карты Google Maps `output=embed`, профили персонала, P2P-биржа замен и ежедневная мини-игра/гид). Связан с [requirements.md](./requirements.md), [backend-contracts.md](./backend-contracts.md) и [api-contract.md](./api-contract.md).
 
 ---
 
 ## 1. Легенда статусов
 
-- **`[BE Ready | FE Ready]`** — работает end-to-end на `main`.
-- **`[V3-W3 In Flight]`** — контракты `docs/contracts/10..12` нарезаны и ожидают реализации и PR.
+- **`[BE Ready | FE Ready]`** — реализовано и работает end-to-end на `main @ 2da40fe` (`113 passed` pytest, `2406` модулей frontend, `python3 start.py --check` прошёл).
 
 ---
 
-## 2. Матрица персон и прав (As-Is M2 vs Target V3)
+## 2. Матрица персон и прав (As-Is V3 @ `main` `2da40fe`)
 
-| Персона | Видимость PII | Контроль аккаунтов (Вариант A) | Возможности As-Is / M2 (`833303e` + `M2-Upgrade`) | Расширение Target V3 |
+| Персона | Видимость PII | Контроль аккаунтов (Вариант A) | Возможности M1/M2 (`main @ 2da40fe`) | Возможности V3 Waves 1–3 (`main @ 2da40fe`) |
 | --- | --- | --- | --- | --- |
-| **Public** (без входа) | **Нет** (ключ `pii` отсутствует) | Нет | Просмотр `/schedule`, экспорт/печать без PII, walk-in заявка *(FE M2-Upgrade)* | Каталог открытых мероприятий, чтение устава, профили штаба, просмотр карты |
-| **Volunteer** (`volunteer`) | **Нет** (ключ `pii` отсутствует) | Нет | `/my-schedule`, QR-пропуск PNG, Claimable Profile, самозапись/отказ, доступность, отзыв, уведомления *(FE M2-Upgrade)* | Поиск и запись на мероприятия, подтверждение 72ч/24ч, досье (с защитой новичков) и сертификат, анонимные добровольные обучалки, P2P-биржа замен, жалобы на организаторов/координаторов, Zip-игра и опциональный гид |
-| **Coordinator** (`coordinator`) | **Нет** (ключ `pii` отсутствует; поиск без PII) | Нет | Мобильный чекин (`/checkin`, `/checkin/:shiftId`), 3-режимный QR-сканер, `active_count`, Quick Swap без PII, уведомления *(FE M2-Upgrade)* | Работа строго на назначенных ивентах/постах, карточка/фото для волонтёров, алерты о недоборе/переборе на своём посту, жалобы на организатора |
+| **Public** (без входа) | **Нет** (ключ `pii` отсутствует) | Нет | Просмотр `/schedule`, экспорт/печать без PII, walk-in заявка | Каталог открытых мероприятий, чтение устава, профили штаба (`/staff/:accountId`), просмотр карты |
+| **Volunteer** (`volunteer`) | **Нет** (ключ `pii` отсутствует) | Нет | `/my-schedule`, QR-пропуск PNG, Claimable Profile, самозапись/отказ, доступность, отзыв, уведомления | Поиск и запись на мероприятия, подтверждение 72ч/24ч, досье (с защитой новичков) и сертификат, анонимные добровольные обучалки, P2P-биржа замен, жалобы на организаторов/координаторов, Zip-игра и опциональный гид |
+| **Coordinator** (`coordinator`) | **Нет** (ключ `pii` отсутствует; поиск без PII) | Нет | Мобильный чекин (`/checkin`, `/checkin/:shiftId`), 3-режимный QR-сканер, `active_count`, Quick Swap без PII, уведомления | Работа строго на назначенных ивентах/постах, карточка/фото для волонтёров, алерты о недоборе/переборе на своём посту, жалобы на организатора |
 | **Organizer** (`organizer`, event-scoped) | **Да — только для своих ивентов** (`email`, `all_emails`, `phone`, `age`, `< 18`) | **Нет** (не создаёт аккаунты; сохраняет импорт списка участников своего ивента с автолинком к `accounts` или гостевыми записями) | Импорт CSV (`replace`/`merge` Preview→Resolve), `Action Required`, CRUD смен/волонтёров, ручное слияние, `Auto-Assign` с заморозкой чекинов, статистика, экспорт `timesheet.csv`, сброс ивента, Quick Swap, `event_log` | Управление карточками **своих** ивентов + чеклист `missing_fields`, настройка карты постов, черновики обучалок на премодерацию `admin`, триггеры 72ч/24ч напоминаний, **жалобы на `admin` (append-only)** |
 | **Admin** (`admin`, platform governance) | **Нет на `/volunteers`** *(операционный PII остаётся строго за `organizer` ради 8 б. хакатона)* | **Да — эксклюзивно** (создание, роли, блокировка, массовый CSV-импорт `accounts`, продвижение гостевых записей в аккаунты) | *Отсутствует в M2* | Модерация публикации ивентов, создание/управление всеми аккаунтами, редактирование устава, разбор анонимных жалоб (скрытых от объекта жалобы), публикация/премодерация обучалок, назначение штаба ивентов |
 
 ---
 
-## 3. Часть A — Текущие пользовательские потоки (As-Is: M1 MVP + M2 BE @ `833303e`)
+## 3. Часть A — Текущие пользовательские потоки (As-Is: M1 + M2 + V3 @ `main` `2da40fe`)
 
 ```mermaid
 flowchart LR
@@ -44,11 +43,14 @@ flowchart LR
 | `/checkin` | `coordinator`, `organizer` | `CheckinShiftsPage.tsx` | `[BE Ready \| FE Ready]` | Фильтр по дню, прогресс чекина (`checked/total`), `Pending only`, предупреждение `is_understaffed_live`. |
 | `/checkin/:shiftId` | `coordinator`, `organizer` | `CheckinDetailPage.tsx` | `[BE Ready \| FE Ready]` | 1-tap `Present`/`Late`/`Absent` (`>= 50px`), 3-режимный `QrCheckinModal`, PII-free Quick Swap, `active_count`, 20s polling. |
 | `/schedule` | Public | `PublicSchedulePage.tsx` | `[BE Ready \| FE Ready]` | KPI, фильтры, `active_count`, список имён волонтёров, `Export CSV` (без PII), `Print`, 20s polling. |
-| `/my-schedule` | `volunteer` | `MySchedulePage.tsx` | `[BE Ready \| FE Ready]` | Мульти-ивент расписание, открытые смены, самозапись/отказ, подтверждение 72ч, редактор доступности, отзыв заявки, QR-пропуск PNG, сертификат, уведомления (`all_events`). |
+| `/my-schedule` | `volunteer` | `MySchedulePage.tsx` | `[BE Ready \| FE Ready]` | Мульти-ивент расписание, открытые смены, самозапись/отказ, подтверждение 72ч, P2P «Ищу замену», редактор доступности, отзыв заявки, QR-пропуск PNG, сертификат, уведомления (`all_events`). |
 | `/admin/accounts` | `admin` | `AdminAccountsPage.tsx` | `[BE Ready \| FE Ready]` | CRUD аккаунтов, массовый CSV-импорт `accounts`, продвижение гостевых записей (`promote-account`). |
-| `/events`, `/events/:eventId` | Public / Auth | `EventsCatalogPage.tsx`, `EventDetailPage.tsx` | `[BE Ready \| FE Ready]` | Каталог/поиск (`beginner_friendly`), создание/редактирование карточки и `missing_fields`, модерация публикации, назначение штаба, запись/отмена. |
-| `/charter`, `/complaints` | Public / Auth | `CharterPage.tsx`, `ComplaintsPage.tsx` | `[BE Ready \| FE Ready]` | Чтение/редактирование устава (`admin`), анонимные жалобы (append-only для `admin`, анти-самомодерация). |
-| `/volunteers/:id/dossier`, `/certificate` | Auth / `volunteer` | `DossierPage.tsx`, `CertificatePage.tsx` | `[BE Ready \| FE Ready]` | Кросс-ивент досье (разные виды `peer`/`organizer`) и печатный сертификат часов. |
+| `/events`, `/events/:eventId` | Public / Auth | `EventsCatalogPage.tsx`, `EventDetailPage.tsx` | `[BE Ready \| FE Ready]` | Каталог/поиск (`beginner_friendly`), создание/редактирование карточки и `missing_fields`, модерация публикации, назначение штаба, запись/отмена, Google Maps `output=embed` + локации постов (`EventMapSection.tsx`, `PostLocationModal.tsx`) и ссылки на профили штаба. |
+| `/staff/:accountId` | Public | `StaffProfilePage.tsx`, `EditMyProfileModal.tsx` | `[BE Ready \| FE Ready]` | Публичный профиль организатора/координатора (`avatar_url`, `bio`, курируемые ивенты и посты) + редактирование своего профиля. |
+| `/community` | `volunteer` | `CommunityPage.tsx`, `SwapBoardPanel.tsx`, `DailyRoutePuzzle.tsx`, `OnboardingGuideModal.tsx` | `[BE Ready \| FE Ready]` | P2P-биржа замен, ежедневная головоломка Zip `5x5` и отключаемый онбординг-гид с маскотом (не мешает `/checkin*`). |
+| `/charter` | Public | `CharterPage.tsx` | `[BE Ready \| FE Ready]` | Чтение/редактирование устава (`admin`). |
+| `/complaints`, `/admin/complaints` | Auth / `admin` | `ComplaintsPage.tsx` | `[BE Ready \| FE Ready]` | Анонимные жалобы (append-only для `admin`, анти-самомодерация) и панель модерации `admin`. |
+| `/dossier/:volunteerId`, `/certificate` | Auth / `volunteer` | `DossierPage.tsx`, `CertificatePage.tsx` | `[BE Ready \| FE Ready]` | Кросс-ивент досье (разные виды `peer`/`organizer`) и печатный сертификат часов. |
 | `/trainings`, `/trainings/:id` | Public / Auth | `TrainingsCatalogPage.tsx`, `TrainingPlayerPage.tsx` | `[BE Ready \| FE Ready]` | Каталог, плеер карточек/квиза, создание/премодерация (`admin`), добровольное анонимное прохождение (`show_badge`). |
 
 ---
@@ -67,23 +69,23 @@ flowchart TD
     SYS -->|"Live Schedule & Hours (no PII)"| PUB["Public"]
 ```
 
-- **`UC-01` — Вход и переключение роли (`Claimable Profile`)** `[BE Ready | FE Ready]` *(UI Claimable Profile: M2-Upgrade)* — логин/пароль или демо-вход; в M2 волонтёр может войти по email/phone с единым ответом `401 INVALID_CREDENTIALS`. Обратное: `Logout`.
+- **`UC-01` — Вход и переключение роли (`Claimable Profile`)** `[BE Ready | FE Ready]` — логин/пароль или демо-вход; в M2 волонтёр может войти по email/phone с единым ответом `401 INVALID_CREDENTIALS`. Обратное: `Logout`.
 - **`UC-02` — Импорт смен и волонтёров с отчётом дублей** `[BE Ready | FE Ready]` — загрузка `ture.csv` и `voluntari.csv`, слияние дублей (`150 → 120`), классификация `Disponibilitate`, `warnings`. Ошибки: `400 INVALID_CSV` без повреждения SQLite.
-- **`UC-03` — Автораспределение смен** `[BE Ready | FE Ready]` *(заморозка чекинов: BE Ready, UI M2-Upgrade)* — MRV `Auto-Assign` (`reset_existing: false | true`), флаг `uncovered`.
+- **`UC-03` — Автораспределение смен** `[BE Ready | FE Ready]` — MRV `Auto-Assign` (`reset_existing: false | true`, заморозка чекинов), флаг `uncovered`.
 - **`UC-04` — Ручное назначение и снятие волонтёра** `[BE Ready | FE Ready]` — подбор из `CandidatePickerModal`, проверки `409 SHIFT_FULL / SHIFT_OVERLAP / ALREADY_ASSIGNED`, `422 NOT_AVAILABLE`.
-- **`UC-05` — Мобильный чекин и расчёт часов** `[BE Ready | FE Ready]` *(20s polling: M2-Upgrade)* — 1-tap `Present / Late / Absent`, кастомные `late_minutes`, сброс в `pending`, мгновенный пересчёт часов.
+- **`UC-05` — Мобильный чекин и расчёт часов** `[BE Ready | FE Ready]` — 1-tap `Present / Late / Absent`, кастомные `late_minutes`, сброс в `pending`, мгновенный пересчёт часов, 20s polling.
 - **`UC-06` — Публичное расписание без PII** `[BE Ready | FE Ready]` — `/schedule` со списком имён, покрытием, часами, `Export CSV` и `Print`.
 - **`UC-07` — Личное расписание волонтёра** `[BE Ready | FE Ready]` — `/my-schedule` с часами, статусами и QR-пропуском.
-- **`UC-08` — Ручной CRUD смен/волонтёров и ручное слияние** `[BE Ready | FE M2-Upgrade]` — создание/правка/архивирование (`archived` при наличии чекинов), `< 18` только для `organizer`, `409 SHIFT_UPDATE_CONFLICT`.
-- **`UC-09` — Статистика, экспорт табеля и сброс ивента** `[BE Ready | FE M2-Upgrade]` — `stats/overview`, `timesheet.csv` (`organizer`), `schedule.csv` (без PII), `event/reset` (`confirm: true`).
-- **`UC-10` — Быстрая замена в 1 клик (Quick Swap)** `[BE Ready | FE M2-Upgrade]` *(сейчас клиентский `DELETE+POST` с откатом)* — атомарная замена под `RLock` через PII-free `swap-candidates` + запись в `event_log`.
-- **`UC-11` — Самозапись на открытую смену и отказ** `[BE Ready | FE M2-Upgrade]` — TOCTOU-safe запись; отказ запрещён после чекина (`409 CHECKIN_LOCKED`).
-- **`UC-12` — Обновление доступности и walk-in заявка** `[BE Ready | FE M2-Upgrade]` — запрет удаления слота активной смены (`409 ACTIVE_SHIFT_CONFLICT`); walk-in привязывается к существующему профилю при совпадении контакта (`claimed_existing`).
+- **`UC-08` — Ручной CRUD смен/волонтёров и ручное слияние** `[BE Ready | FE Ready]` — создание/правка/архивирование (`archived` при наличии чекинов), `< 18` только для `organizer`, `409 SHIFT_UPDATE_CONFLICT`.
+- **`UC-09` — Статистика, экспорт табеля и сброс ивента** `[BE Ready | FE Ready]` — `stats/overview`, `timesheet.csv` (`organizer`), `schedule.csv` (без PII), `event/reset` (`confirm: true`).
+- **`UC-10` — Быстрая замена в 1 клик (Quick Swap)** `[BE Ready | FE Ready]` — атомарная замена под `RLock` через PII-free `swap-candidates` + запись в `event_log`.
+- **`UC-11` — Самозапись на открытую смену и отказ** `[BE Ready | FE Ready]` — TOCTOU-safe запись; отказ запрещён после чекина (`409 CHECKIN_LOCKED`).
+- **`UC-12` — Обновление доступности и walk-in заявка** `[BE Ready | FE Ready]` — запрет удаления слота активной смены (`409 ACTIVE_SHIFT_CONFLICT`); walk-in привязывается к существующему профилю при совпадении контакта (`claimed_existing`).
 - **`UC-13` — Офлайн QR Check-in** `[FE Ready]` — QR содержит строго `volcheck:v1:<id>`; 3 режима (камера / фото HTTP-фолбэк / ручной ввод).
-- **`UC-14` — Офлайн In-App уведомления и `event_log`** `[BE Ready | FE M2-Upgrade]` — уведомления по ролям и журнал событий без PII.
-- **`UC-15` — Доимпорт CSV `merge` (`Preview → Resolve → Apply`)** `[BE Ready | FE M2-Upgrade]` — `skip / overwrite / merge_fields / create_new`, разделение ложных склеек, проверка `db_version` (`409 STALE_PREVIEW`).
-- **`UC-16` — Очередь «Требуют внимания» (`Action Required`)** `[BE Ready | FE M2-Upgrade]` — перевод `unknown/empty/out_of_event` в `valid` в 2 клика.
-- **`UC-17` — Живое покрытие (`active_count`) при `absent`** `[BE Ready | FE M2-Upgrade]` — `active_count = assigned - absent`, `is_understaffed_live`, заморозка чекинов при `reset_existing=true`.
+- **`UC-14` — Офлайн In-App уведомления и `event_log`** `[BE Ready | FE Ready]` — уведомления по ролям и журнал событий без PII.
+- **`UC-15` — Доимпорт CSV `merge` (`Preview → Resolve → Apply`)** `[BE Ready | FE Ready]` — `skip / overwrite / merge_fields / create_new`, разделение ложных склеек, проверка `db_version` (`409 STALE_PREVIEW`).
+- **`UC-16` — Очередь «Требуют внимания» (`Action Required`)** `[BE Ready | FE Ready]` — перевод `unknown/empty/out_of_event` в `valid` в 2 клика.
+- **`UC-17` — Живое покрытие (`active_count`) при `absent`** `[BE Ready | FE Ready]` — `active_count = assigned - absent`, `is_understaffed_live`, заморозка чекинов при `reset_existing=true`.
 
 ### Защитные сценарии при конфликтах (сохраняются и в V3)
 - `PATCH /shifts/{id}` → `409 SHIFT_UPDATE_CONFLICT` (список затронутых + опция снять и уведомить).
@@ -164,27 +166,27 @@ flowchart TD
   3. При `declined` или падении `active_count < min_volunteers` (или достижении `max_volunteers`) курирующие `organizer` и `coordinator` **этого** ивента получают таргетированный алерт.
 - **Обратное действие:** Изменение ответа до начала чекина (`confirmed ↔ declined`); после чекина — `409 CONFIRMATION_LOCKED`.
 
-### Волна 3 — Карты, профили персонала, P2P-замены и комьюнити — `[V3-W3 In Flight]`
+### Волна 3 — Карты, профили персонала, P2P-замены и комьюнити — `[BE Ready | FE Ready]`
 
 #### `UC-25` — Карта мероприятия и постов (`Google Maps iframe` + офлайн-fallback)
-- **Актор:** `Public` / `Volunteer` / `Coordinator` / `Organizer` (`[V3-W3 Planned]`, `REQ-V3-09`).
+- **Актор:** `Public` / `Volunteer` / `Coordinator` / `Organizer` (`[BE Ready | FE Ready]`, `REQ-V3-09`).
 - **Основной поток:** Организатор задаёт координаты или поисковый запрос карты и точку сбора (`PUT /events/{id}/posts/{post_key}/location`). На странице мероприятия и в смене волонтёра отображается бесплатный Google Maps `output=embed` `iframe` + текстовый адрес, точка сбора и кнопка **«Открыть в Google Maps»**.
 - **Обратное действие:** Сброс/правка координат; при отсутствии сети пользователь всегда видит текстовый адрес и описание ориентира.
 
 #### `UC-26` — Публичные профили и фото организаторов/координаторов
-- **Актор:** `Volunteer` / `Public` (просмотр), `Organizer` / `Coordinator` (правка своего профиля) (`[V3-W3 Planned]`, `REQ-V3-10`).
+- **Актор:** `Volunteer` / `Public` (просмотр), `Organizer` / `Coordinator` (правка своего профиля) (`[BE Ready | FE Ready]`, `REQ-V3-10`).
 - **Основной поток:** Персонал загружает фото/аватар и короткое описание (`PATCH /staff/me/profile`). В карточке мероприятия и смены волонтёр видит: *«Ваш координатор: Анна (фото) · Пост Info-point · Курирует: 2 мероприятия»*.
 - **Обратное действие:** Обновление/удаление фото и био. PII волонтёров отсутствует.
 
 #### `UC-27` — Peer-to-Peer «Биржа замен» (Swap Board)
-- **Актор:** `Volunteer` (`[V3-W3 Planned]`, `REQ-V3-11`).
-- **Основной поток:** Волонтёр A нажимает **«Ищу замену»** (`POST /volunteer/shifts/{id}/swap-request`) → слот остаётся за A до момента перехвата, но появляется в общем списке замен (`GET /volunteer/swap-requests`) у подходящих волонтёров → волонтёр B нажимает **«Подхватить смену»** (`POST /volunteer/swap-requests/{req_id}/accept`) → атомарная замена под `RLock` через логику M2 `Quick Swap`, запись в `event_log`, уведомления A, B и координатору.
+- **Актор:** `Volunteer` (`[BE Ready | FE Ready]`, `REQ-V3-11`).
+- **Основной поток:** Волонтёр A нажимает **«Ищу замену»** (`POST /volunteer/shifts/{shift_id}/swap-request`) → слот остаётся за A до момента перехвата, но появляется в общем списке замен (`GET /volunteer/swap-requests`) у подходящих волонтёров → волонтёр B нажимает **«Подхватить смену»** (`POST /volunteer/swap-requests/{req_id}/accept`) → атомарная замена под `RLock` через логику M2 `Quick Swap`, запись в `event_log`, уведомления A, B, координатору и организатору.
 - **Обратное действие:** A может отозвать заявку (`DELETE /volunteer/swap-requests/{req_id}`), пока её не приняли.
 - **Ошибки:** Гонка двух кандидатов B1 и B2 → второй получает `409 SWAP_REQUEST_CLOSED`.
 
 #### `UC-28` — Ежедневная мини-игра (LinkedIn Zip-стиль) и опциональный гид/маскот
-- **Актор:** `Volunteer` (`[V3-W3 Planned]`, `REQ-V3-12`).
-- **Основной поток:** Между ивентами волонтёр заходит в изолированную вкладку **Community** и проходит ежедневную головоломку «Соедини все посты маршрутом» (`GET /community/daily-puzzle` → `complete`). При первом входе новичка может показаться лёгкий 3-шаговый тур от маскота-пчелы.
+- **Актор:** `Volunteer` (`[BE Ready | FE Ready]`, `REQ-V3-12`).
+- **Основной поток:** Между ивентами волонтёр заходит в изолированную вкладку **Community** (`/community`) и проходит ежедневную головоломку «Соедини все посты маршрутом» (`GET /community/daily-puzzle` → `complete`). При первом входе новичка может показаться лёгкий 3-шаговый тур от маскота-пчелы.
 - **Обратное действие:** Кнопка «Пропустить / больше не показывать» для тура (доступен повторно через `?` в шапке); сброс текущей сетки головоломки. Чекин координатора никогда не перекрывается.
 
 ---
@@ -193,16 +195,16 @@ flowchart TD
 
 | Время | Шаг | Что показать | База / Усиление |
 | --- | --- | --- | --- |
-| `0:00–0:45` | Проблема и запуск | `python3 start.py` (одна команда), открытие на телефоне/экране по LAN URL, роль `organizer` | **M1** |
+| `0:00–0:45` | Проблема и запуск | `python3 start.py` (одна команда), открытие на телефоне/экране по LAN URL, роль `organizer` | **M1 (готово)** |
 | `0:45–1:45` | Импорт грязных CSV | Загрузка `ture.csv` и `voluntari.csv`: `150 → 120` уникальных волонтёров, слитые дубли, парсинг `Disponibilitate`, показ `warnings` | **M1 (готово)** |
-| `1:45–2:30` | Распределение | `Auto-Assign` (< 0.1s), фильтр `only_uncovered`, ручное доназначение из кандидатов, Quick Swap в 1 клик | **M1 (готово)** + *(M2 атомарный)* |
-| `2:30–3:30` | Мобильный чекин и PII | Переключение на `coordinator` на телефоне: **отсутствие PII** (в UI и DevTools/curl), чекин `Late 15m` → пересчёт часов, QR-сканер | **M1 (готово)** |
-| `3:30–4:20` | Публичное расписание и волонтёр | Без авторизации `/schedule`: список имён, покрытие, часы, Export CSV/Print; затем `/my-schedule` с QR-пропуском | **M1 (готово)** + *(M2 самозапись)* |
-| `4:20–5:00` | Надёжность и дорожная карта V3 | Перезапуск сервера (данные из SQLite на месте); краткий обзор V3 (`admin`, мульти-ивент, 72ч, карты, обучалки) и переход к Q&A | **M1** + *(V3 если готово)* |
+| `1:45–2:30` | Распределение | `Auto-Assign` (< 0.1s), фильтр `only_uncovered`, ручное доназначение из кандидатов, атомарный Quick Swap в 1 клик | **M1 + M2 (готово)** |
+| `2:30–3:30` | Мобильный чекин и PII | Переключение на `coordinator` на телефоне: **отсутствие PII** (в UI и DevTools/curl), чекин `Late 15m` → пересчёт часов, QR-сканер | **M1 + M2 (готово)** |
+| `3:30–4:20` | Публичное расписание и волонтёр | Без авторизации `/schedule`: список имён, покрытие, часы, Export CSV/Print; затем `/my-schedule` с QR-пропуском, самозаписью и P2P-заменой | **M1 + M2 + V3 (готово)** |
+| `4:20–5:00` | Надёжность и возможности V3 | Перезапуск сервера (данные из SQLite на месте); краткий обзор V3 (`admin`, мульти-ивент, 72ч, карты, обучалки, `/community`) и переход к Q&A | **M1 + V3 (готово)** |
 
-### 6.1. План автоматического Playwright-демо и регрессии (стабильный `main`)
+### 6.1. План автоматического Playwright-демо и регрессии *(следующий шаг проверки)*
 
-1. **Базовый регрессионный сценарий (после `feat/m2-fe-upgrade` / `v2.0-stable`):**
-   - Запуск против чистого `VOLUNTEER_DB_PATH` → вход `organizer` → импорт `ture.csv` + `voluntari.csv` (`14` смен, `120` уникальных) → `Auto-Assign` → проверка `0` console errors и `0` горизонтального скролла на `360px` → вход `coordinator` → проверка отсутствия `"pii"`/`@gmail.com`/`+373` в сетевых ответах → чекин `Present`/`Late 15m`/`Absent` + QR-код → проверка `/schedule` и `Export CSV` → перезапуск бэкенда и проверка сохранности SQLite.
-2. **Расширенный V3 showcase-сценарий (добавляется по мере мержа волн 1–3):**
-   - `Admin` импортирует аккаунты CSV → создаёт/одобряет 2-й ивент → `Volunteer` находит `beginner_friendly` ивент, проходит обучалку, подтверждает 72ч смену, открывает карту и P2P-биржу замен → `Organizer` отправляет жалобу на `admin` и проверяет, что целевой `admin` её не видит.
+1. **Базовый регрессионный сценарий (на `main @ 2da40fe`):**
+   - Запуск против чистого `VOLUNTEER_DB_PATH` → вход `organizer` → импорт `ture.csv` + `voluntari.csv` (`14` смен, `120` уникальных) → `Auto-Assign` → проверка `0` console errors и `0` горизонтального скролла на `360px` и `1280px` → вход `coordinator` → проверка отсутствия `"pii"`/`@gmail.com`/`+373` в сетевых ответах → чекин `Present`/`Late 15m`/`Absent` + QR-код → проверка `/schedule` и `Export CSV` → перезапуск бэкенда и проверка сохранности SQLite.
+2. **Расширенный V3 showcase-сценарий (`main @ 2da40fe`):**
+   - `Admin` импортирует аккаунты CSV → создаёт/одобряет 2-й ивент → `Volunteer` находит `beginner_friendly` ивент, проходит обучалку, подтверждает 72ч смену, открывает карту, `/staff/:accountId`, `/community` (P2P-биржу замен и ежедневную Zip-игру) → `Organizer` отправляет жалобу на `admin` и проверяет, что целевой `admin` её не видит.

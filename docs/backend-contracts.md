@@ -1,14 +1,14 @@
-# Backend Inter-Module Contracts (As-Is V3 Waves 1–2 @ `7c2ca82` & Target V3 Wave 3)
+# Backend Inter-Module Contracts (As-Is V3 Complete — Waves 1–3 @ `2da40fe`)
 
-Архитектурный документ описывает **межмодульные контракты бэкенда** (границы слоёв, протоколы, схему SQLite, правила конкурентности и иерархию ошибок). Это **не** исполнительный контракт для AI-агента — на его основе позже нарезаются отдельные исполнительные контракты волн V3.
+Архитектурный документ описывает **межмодульные контракты бэкенда** (границы слоёв, протоколы, схему SQLite, правила конкурентности и иерархию ошибок).
 
 Связан с [requirements.md](./requirements.md), [ufd.md](./ufd.md) и [api-contract.md](./api-contract.md).
 
 ---
 
-## 1. Текущая архитектура — As-Is V3 Waves 1–2 (`main @ 7c2ca82`)
+## 1. Текущая архитектура — As-Is V3 Complete (Waves 1–3 @ `main` `2da40fe`)
 
-> **Baseline:** На `main @ 7c2ca82` (PR #7–#9 Волна 1, PR #10–#12 Волна 2) реализованы M0/M1/M2 и **V3 Волны 1–2** (`98 passed` backend tests + frontend build green).
+> **Baseline:** На `main @ 2da40fe` (PR #7–#9 Волна 1, PR #10–#12 Волна 2, PR #13–#15 Волна 3) реализованы M0/M1/M2 и **V3 Волны 1–3** (`19` таблиц SQLite, `85` OpenAPI-операций, `113 passed, 1 warning` backend pytest + frontend build `2406` модулей green, `python3 start.py --check` прошёл).
 
 ### 1.1. Карта модулей и архитектурные границы
 
@@ -49,6 +49,10 @@ backend/app/
 │   ├── errors.py, schemas.py, store.py, service.py
 ├── v3_trainings/                 # V3 Волна 2: trainings, completions, 72h/24h reminders, confirmations
 │   ├── errors.py, schemas.py, store.py, service.py
+├── v3_maps_profiles/             # V3 Волна 3: Google Maps output=embed, event_posts, staff profiles
+│   ├── schemas.py, store.py, service.py
+├── v3_community/                 # V3 Волна 3: P2P swap_requests, daily 5x5 Zip puzzle_completions
+│   ├── errors.py, schemas.py, store.py, service.py
 └── routers/                      # Тонкий HTTP-слой (НИКОГДА не импортирует repositories)
     ├── auth.py, imports.py, volunteers.py, shifts.py, checkin.py, schedule.py, dev.py
     ├── m2_organizer.py
@@ -56,7 +60,9 @@ backend/app/
     ├── v3_accounts.py
     ├── v3_events.py
     ├── v3_governance.py
-    └── v3_trainings.py
+    ├── v3_trainings.py
+    ├── v3_maps_profiles.py
+    └── v3_community.py
 ```
 
 **AST-инварианты (проверяются `backend/tests/test_m02_architecture.py`):**
@@ -65,9 +71,9 @@ backend/app/
 - `backend/app/services/`, `backend/app/repositories/`, а также `store.py`/`service.py` во всех M2/V3 пакетах — запрещены импорты `fastapi`/`starlette`.
 - `backend/tests/conftest.py` регистрирует test-only шим `app.store.mock_state` в `sys.modules` для совместимости с `tests/test_m0_contract.py` и изолирует `VOLUNTEER_DB_PATH=":memory:"`. Код приложения никогда не импортирует `app.store`.
 
-### 1.2. Текущая схема SQLite (8 таблиц на `833303e`)
+### 1.2. Текущая схема SQLite (базовые 8 таблиц M1/M2 + 11 таблиц V3 = 19 таблиц всего, см. раздел 3)
 
-`SQLiteRepository` (`VOLUNTEER_DB_PATH`, по умолчанию `backend/data/event.db`) инициализирует базовые таблицы; `M2OrganizerStore` и `M2LiveStore` разделяют его `_conn`, `_lock` (`RLock`) и вложенный `_transaction()` (`BEGIN IMMEDIATE` + `SAVEPOINT`):
+`SQLiteRepository` (`VOLUNTEER_DB_PATH`, по умолчанию `backend/data/event.db`) инициализирует базовые таблицы; `M2OrganizerStore`, `M2LiveStore` и все V3 `*Store` разделяют его `_conn`, `_lock` (`RLock`) и вложенный `_transaction()` (`BEGIN IMMEDIATE` + `SAVEPOINT`):
 
 | Таблица | Владелец | Ключевые колонки |
 | --- | --- | --- |
@@ -87,7 +93,7 @@ backend/app/
 
 ---
 
-## 2. Целевые межмодульные контракты V3 (Волны 1–3)
+## 2. Межмодульные контракты V3 (Волны 1–3, реализованы на `main @ 2da40fe`)
 
 Новые возможности добавляются по тому же изолированному паттерну, что и `m2_organizer` / `m2_live`: каждый вертикальный пакет содержит `errors.py` (подклассы `DomainError`), `schemas.py`, `store.py` (общий `_conn`/`_lock`/`_transaction()`), `service.py` (без FastAPI), а тонкий роутер живёт в `backend/app/routers/`.
 
@@ -132,6 +138,10 @@ backend/app/
 5. **P2P Swap Board (`v3_community`, Волна 3):**
    - При принятии P2P-заявки (`POST /volunteer/swap-requests/{id}/accept`) внутри **одной** SQLite-транзакции под `RLock` проверяет `status == "open"`, блокирует гонку (`409 SWAP_REQUEST_CLOSED`), делегирует саму замену `M2LiveService.swap_volunteer(..., actor: UserContext)` (переводя `CallerContext` в `UserContext`), дополнительно эмитит уведомление `coordinator` (так как `M2LiveService.swap_volunteer` уведомляет только `organizer`, `out_volunteer_id` и `in_volunteer_id`) и переводит заявку в `accepted`.
 
+6. **Maps & Staff Profiles (`v3_maps_profiles`, Волна 3):**
+   - `V3MapsProfilesStore` владеет таблицей `event_posts` и читает исключительно не-PII колонки `accounts` (`id`, `display_name`, `role`, `avatar_url`, `bio`) + `event_staff`.
+   - `V3MapsProfilesService` формирует безопасный `embed_url` (`https://maps.google.com/maps?q=...&output=embed`) и возвращает `curated_posts` из `event_posts` в `StaffProfile`.
+
 ### 2.3. Межмодульные правила интеграции (уроки V3 Волны 1)
 
 Обязательны для всех контрактов и PR в Волнах 2–3:
@@ -158,7 +168,7 @@ backend/app/
   - Для **новых** (не-дефолтных) мероприятий ID формируются с префиксом события (например, `f"{event_id}:T01"`, `f"{event_id}:v_001"`), либо уникальным сгенерированным ID, с сохранением читаемого `display_code` (`"T01"`) для UI.
   - Запросы во всех старых роутерах получают неявный фильтр `WHERE event_id = ?` (с `event_id = 'evt_default'` при отсутствии query-параметра).
 
-### 3.2. Таблицы и колонки **Волны 1** *(реализовано на `main @ 49fec9e`)*
+### 3.2. Таблицы и колонки **Волны 1** *(реализовано на `main @ 2da40fe`)*
 
 | Таблица | Операция | Колонки |
 | --- | --- | --- |
@@ -171,7 +181,7 @@ backend/app/
 | `sessions` | `ALTER TABLE` | `account_id TEXT NULL REFERENCES accounts(id) ON DELETE CASCADE` |
 | `notifications` | `ALTER TABLE` | `category TEXT NOT NULL DEFAULT 'shift'`, `recipient_account_id TEXT NULL` |
 
-### 3.3. Таблицы и колонки **Волны 2**
+### 3.3. Таблицы и колонки **Волны 2** *(реализовано на `main @ 2da40fe`)*
 
 | Таблица | Операция | Колонки |
 | --- | --- | --- |
@@ -182,12 +192,12 @@ backend/app/
 | `assignments` | `ALTER TABLE` | `confirmation_status TEXT NOT NULL DEFAULT 'unconfirmed'` (`unconfirmed \| confirmed \| declined`), `confirmed_at NULL`, `reminder_72h_sent_at NULL`, `reminder_24h_sent_at NULL` |
 | `notifications` | `ALTER TABLE` | `shift_id TEXT NULL` *(для поля `shift_id` в `GET /api/v1/notifications`)* |
 
-### 3.4. Таблицы и колонки **Волны 3**
+### 3.4. Таблицы и колонки **Волны 3** *(реализовано на `main @ 2da40fe`)*
 
 | Таблица | Операция | Колонки |
 | --- | --- | --- |
 | `event_posts` | Новая | `event_id FK -> events(id) ON DELETE CASCADE`, `post_key`, `post_name`, `description NULL`, `assembly_point NULL`, `lat NULL`, `lng NULL`, `maps_query NULL`, `coordinator_account_id NULL`, `PRIMARY KEY (event_id, post_key)` |
-| `swap_requests` | Новая | `id PK AUTOINCREMENT`, `event_id`, `shift_id`, `out_volunteer_id`, `reason NULL`, `status` (`open \| accepted \| cancelled`), `accepted_by_volunteer_id NULL`, `event_log_id NULL`, `created_at`, `resolved_at NULL` |
+| `swap_requests` | Новая | `id PK AUTOINCREMENT`, `event_id`, `shift_id`, `out_volunteer_id`, `reason NULL`, `status` (`open \| accepted \| cancelled`), `accepted_by_volunteer_id NULL`, `event_log_id NULL`, `created_at`, `resolved_at NULL` *(+ частичный уникальный индекс `idx_swap_requests_open_unique` по `(event_id, shift_id, out_volunteer_id) WHERE status = 'open'`)* |
 | `puzzle_completions` | Новая | `account_id`, `puzzle_date`, `moves_count`, `duration_sec`, `completed_at`, `PRIMARY KEY (account_id, puzzle_date)` |
 
 ---
