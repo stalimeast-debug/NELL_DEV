@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Cross-platform single-command launcher for the M0 mock backend and React frontend.
+"""Cross-platform single-command launcher for the FastAPI backend and React frontend.
 
 Uses only the Python standard library. Run with:
-    python3 start.py          (macOS / Linux)
-    python start.py           (Windows)
-    python start.py --check   (start both, verify proxy & PII stripping, then exit)
+    python3 start.py                (macOS / Linux, default demo mode)
+    python start.py                 (Windows, default demo mode)
+    python3 start.py --mode clean   (clean bootstrap without demo fixtures/tokens)
+    python start.py --check         (start both, verify proxy & PII stripping, then exit)
 """
 
 from __future__ import annotations
@@ -106,8 +107,14 @@ def detect_lan_ip() -> str:
         sock.close()
 
 
-def spawn_process(cmd: list[str], cwd: Path) -> subprocess.Popen[bytes]:
+def spawn_process(
+    cmd: list[str],
+    cwd: Path,
+    env: Optional[dict[str, str]] = None,
+) -> subprocess.Popen[bytes]:
     kwargs: dict = {"cwd": str(cwd)}
+    if env is not None:
+        kwargs["env"] = env
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
@@ -143,20 +150,25 @@ def stop_process(proc: Optional[subprocess.Popen[bytes]]) -> None:
                 pass
 
 
-def print_banner(lan_ip: str) -> None:
+def print_banner(lan_ip: str, mode: str = "demo") -> None:
     print()
     print("=" * 64)
-    print("  Volunteer Event Coordinator (M0 Foundation)")
+    print(f"  Volunteer Event Coordinator (APP_MODE={mode})")
     print("=" * 64)
     print(f"  Local URL:    http://localhost:{FRONTEND_PORT}")
     print(f"  LAN (phone):  http://{lan_ip}:{FRONTEND_PORT}")
     print(f"  Public page:  http://localhost:{FRONTEND_PORT}/schedule")
     print(f"  Swagger UI:   http://localhost:{BACKEND_PORT}/docs")
     print()
-    print("  Demo accounts:")
-    print("    organizer    / organizer123    (full access + PII)")
-    print("    coordinator  / coordinator123  (mobile check-in, no PII)")
-    print("    volunteer    / volunteer123    (personal schedule, v_001)")
+    if mode == "clean":
+        print("  Clean mode: demo accounts and static dev tokens are disabled.")
+        print("  Bootstrap admin account: username 'admin' (BOOTSTRAP_ADMIN_PASSWORD).")
+    else:
+        print("  Demo accounts:")
+        print("    admin        / admin123        (platform governance)")
+        print("    organizer    / organizer123    (full access + PII)")
+        print("    coordinator  / coordinator123  (mobile check-in, no PII)")
+        print("    volunteer    / volunteer123    (personal schedule, v_001)")
     print("=" * 64)
     print("  Press Ctrl+C to stop both services.")
     print()
@@ -233,13 +245,31 @@ def run_smoke_check() -> int:
     return 0
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Start M0 mock backend and frontend together.")
+def build_arg_parser() -> argparse.ArgumentParser:
+    default_mode = (
+        "clean"
+        if os.environ.get("APP_MODE", "").strip().lower() == "clean"
+        else "demo"
+    )
+    parser = argparse.ArgumentParser(
+        description="Start the Volunteer Event Coordinator backend and frontend together."
+    )
     parser.add_argument(
         "--check",
         action="store_true",
         help="Start both services, verify proxy and PII stripping, then shut down.",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("demo", "clean"),
+        default=default_mode,
+        help="Runtime APP_MODE passed to the backend (default: normalized APP_MODE env or 'demo').",
+    )
+    return parser
+
+
+def main() -> int:
+    parser = build_arg_parser()
     args = parser.parse_args()
 
     npm_exe = check_prerequisites()
@@ -283,14 +313,15 @@ def main() -> int:
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, handle_signal)
 
+    backend_env = {**os.environ, "APP_MODE": args.mode}
     try:
-        backend_proc = spawn_process(backend_cmd, BACKEND_DIR)
+        backend_proc = spawn_process(backend_cmd, BACKEND_DIR, env=backend_env)
         frontend_proc = spawn_process(frontend_cmd, FRONTEND_DIR)
 
         if args.check:
             return run_smoke_check()
 
-        print_banner(detect_lan_ip())
+        print_banner(detect_lan_ip(), mode=args.mode)
 
         while not stopping:
             if backend_proc.poll() is not None:
