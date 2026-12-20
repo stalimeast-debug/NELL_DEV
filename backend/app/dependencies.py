@@ -48,6 +48,9 @@ from app.v3_events.store import V3EventsStore
 # V3 W2 Governance
 from app.v3_governance.service import V3GovernanceService
 from app.v3_governance.store import V3GovernanceStore
+# V3 W2 Trainings & Reminders
+from app.v3_trainings.service import V3TrainingsService
+from app.v3_trainings.store import V3TrainingsStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -73,7 +76,14 @@ _import_service = ImportService(
     CsvParser(),
     on_volunteers_imported=_v3_accounts_service.reconcile_imported_volunteers,
 )
-_schedule_view = ScheduleViewService(_repo, _scheduler, _security)
+# V3 W2 Trainings & Reminders (store needed before ScheduleViewService)
+_v3_trainings_store = V3TrainingsStore(_repo)
+_schedule_view = ScheduleViewService(
+    _repo,
+    _scheduler,
+    _security,
+    confirmation_lookup=_v3_trainings_store,
+)
 # M2 Organizer
 _m2_organizer_store = M2OrganizerStore(_repo)
 _m2_organizer_service = M2OrganizerService(
@@ -90,6 +100,8 @@ _v3_events_service = V3EventsService(_v3_events_store)
 # V3 W2 Governance
 _v3_governance_store = V3GovernanceStore(_repo)
 _v3_governance_service = V3GovernanceService(_v3_governance_store)
+# V3 W2 Trainings & Reminders
+_v3_trainings_service = V3TrainingsService(_v3_trainings_store, _m2_live_store)
 
 
 def get_repository() -> StoragePort:
@@ -152,6 +164,11 @@ def get_v3_events_service() -> V3EventsService:
 # V3 W2 Governance
 def get_v3_governance_service() -> V3GovernanceService:
     return _v3_governance_service
+
+
+# V3 W2 Trainings & Reminders
+def get_v3_trainings_service() -> V3TrainingsService:
+    return _v3_trainings_service
 
 
 def reset_state() -> None:

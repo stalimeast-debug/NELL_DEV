@@ -26,6 +26,7 @@ from app.domain.models import (
     AvailabilitySlot,
     AvailabilityStatus,
     CheckinStatus,
+    CoverageStatus,
     Role,
     Shift,
     UserContext,
@@ -65,6 +66,17 @@ from app.services.serialization import (
 MAX_AVAILABILITY_SLOTS = 28
 MIN_AGE = 1
 MAX_AGE = 120
+VALID_NOTIFICATION_CATEGORIES: frozenset[str] = frozenset(
+    {
+        "shift",
+        "confirmation",
+        "staffing_alert",
+        "swap",
+        "training",
+        "governance",
+        "system",
+    }
+)
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
@@ -285,6 +297,8 @@ class M2LiveService:
                 event_log_id=event_log_id,
                 title=f"Quick swap on {shift.id}",
                 message=summary,
+                category="swap",
+                shift_id=shift.id,
             )
             self._store.insert_notification(
                 recipient_role="volunteer",
@@ -295,6 +309,8 @@ class M2LiveService:
                     f"You were replaced on shift {shift.id} ({shift.post_name} "
                     f"{shift.start_time}-{shift.end_time}).{reason_suffix}"
                 ),
+                category="swap",
+                shift_id=shift.id,
             )
             self._store.insert_notification(
                 recipient_role="volunteer",
@@ -305,6 +321,8 @@ class M2LiveService:
                     f"You were assigned to shift {shift.id} ({shift.post_name} "
                     f"{shift.start_time}-{shift.end_time}) via quick swap."
                 ),
+                category="swap",
+                shift_id=shift.id,
             )
 
             return {
@@ -451,13 +469,27 @@ class M2LiveService:
                     "coverage_status": coverage.coverage_status.value,
                 },
             )
-            self._store.insert_notification(
-                recipient_role="organizer",
-                recipient_volunteer_id=None,
-                event_log_id=event_log_id,
-                title=f"Volunteer signed up for {shift.id}",
-                message=summary,
-            )
+            if coverage.coverage_status == CoverageStatus.FULL:
+                for role_name in ("organizer", "coordinator"):
+                    self._store.insert_notification(
+                        recipient_role=role_name,
+                        recipient_volunteer_id=None,
+                        event_log_id=event_log_id,
+                        title=f"Shift {shift.id} is now full",
+                        message=f"{summary} Capacity reached.",
+                        category="staffing_alert",
+                        shift_id=shift.id,
+                    )
+            else:
+                self._store.insert_notification(
+                    recipient_role="organizer",
+                    recipient_volunteer_id=None,
+                    event_log_id=event_log_id,
+                    title=f"Volunteer signed up for {shift.id}",
+                    message=summary,
+                    category="shift",
+                    shift_id=shift.id,
+                )
 
             return {
                 "assignment": assignment_to_dict(assignment, volunteer.full_name),
@@ -527,18 +559,27 @@ class M2LiveService:
                 summary=summary,
                 metadata=metadata,
             )
-            title = (
-                f"Uncovered alert: {shift.id} dropped"
-                if coverage.is_uncovered
-                else f"Shift {shift.id} released"
-            )
-            self._store.insert_notification(
-                recipient_role="organizer",
-                recipient_volunteer_id=None,
-                event_log_id=event_log_id,
-                title=title,
-                message=summary,
-            )
+            if coverage.is_uncovered:
+                for role_name in ("organizer", "coordinator"):
+                    self._store.insert_notification(
+                        recipient_role=role_name,
+                        recipient_volunteer_id=None,
+                        event_log_id=event_log_id,
+                        title=f"Uncovered alert: {shift.id} dropped",
+                        message=summary,
+                        category="staffing_alert",
+                        shift_id=shift.id,
+                    )
+            else:
+                self._store.insert_notification(
+                    recipient_role="organizer",
+                    recipient_volunteer_id=None,
+                    event_log_id=event_log_id,
+                    title=f"Shift {shift.id} released",
+                    message=summary,
+                    category="shift",
+                    shift_id=shift.id,
+                )
 
             return {
                 "shift_id": shift.id,
@@ -905,13 +946,30 @@ class M2LiveService:
         *,
         unread_only: bool = False,
         limit: int = 50,
+        event_id: Optional[str] = None,
+        category: Optional[str] = None,
     ) -> dict[str, Any]:
+        normalized_category = (category or "").strip() or None
+        if (
+            normalized_category is not None
+            and normalized_category not in VALID_NOTIFICATION_CATEGORIES
+        ):
+            raise ValidationDomainError(
+                "Invalid notification category filter.",
+                {
+                    "field": "category",
+                    "allowed": sorted(VALID_NOTIFICATION_CATEGORIES),
+                },
+            )
+        normalized_event_id = (event_id or "").strip() or None
         capped_limit = max(1, min(100, int(limit)))
         unread_count, items = self._store.list_notifications(
             actor_role=actor.role.value,
             volunteer_id=actor.volunteer_id,
             unread_only=unread_only,
             limit=capped_limit,
+            event_id=normalized_event_id,
+            category=normalized_category,
         )
         return {"unread_count": unread_count, "items": items}
 
