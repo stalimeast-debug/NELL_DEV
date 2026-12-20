@@ -7,7 +7,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Body, Depends, Query
 
 from app.dependencies import get_v3_community_service, require_v3_roles
-from app.v3_community.schemas import SwapRequestCreate
+from app.v3_community.schemas import PuzzleCompleteRequest, SwapRequestCreate
 from app.v3_community.service import V3CommunityService
 from app.v3_events.auth_compat import CallerContext
 
@@ -50,3 +50,20 @@ async def accept_swap_request(
     service: V3CommunityService = Depends(get_v3_community_service),
 ) -> dict[str, Any]:
     return service.accept_swap_request(request_id, caller)
+
+
+@router.get("/community/daily-puzzle")
+async def get_daily_puzzle(
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3CommunityService = Depends(get_v3_community_service),
+) -> dict[str, Any]:
+    return service.get_daily_puzzle(caller)
+
+
+@router.post("/community/daily-puzzle/complete")
+async def complete_daily_puzzle(
+    payload: PuzzleCompleteRequest,
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3CommunityService = Depends(get_v3_community_service),
+) -> dict[str, Any]:
+    return service.complete_daily_puzzle(payload, caller)
