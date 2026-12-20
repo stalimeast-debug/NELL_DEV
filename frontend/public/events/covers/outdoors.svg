@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="Outdoors mountain trail cover illustration">
+  <defs>
+    <linearGradient id="out-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e7decb"/>
+      <stop offset="56%" stop-color="#f3ece0"/>
+      <stop offset="100%" stop-color="#e7decb"/>
+    </linearGradient>
+    <linearGradient id="out-sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d99b43"/>
+      <stop offset="100%" stop-color="#d99b43" stop-opacity="0.4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#out-sky)"/>
+  <!-- Warm winter sun -->
+  <circle cx="885" cy="195" r="96" fill="url(#out-sun)"/>
+  <circle cx="885" cy="195" r="126" fill="none" stroke="#d99b43" stroke-opacity="0.3" stroke-width="2"/>
+  <!-- Far ridge -->
+  <path d="M0 430 L170 295 L320 385 L520 220 L710 370 L900 285 L1085 360 L1200 295 L1200 675 L0 675 Z" fill="#2f6150" fill-opacity="0.38"/>
+  <!-- Mid ridge -->
+  <path d="M0 485 L195 360 L375 455 L610 315 L845 450 L1035 355 L1200 440 L1200 675 L0 675 Z" fill="#2f6150" fill-opacity="0.72"/>
+  <!-- Front spruce mountain -->
+  <path d="M0 545 L280 415 L520 530 L790 420 L1045 520 L1200 465 L1200 675 L0 675 Z" fill="#1f473a"/>
+  <!-- Winding trail ribbon -->
+  <path d="M565 675 C540 605 680 565 640 505 C605 455 470 465 445 425" fill="none" stroke="#f3ece0" stroke-width="26" stroke-linecap="round" stroke-opacity="0.88"/>
+  <path d="M565 675 C540 605 680 565 640 505 C605 455 470 465 445 425" fill="none" stroke="#d99b43" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 14"/>
+  <!-- Foreground pines -->
+  <g fill="#16352b">
+    <polygon points="48,605 98,420 148,605"/><polygon points="60,545 98,395 136,545"/>
+    <polygon points="135,625 180,460 225,625"/>
+    <polygon points="220,635 256,505 292,635"/>
+    <polygon points="945,625 995,435 1045,625"/><polygon points="958,555 995,405 1032,555"/>
+    <polygon points="1040,615 1098,410 1156,615"/><polygon points="1055,540 1098,378 1141,540"/>
+  </g>
+  <!-- Crisp ground border -->
+  <rect x="0" y="620" width="1200" height="55" fill="#16352b"/>
+  <line x1="72" y1="648" x2="1128" y2="648" stroke="#e7decb" stroke-opacity="0.3" stroke-width="1.5"/>
+</svg>

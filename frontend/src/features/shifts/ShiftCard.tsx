@@ -28,12 +28,15 @@ export interface ShiftCardProps {
 }
 
 const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
+  invited: "Invited",
   unconfirmed: "Unconfirmed",
   confirmed: "Confirmed",
   declined: "Declined",
 };
 
 const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
+  invited:
+    "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-fg)]",
   unconfirmed:
     "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-fg)]",
   confirmed:
@@ -72,6 +75,12 @@ export function ShiftCard({
   const isUnderstaffedLive = Boolean(shift.is_understaffed_live);
   const declinedCount = shift.assignments.filter(
     (a) => a.confirmation_status === "declined"
+  ).length;
+  const confirmedCount = shift.assignments.filter(
+    (a) => a.confirmation_status === "confirmed"
+  ).length;
+  const invitedCount = shift.assignments.filter(
+    (a) => a.confirmation_status === "invited"
   ).length;
 
   const maxCap = Math.max(shift.max_volunteers, shift.min_volunteers, 1);
@@ -114,7 +123,7 @@ export function ShiftCard({
               variant="secondary"
               size="sm"
               disabled={shift.assignments.length === 0}
-              leftIcon={<BellRing className="h-4 w-4" aria-hidden="true" />}
+              leftIcon={<BellRing className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => onSendReminder(shift)}
               title={
                 shift.assignments.length === 0
@@ -129,14 +138,14 @@ export function ShiftCard({
             to={`/checkin/${shift.id}`}
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
           >
-            <CheckSquare className="h-4 w-4" aria-hidden="true" />
+            <CheckSquare className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             <span>Check-in</span>
           </Link>
           <Button
             variant="primary"
             size="sm"
             disabled={isFull}
-            leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+            leftIcon={<UserPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
             onClick={() => onAddVolunteer(shift)}
             title={
               isFull
@@ -194,6 +203,16 @@ export function ShiftCard({
               </>
             )}{" "}
             · min {shift.min_volunteers} / max {shift.max_volunteers}
+            {shift.assignments.length > 0 && (
+              <>
+                {" "}· Confirmed: <strong className="text-[var(--text)]">{confirmedCount}</strong>
+                {invitedCount > 0 && (
+                  <>
+                    {" "}· Invited: <strong className="text-[var(--info-fg)]">{invitedCount}</strong>
+                  </>
+                )}
+              </>
+            )}
           </span>
           <span className="font-semibold text-[var(--text)]">
             {shift.coverage_percent}% of min
@@ -235,6 +254,8 @@ export function ShiftCard({
               const confirmStatus: ConfirmationStatus =
                 a.confirmation_status ?? "unconfirmed";
               const isDeclined = confirmStatus === "declined";
+              const isCheckedIn =
+                a.checkin_status === "present" || a.checkin_status === "late";
               return (
                 <div
                   key={a.volunteer_id}
@@ -271,6 +292,7 @@ export function ShiftCard({
                       leftIcon={
                         <ArrowLeftRight
                           className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
                           aria-hidden="true"
                         />
                       }
@@ -282,8 +304,18 @@ export function ShiftCard({
                       variant="danger"
                       size="sm"
                       loading={isRemoving}
+                      disabled={isRemoving || isCheckedIn}
+                      title={
+                        isCheckedIn
+                          ? "Cannot remove a volunteer who has already checked in"
+                          : "Remove volunteer from this shift"
+                      }
                       leftIcon={
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Trash2
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
                       }
                       onClick={() => onRemoveVolunteer(shift, a)}
                     >

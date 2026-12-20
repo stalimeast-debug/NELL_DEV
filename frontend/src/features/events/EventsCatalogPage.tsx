@@ -93,11 +93,14 @@ export function EventsCatalogPage() {
   const [location, setLocation] = useState("");
   const [day, setDay] = useState<DayCode | "">("");
   const [category, setCategory] = useState("");
+  const [post, setPost] = useState("");
+  const [debouncedPost, setDebouncedPost] = useState("");
   const [beginnerOnly, setBeginnerOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<EventStatus | "">("");
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -105,6 +108,13 @@ export function EventsCatalogPage() {
     }, 200);
     return () => window.clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedPost(post.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [post]);
 
   const load = useCallback(
     async (silent = false) => {
@@ -118,6 +128,7 @@ export function EventsCatalogPage() {
           location: location.trim() || undefined,
           day: day || undefined,
           category: category.trim() || undefined,
+          post: debouncedPost || undefined,
           beginner_friendly: beginnerOnly ? true : undefined,
           status: canManage && statusFilter ? statusFilter : undefined,
         });
@@ -141,6 +152,7 @@ export function EventsCatalogPage() {
       location,
       day,
       category,
+      debouncedPost,
       beginnerOnly,
       statusFilter,
       canManage,
@@ -156,6 +168,7 @@ export function EventsCatalogPage() {
       location.trim() ||
       day ||
       category.trim() ||
+      post.trim() ||
       beginnerOnly ||
       (canManage && statusFilter)
   );
@@ -174,6 +187,7 @@ export function EventsCatalogPage() {
     setLocation("");
     setDay("");
     setCategory("");
+    setPost("");
     setBeginnerOnly(false);
     setStatusFilter("");
   };
@@ -354,8 +368,8 @@ export function EventsCatalogPage() {
 
         {/* Filter Bar on birch paper */}
         <Card variant="operate" padding="md" className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
               <TextInput
                 id="events-search"
                 label="Search events"
@@ -368,7 +382,7 @@ export function EventsCatalogPage() {
                 }
               />
             </div>
-            <div className="sm:col-span-4">
+            <div>
               <TextInput
                 id="events-location"
                 label="Location"
@@ -381,7 +395,7 @@ export function EventsCatalogPage() {
                 }
               />
             </div>
-            <div className="sm:col-span-3">
+            <div>
               <TextInput
                 id="events-category"
                 label="Category"
@@ -389,6 +403,16 @@ export function EventsCatalogPage() {
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 placeholder="e.g. Festival, Tech"
+              />
+            </div>
+            <div>
+              <TextInput
+                id="events-post"
+                label="Post"
+                type="text"
+                value={post}
+                onChange={(e) => setPost(e.target.value)}
+                placeholder="e.g. Registration, Logistics"
               />
             </div>
           </div>
@@ -557,13 +581,34 @@ export function EventsCatalogPage() {
                 );
                 const missingFields = event.missing_fields ?? [];
 
+                const coverUrl = event.cover_image_url?.trim() || "";
+                const coverKey = `${event.id}:${coverUrl}`;
+                const showCover = Boolean(coverUrl && !brokenCovers[coverKey]);
+
                 return (
                   <Card
                     key={event.id}
                     variant="ticket"
-                    padding="lg"
-                    className="flex flex-col justify-between overflow-hidden hover:-translate-y-0.5"
+                    padding="none"
+                    className="flex flex-col overflow-hidden hover:-translate-y-0.5"
                   >
+                    {showCover && (
+                      <div className="aspect-[16/9] w-full overflow-hidden border-b border-[var(--border)] bg-[var(--surface-subtle)]">
+                        <img
+                          src={coverUrl}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                          onError={() =>
+                            setBrokenCovers((prev) => ({
+                              ...prev,
+                              [coverKey]: true,
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                    <div className="flex flex-1 flex-col justify-between p-6">
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge tone={STATUS_TONE[event.status]}>
@@ -720,6 +765,7 @@ export function EventsCatalogPage() {
                           )}
                         </div>
                       </div>
+                    </div>
                     </div>
                   </Card>
                 );

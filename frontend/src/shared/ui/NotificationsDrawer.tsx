@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  ArrowRight,
   Bell,
   Check,
   CheckCheck,
   Clock,
+  Flag,
   Info,
+  Mail,
   RefreshCw,
   Repeat2,
 } from "lucide-react";
@@ -53,6 +57,8 @@ const NOTIFICATION_CATEGORY_OPTIONS: Array<{
 }> = [
   { value: "", label: "All categories" },
   { value: "shift", label: "Shift" },
+  { value: "shift_invitation", label: "Shift invitation" },
+  { value: "shift_removed", label: "Shift removed" },
   { value: "confirmation", label: "Confirmation" },
   { value: "staffing_alert", label: "Staffing alert" },
   { value: "swap", label: "Swap" },
@@ -63,6 +69,8 @@ const NOTIFICATION_CATEGORY_OPTIONS: Array<{
 
 const CATEGORY_TONES: Record<NotificationCategory, BadgeTone> = {
   shift: "neutral",
+  shift_invitation: "info",
+  shift_removed: "danger",
   confirmation: "info",
   staffing_alert: "danger",
   swap: "warn",
@@ -73,6 +81,8 @@ const CATEGORY_TONES: Record<NotificationCategory, BadgeTone> = {
 
 const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   shift: "Shift",
+  shift_invitation: "Shift invitation",
+  shift_removed: "Shift removed",
   confirmation: "Confirmation",
   staffing_alert: "Staffing alert",
   swap: "Swap",
@@ -96,6 +106,7 @@ export function NotificationsDrawer({
 }: NotificationsDrawerProps) {
   const { user } = useAuth();
   const { activeEventId, activeEventTitle } = useActiveEvent();
+  const navigate = useNavigate();
   const toast = useToast();
   const isOrganizer = user?.role === "organizer";
   const canAccessNotifications = Boolean(user && user.role !== "admin");
@@ -414,8 +425,11 @@ export function NotificationsDrawer({
                 <div className="divide-y divide-[var(--border)]">
                   {notifications.map((item) => {
                     const Icon =
-                      item.category === "staffing_alert"
+                      item.category === "staffing_alert" ||
+                      item.category === "shift_removed"
                         ? AlertTriangle
+                        : item.category === "shift_invitation"
+                        ? Mail
                         : item.category === "confirmation"
                         ? Clock
                         : item.category === "swap"
@@ -430,7 +444,8 @@ export function NotificationsDrawer({
                         <div className="flex items-start gap-2.5">
                           <span
                             className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] ${
-                              item.category === "staffing_alert"
+                              item.category === "staffing_alert" ||
+                              item.category === "shift_removed"
                                 ? "bg-[var(--danger-bg)] text-[var(--danger-fg)]"
                                 : item.category === "confirmation"
                                 ? "bg-[var(--warning-bg)] text-[var(--warning-fg)]"
@@ -466,6 +481,55 @@ export function NotificationsDrawer({
                                 </StatusBadge>
                               )}
                             </div>
+                            {item.category === "shift_removed" && (
+                              <div className="mt-2.5 flex flex-wrap gap-2">
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  className="min-h-[44px]"
+                                  leftIcon={
+                                    <ArrowRight
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() => {
+                                    onClose();
+                                    navigate("/my-schedule#open-shifts");
+                                  }}
+                                >
+                                  Find replacement shift
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="min-h-[44px]"
+                                  leftIcon={
+                                    <Flag
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() => {
+                                    onClose();
+                                    navigate("/complaints", {
+                                      state: {
+                                        prefillCategory: "removal_dispute",
+                                        prefillText: `Disputing shift removal${
+                                          item.shift_id
+                                            ? ` (${item.shift_id})`
+                                            : ""
+                                        }: ${item.message}`,
+                                      },
+                                    });
+                                  }}
+                                >
+                                  Contest removal
+                                </Button>
+                              </div>
+                            )}
                             {!item.is_read && (
                               <div className="mt-2.5">
                                 <Button
