@@ -20,6 +20,8 @@ from app.v3_events.middleware import EventScopeMiddleware
 from app.routers import v3_governance
 # V3 W2 Trainings & Reminders
 from app.routers import v3_trainings
+# V3 W3 Community
+from app.routers import v3_community
 
 app = FastAPI(
     title="Volunteer Event Coordinator API (M0 Mock)",
@@ -62,3 +64,5 @@ app.include_router(v3_events.router, prefix=API_PREFIX)
 app.include_router(v3_governance.router, prefix=API_PREFIX)
 # V3 W2 Trainings & Reminders
 app.include_router(v3_trainings.router, prefix=API_PREFIX)
+# V3 W3 Community
+app.include_router(v3_community.router, prefix=API_PREFIX)

@@ -5,7 +5,9 @@ Pure Python — zero FastAPI/Starlette imports.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+import hashlib
+import random
 from typing import Any, Optional
 
 from app.domain.errors import (
@@ -26,10 +28,65 @@ from app.v3_community.errors import (
     SwapRequestExistsError,
     SwapRequestNotFoundError,
 )
+from app.v3_community.schemas import PuzzleCompleteRequest
 from app.v3_community.store import V3CommunityStore
 from app.v3_events.auth_compat import CallerContext
 
 MAX_SWAP_REASON_LENGTH = 300
+PUZZLE_SIZE = 5
+WAYPOINT_INDICES: tuple[int, ...] = (0, 5, 10, 14, 19, 24)
+WAYPOINT_LABELS: tuple[str, ...] = (
+    "Registration",
+    "Info Desk",
+    "Stage",
+    "Water Point",
+    "First Aid",
+    "Logistics",
+)
+
+
+def _base_snake_path(size: int) -> list[tuple[int, int]]:
+    path: list[tuple[int, int]] = []
+    for r in range(size):
+        cols = range(size) if r % 2 == 0 else range(size - 1, -1, -1)
+        for c in cols:
+            path.append((r, c))
+    return path
+
+
+def generate_daily_hamiltonian_path(puzzle_date: str) -> list[tuple[int, int]]:
+    """Generate a deterministic, strictly orthogonal Hamiltonian path on a 5x5 grid."""
+    digest = hashlib.sha256(puzzle_date.encode("utf-8")).digest()
+    rng = random.Random(int.from_bytes(digest, "big"))
+    path = _base_snake_path(PUZZLE_SIZE)
+    max_idx = PUZZLE_SIZE - 1
+
+    if rng.choice((False, True)):
+        path = [(r, max_idx - c) for r, c in path]
+    if rng.choice((False, True)):
+        path = [(max_idx - r, c) for r, c in path]
+    if rng.choice((False, True)):
+        path = [(c, r) for r, c in path]
+    rotations = rng.randrange(4)
+    for _ in range(rotations):
+        path = [(c, max_idx - r) for r, c in path]
+    if rng.choice((False, True)):
+        path.reverse()
+    return path
+
+
+def generate_daily_waypoints(puzzle_date: str) -> list[dict[str, Any]]:
+    """Pick 6 deterministic ordered waypoints along the daily Hamiltonian path."""
+    path = generate_daily_hamiltonian_path(puzzle_date)
+    return [
+        {
+            "order": order,
+            "row": path[idx][0],
+            "col": path[idx][1],
+            "label": label,
+        }
+        for order, (idx, label) in enumerate(zip(WAYPOINT_INDICES, WAYPOINT_LABELS), start=1)
+    ]
 
 
 def _utc_now_iso() -> str:
@@ -295,3 +352,68 @@ class V3CommunityService:
                 "shift_coverage": swap_res["shift_coverage"],
                 "event_log_id": swap_res["event_log_id"],
             }
+
+    # ------------------------------------------------------------------
+    # Daily Route Puzzle (LinkedIn Zip-style, 5x5 deterministic grid)
+    # ------------------------------------------------------------------
+
+    def get_daily_puzzle(self, caller: CallerContext) -> dict[str, Any]:
+        puzzle_date = datetime.now(timezone.utc).date().isoformat()
+        account_key = caller.account_id or caller.user_id
+        waypoints = generate_daily_waypoints(puzzle_date)
+        completion = self._store.get_puzzle_completion(account_key, puzzle_date)
+        return {
+            "puzzle_date": puzzle_date,
+            "size": PUZZLE_SIZE,
+            "waypoints": waypoints,
+            "completed": completion is not None,
+            "best_moves": completion["moves_count"] if completion is not None else None,
+            "best_duration_sec": completion["duration_sec"] if completion is not None else None,
+        }
+
+    def complete_daily_puzzle(
+        self,
+        payload: PuzzleCompleteRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        clean_date = payload.puzzle_date.strip()
+        try:
+            parsed_date = date.fromisoformat(clean_date)
+        except ValueError as exc:
+            raise ValidationDomainError(
+                "puzzle_date must be a valid ISO date (YYYY-MM-DD).",
+                {"field": "puzzle_date", "value": payload.puzzle_date},
+            ) from exc
+        if parsed_date.isoformat() != clean_date:
+            raise ValidationDomainError(
+                "puzzle_date must use canonical YYYY-MM-DD format.",
+                {"field": "puzzle_date", "value": payload.puzzle_date},
+            )
+
+        if payload.moves_count < 1:
+            raise ValidationDomainError(
+                "moves_count must be at least 1.",
+                {"field": "moves_count", "value": payload.moves_count},
+            )
+        if payload.duration_sec < 0:
+            raise ValidationDomainError(
+                "duration_sec cannot be negative.",
+                {"field": "duration_sec", "value": payload.duration_sec},
+            )
+
+        account_key = caller.account_id or caller.user_id
+        now = _utc_now_iso()
+        row = self._store.upsert_puzzle_completion(
+            account_id=account_key,
+            puzzle_date=clean_date,
+            moves_count=payload.moves_count,
+            duration_sec=payload.duration_sec,
+            completed_at=now,
+        )
+        return {
+            "puzzle_date": row["puzzle_date"],
+            "completed": True,
+            "moves_count": row["moves_count"],
+            "duration_sec": row["duration_sec"],
+            "completed_at": row["completed_at"],
+        }
