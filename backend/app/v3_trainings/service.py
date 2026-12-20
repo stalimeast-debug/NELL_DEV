@@ -468,6 +468,25 @@ class V3TrainingsService:
                     shift_id=shift.id,
                 )
 
+        if self._email_service is not None:
+            email_category = (
+                "reminder_72h" if payload.kind == "confirmation_72h" else "reminder_24h"
+            )
+            for assignment in assignments:
+                email, full_name = self._store.get_volunteer_contact(
+                    active_event_id,
+                    assignment.volunteer_id,
+                )
+                if email:
+                    self._email_service.queue_email(
+                        event_id=active_event_id,
+                        recipient_email=email,
+                        recipient_name=full_name,
+                        category=email_category,
+                        subject=digest_subject,
+                        body=digest_body,
+                    )
+
         # Strictly PII-free digest (zero emails, phones, names, or ages).
         return {
             "shift_id": shift.id,
