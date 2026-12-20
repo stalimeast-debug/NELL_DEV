@@ -20,6 +20,7 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner } from "../../shared/ui/ErrorBanner";
 import { Input, Select } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { TrainingEditorModal } from "./TrainingEditorModal";
 
@@ -32,13 +33,13 @@ const STATUS_LABELS: Record<TrainingStatus, string> = {
 
 const STATUS_STYLES: Record<TrainingStatus, string> = {
   draft:
-    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-fg)]",
   pending_approval:
-    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]",
   published:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]",
   rejected:
-    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]",
 };
 
 export function TrainingsCatalogPage() {
@@ -104,7 +105,7 @@ export function TrainingsCatalogPage() {
   }, [trainings, categoryFilter]);
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Trainings"
         subtitle="Voluntary, anonymous learning modules. Badges appear on your dossier only if you opt in."
@@ -200,8 +201,8 @@ export function TrainingsCatalogPage() {
               }
               className={`min-h-[44px] rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
                 statusFilter === "pending_approval"
-                  ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
-                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                  ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
               }`}
             >
               Pending Review
@@ -235,7 +236,7 @@ export function TrainingsCatalogPage() {
         />
       ) : (
         <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+          <p className="text-xs font-semibold tabular-nums text-[var(--text-muted)]">
             {total} module{total === 1 ? "" : "s"}
           </p>
           <div className="grid gap-4 md:grid-cols-2">
@@ -243,15 +244,7 @@ export function TrainingsCatalogPage() {
               <Card
                 key={item.id}
                 padding="md"
-                accent={
-                  item.status === "pending_approval"
-                    ? "warning"
-                    : item.status === "rejected"
-                    ? "danger"
-                    : item.caller_completed
-                    ? "success"
-                    : "none"
-                }
+                variant="operate"
                 className="flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2.5">
@@ -267,14 +260,14 @@ export function TrainingsCatalogPage() {
                       </span>
                     )}
                     {item.caller_completed && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--success)]">
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--success-fg)]">
+                        <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         Completed
                       </span>
                     )}
                     {item.caller_show_badge && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info)]">
-                        <Award className="h-3 w-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info-fg)]">
+                        <Award className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         Badge visible
                       </span>
                     )}
@@ -292,18 +285,18 @@ export function TrainingsCatalogPage() {
                   </div>
 
                   {item.status === "rejected" && item.review_note && (
-                    <p className="rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1.5 text-xs text-[var(--danger)]">
+                    <p className="rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-1.5 text-xs text-[var(--danger-fg)]">
                       Review note: {item.review_note}
                     </p>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums text-[var(--text-subtle)]">
+                  <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums text-[var(--text-muted)]">
                     <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Clock className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                       {item.duration_minutes} min
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Users className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                       {item.completion_count} completion
                       {item.completion_count === 1 ? "" : "s"}
                     </span>
@@ -335,6 +328,6 @@ export function TrainingsCatalogPage() {
         onClose={() => setEditorOpen(false)}
         onSaved={() => load(true)}
       />
-    </div>
+    </PageContainer>
   );
 }

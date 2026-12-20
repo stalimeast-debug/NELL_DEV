@@ -247,7 +247,8 @@ export function CsvMergeModal({
             className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]"
           >
             <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-fg)]"
+              strokeWidth={1.75}
               aria-hidden="true"
             />
             <span>{staleNotice}</span>
@@ -323,13 +324,13 @@ export function CsvMergeModal({
                   <p className="text-xs text-[var(--text-muted)]">Incoming</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold tabular-nums text-[var(--success)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--success-fg)]">
                     {shiftsPreview.summary.additions_count}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Additions</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold tabular-nums text-[var(--warning)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--warning-fg)]">
                     {shiftsPreview.summary.conflicts_count}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Conflicts</p>
@@ -341,7 +342,7 @@ export function CsvMergeModal({
                   <p className="text-xs text-[var(--text-muted)]">Unchanged</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold tabular-nums text-[var(--danger)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--danger-fg)]">
                     {shiftsPreview.summary.removals_count}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Removals</p>
@@ -351,7 +352,7 @@ export function CsvMergeModal({
 
             {shiftsPreview.warnings.length > 0 && (
               <div className="rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]">
-                <p className="font-semibold text-[var(--warning)]">
+                <p className="font-semibold text-[var(--warning-fg)]">
                   Warnings ({shiftsPreview.warnings.length})
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -442,13 +443,13 @@ export function CsvMergeModal({
                   <p className="text-xs text-[var(--text-muted)]">Groups</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold tabular-nums text-[var(--success)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--success-fg)]">
                     {volunteersPreview.summary.additions_count}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">New</p>
                 </div>
                 <div>
-                  <p className="text-lg font-bold tabular-nums text-[var(--warning)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--warning-fg)]">
                     {volunteersPreview.summary.conflicts_count}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Conflicts</p>
@@ -464,7 +465,7 @@ export function CsvMergeModal({
 
             {volunteersPreview.warnings.length > 0 && (
               <div className="rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]">
-                <p className="font-semibold text-[var(--warning)]">
+                <p className="font-semibold text-[var(--warning-fg)]">
                   Warnings ({volunteersPreview.warnings.length})
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4">

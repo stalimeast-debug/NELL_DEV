@@ -314,8 +314,8 @@ export function DailyRoutePuzzle() {
                           : isVisited
                           ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
                           : wp
-                          ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
-                          : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-subtle)] hover:bg-[var(--surface-subtle)]"
+                          ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
+                          : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
                       }`}
                     >
                       {wp ? (
@@ -355,12 +355,12 @@ export function DailyRoutePuzzle() {
 
           <div className="space-y-3 md:col-span-5">
             {(solved || puzzle.completed) && (
-              <Card padding="md" accent="success" className="space-y-3">
+              <Card padding="md" variant="operate" className="space-y-3">
                 <div className="flex items-center gap-3">
                   <Mascot pose="success" size="sm" />
                   <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--success)]">
-                      <Trophy className="h-4 w-4" aria-hidden="true" />
+                    <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--success-fg)]">
+                      <Trophy className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>
                         {solved ? "Route Complete!" : "Today's Puzzle Solved"}
                       </span>
@@ -385,7 +385,7 @@ export function DailyRoutePuzzle() {
             )}
 
             <Card padding="md" className="space-y-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+              <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                 Post Waypoints (In Order)
               </h3>
               <ol className="space-y-1.5">
@@ -396,7 +396,7 @@ export function DailyRoutePuzzle() {
                       key={wp.order}
                       className={`flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs ${
                         visited
-                          ? "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
+                          ? "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]"
                           : "border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text)]"
                       }`}
                     >

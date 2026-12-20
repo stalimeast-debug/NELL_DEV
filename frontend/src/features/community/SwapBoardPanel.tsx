@@ -141,7 +141,7 @@ export function SwapBoardPanel() {
               <Card
                 key={item.id}
                 padding="md"
-                accent={item.is_mine ? "info" : "warning"}
+                variant="operate"
                 className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-1.5">
@@ -149,14 +149,14 @@ export function SwapBoardPanel() {
                     <span className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--accent-fg)]">
                       {item.start_time}–{item.end_time}
                     </span>
-                    <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                    <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                       {item.shift_id}
                     </span>
                     <span className="text-xs font-medium uppercase text-[var(--text-muted)]">
                       {item.shift_day}
                     </span>
                     {item.is_mine && (
-                      <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info)]">
+                      <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info-fg)]">
                         Your Request
                       </span>
                     )}

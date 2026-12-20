@@ -7,9 +7,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
-export type ToastTone = "success" | "error" | "info";
+export type ToastTone = "success" | "ok" | "error" | "info";
 
 export interface ToastAction {
   label: string;
@@ -26,7 +26,7 @@ export interface ToastOptions {
 interface ToastItem {
   id: number;
   message: string;
-  tone: ToastTone;
+  tone: "ok" | "error" | "info";
   action?: ToastAction;
 }
 
@@ -35,45 +35,40 @@ export interface ToastContextValue {
   success: (message: string, action?: ToastAction) => void;
   error: (message: string) => void;
   info: (message: string, action?: ToastAction) => void;
+  showToast: (message: string, tone?: ToastTone) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-const TONE_STYLES: Record<ToastTone, string> = {
-  success:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
-  error:
-    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
-  info: "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
-};
-
-function ToastIcon({ tone }: { tone: ToastTone }) {
-  switch (tone) {
-    case "success":
-      return <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />;
-    case "error":
-      return <AlertCircle className="h-5 w-5 shrink-0" aria-hidden="true" />;
-    case "info":
-      return <Info className="h-5 w-5 shrink-0" aria-hidden="true" />;
-  }
+function normalizeTone(tone: ToastTone): "ok" | "error" | "info" {
+  return tone === "success" ? "ok" : tone;
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
 
   const dismiss = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((item) => item.id !== id));
+    setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const notify = useCallback(
-    ({ message, tone = "info", action, durationMs = 4500 }: ToastOptions) => {
+    ({ message, tone = "info", action, durationMs }: ToastOptions) => {
+      const resolvedTone = normalizeTone(tone);
       const id = nextId.current++;
-      setToasts((prev) => [...prev.slice(-3), { id, message, tone, action }]);
-      if (durationMs > 0) {
-        window.setTimeout(() => {
-          dismiss(id);
-        }, durationMs);
+      setItems((prev) => [
+        ...prev.slice(-2),
+        { id, message, tone: resolvedTone, action },
+      ]);
+      // Errors do NOT auto-dismiss unless an explicit positive durationMs is supplied.
+      const timeout =
+        durationMs !== undefined
+          ? durationMs
+          : resolvedTone === "error"
+          ? 0
+          : 4200;
+      if (timeout > 0) {
+        window.setTimeout(() => dismiss(id), timeout);
       }
     },
     [dismiss]
@@ -82,10 +77,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ToastContextValue>(
     () => ({
       notify,
-      success: (message, action) =>
-        notify({ message, tone: "success", action }),
-      error: (message) => notify({ message, tone: "error", durationMs: 6000 }),
+      success: (message, action) => notify({ message, tone: "ok", action }),
+      error: (message) => notify({ message, tone: "error", durationMs: 0 }),
       info: (message, action) => notify({ message, tone: "info", action }),
+      showToast: (message, tone = "ok") => notify({ message, tone }),
     }),
     [notify]
   );
@@ -96,37 +91,50 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         aria-live="polite"
         aria-atomic="true"
-        className="no-print pointer-events-none fixed inset-x-0 bottom-20 z-50 mx-auto flex max-w-lg flex-col gap-2 px-4 md:bottom-5 md:left-auto md:right-5 md:mx-0 md:w-full md:max-w-sm"
+        className="no-print pointer-events-none fixed inset-x-3 bottom-20 z-[var(--z-toast)] flex flex-col items-center gap-2 md:inset-x-auto md:bottom-auto md:right-5 md:top-20 md:items-end"
       >
-        {toasts.map((toast) => (
+        {items.map((item) => (
           <div
-            key={toast.id}
-            role="status"
-            className={`pointer-events-auto flex items-center gap-2.5 rounded-[var(--radius-md)] border px-3.5 py-2.5 text-sm font-medium ${TONE_STYLES[toast.tone]}`}
+            key={item.id}
+            role={item.tone === "error" ? "alert" : "status"}
+            style={{ boxShadow: "var(--shadow-float)" }}
+            className={`animate-ui-in pointer-events-auto flex w-full max-w-sm items-start gap-2.5 rounded-[var(--radius-md)] px-4 py-3 text-sm font-medium ${
+              item.tone === "error"
+                ? "bg-[var(--danger-solid)] text-[var(--text-inverse)]"
+                : item.tone === "info"
+                ? "bg-[var(--popover-bg)] text-[var(--popover-fg)]"
+                : "bg-[var(--accent)] text-[var(--accent-fg)]"
+            }`}
           >
-            <ToastIcon tone={toast.tone} />
-            <p className="min-w-0 flex-1 leading-snug text-[var(--text)]">
-              {toast.message}
-            </p>
-            {toast.action && (
+            <span className="mt-0.5 shrink-0" aria-hidden="true">
+              {item.tone === "error" ? (
+                <AlertTriangle className="h-4 w-4" strokeWidth={1.75} />
+              ) : item.tone === "info" ? (
+                <Info className="h-4 w-4" strokeWidth={1.75} />
+              ) : (
+                <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
+              )}
+            </span>
+            <p className="min-w-0 flex-1 leading-snug">{item.message}</p>
+            {item.action && (
               <button
                 type="button"
                 onClick={() => {
-                  toast.action?.onClick();
-                  dismiss(toast.id);
+                  item.action?.onClick();
+                  dismiss(item.id);
                 }}
-                className="min-h-[44px] shrink-0 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                className="min-h-[36px] shrink-0 rounded-[var(--radius-xs)] border border-white/30 bg-white/15 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/25"
               >
-                {toast.action.label}
+                {item.action.label}
               </button>
             )}
             <button
               type="button"
-              onClick={() => dismiss(toast.id)}
+              onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-black/5"
+              className="-my-1.5 -mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md opacity-85 hover:opacity-100"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </div>
         ))}

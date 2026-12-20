@@ -117,19 +117,19 @@ export function StatsOverviewPanel({ refreshToken = 0 }: StatsOverviewPanelProps
               </h3>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-[var(--radius-sm)] border border-[var(--success-border)] bg-[var(--success-bg)] p-2.5 text-center">
-                  <p className="text-lg font-bold tabular-nums text-[var(--success)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--success-fg)]">
                     {stats.attendance_breakdown.present}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Present</p>
                 </div>
                 <div className="rounded-[var(--radius-sm)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-2.5 text-center">
-                  <p className="text-lg font-bold tabular-nums text-[var(--warning)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--warning-fg)]">
                     {stats.attendance_breakdown.late}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Late</p>
                 </div>
                 <div className="rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2.5 text-center">
-                  <p className="text-lg font-bold tabular-nums text-[var(--danger)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--danger-fg)]">
                     {stats.attendance_breakdown.absent}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Absent</p>
@@ -155,13 +155,13 @@ export function StatsOverviewPanel({ refreshToken = 0 }: StatsOverviewPanelProps
                   <p className="text-xs text-[var(--text-muted)]">Total</p>
                 </div>
                 <div className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5">
-                  <p className="text-lg font-bold tabular-nums text-[var(--warning)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--warning-fg)]">
                     {stats.unassigned_volunteers}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Unassigned</p>
                 </div>
                 <div className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-2.5">
-                  <p className="text-lg font-bold tabular-nums text-[var(--info)]">
+                  <p className="text-lg font-bold tabular-nums text-[var(--info-fg)]">
                     {stats.overloaded_volunteers}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">3+ shifts</p>
@@ -200,7 +200,7 @@ export function StatsOverviewPanel({ refreshToken = 0 }: StatsOverviewPanelProps
                       <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 font-medium text-[var(--text)]">
                         Active {post.active_count}/{post.min_required} min (max {post.max_capacity})
                       </span>
-                      <span className="font-semibold text-[var(--success)]">
+                      <span className="font-semibold text-[var(--success-fg)]">
                         {formatHours(post.worked_hours)}
                       </span>
                     </div>

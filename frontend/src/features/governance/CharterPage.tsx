@@ -14,10 +14,11 @@ import type { CharterDocument } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Modal } from "../../shared/ui/Modal";
-import { PageHeader } from "../../shared/ui/PageHeader";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 function renderInlineMarkdown(text: string): ReactNode[] {
@@ -120,7 +121,7 @@ function renderCharterMarkdown(markdown: string): ReactNode {
       blocks.push(
         <blockquote
           key={key++}
-          className="rounded-r-[var(--radius-md)] border-l-4 border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-2.5 text-sm leading-relaxed text-[var(--text)]"
+          className="rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]"
         >
           {quoteLines.map((line, idx) => (
             <p key={idx} className={idx > 0 ? "mt-1" : ""}>
@@ -272,34 +273,38 @@ export function CharterPage() {
   if (loading) return <LoadingState label="Loading platform charter..." />;
 
   return (
-    <div className="animate-ui-in space-y-5">
-      <PageHeader
-        title="Platform Charter"
-        subtitle="Community Code of Conduct, fairness commitments, and safe reporting channels."
-        actions={
-          <>
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
+      <div className="flex flex-col gap-3 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
+            Platform Charter
+          </h1>
+          <p className="text-sm text-[var(--text-muted)] sm:text-base">
+            Community Code of Conduct, fairness commitments, and safe reporting channels.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={refreshing}
+            leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => void load(true)}
+          >
+            Refresh
+          </Button>
+          {isAdmin && charter && (
             <Button
-              variant="secondary"
+              variant="primary"
               size="sm"
-              loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void load(true)}
+              leftIcon={<FileEdit className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+              onClick={openEditor}
             >
-              Refresh
+              Edit Charter
             </Button>
-            {isAdmin && charter && (
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={<FileEdit className="h-4 w-4" aria-hidden="true" />}
-                onClick={openEditor}
-              >
-                Edit Charter
-              </Button>
-            )}
-          </>
-        }
-      />
+          )}
+        </div>
+      </div>
 
       <ErrorBanner
         error={error}
@@ -326,7 +331,7 @@ export function CharterPage() {
               <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--accent)]">
                 v{charter.version}
               </span>
-              <span className="text-xs text-[var(--text-subtle)]">
+              <span className="text-xs text-[var(--text-muted)]">
                 Updated {formatUpdatedAt(charter.updated_at)}
               </span>
             </div>
@@ -337,23 +342,12 @@ export function CharterPage() {
       )}
 
       {/* Prominent Anonymous Reporting Links */}
-      <Card padding="md" accent="warning" className="space-y-3">
-        <div className="flex items-start gap-3">
-          <ShieldAlert
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 space-y-1">
-            <h2 className="text-base font-bold text-[var(--text)]">
-              Need to report a concern?
-            </h2>
-            <p className="text-sm text-[var(--text-muted)]">
-              All complaints are submitted anonymously — your identity is never
-              shown in moderation queues. Complaints targeting an admin can only
-              be filed by organizers and are stored append-only.
-            </p>
-          </div>
-        </div>
+      <Card padding="md" variant="operate" className="space-y-4">
+        <InlineAlert tone="warn" title="Need to report a concern?">
+          All complaints are submitted anonymously — your identity is never
+          shown in moderation queues. Complaints targeting an admin can only
+          be filed by organizers and are stored append-only.
+        </InlineAlert>
 
         <div className="flex flex-wrap items-center gap-2">
           {user ? (
@@ -361,7 +355,7 @@ export function CharterPage() {
               to="/complaints"
               className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
             >
-              <Flag className="h-4 w-4" aria-hidden="true" />
+              <Flag className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>File Anonymous Complaint</span>
             </Link>
           ) : (
@@ -369,16 +363,16 @@ export function CharterPage() {
               to="/login"
               className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
             >
-              <Flag className="h-4 w-4" aria-hidden="true" />
+              <Flag className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Sign in to Submit Complaint</span>
             </Link>
           )}
           {isAdmin && (
             <Link
               to="/admin/complaints"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]"
             >
-              <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+              <ShieldAlert className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Open Moderation Queue</span>
             </Link>
           )}
@@ -446,16 +440,16 @@ export function CharterPage() {
               disabled={saving}
               value={draftContent}
               onChange={(e) => setDraftContent(e.target.value)}
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 font-mono text-sm leading-relaxed text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 font-mono text-sm leading-relaxed text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
               placeholder="# Code of Conduct..."
             />
-            <p className="mt-1 text-xs text-[var(--text-subtle)]">
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
               Supports headings (#, ##, ###), bullet/numbered lists,
               blockquotes (&gt;), **bold**, and `inline code`.
             </p>
           </div>
         </form>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }
