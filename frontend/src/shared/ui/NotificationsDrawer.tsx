@@ -63,6 +63,8 @@ const NOTIFICATION_CATEGORY_OPTIONS: Array<{
 
 const CATEGORY_TONES: Record<NotificationCategory, BadgeTone> = {
   shift: "neutral",
+  shift_invitation: "info",
+  shift_removed: "danger",
   confirmation: "info",
   staffing_alert: "danger",
   swap: "warn",
@@ -73,6 +75,8 @@ const CATEGORY_TONES: Record<NotificationCategory, BadgeTone> = {
 
 const CATEGORY_LABELS: Record<NotificationCategory, string> = {
   shift: "Shift",
+  shift_invitation: "Shift invitation",
+  shift_removed: "Shift removed",
   confirmation: "Confirmation",
   staffing_alert: "Staffing alert",
   swap: "Swap",

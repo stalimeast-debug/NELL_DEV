@@ -28,12 +28,15 @@ export interface ShiftCardProps {
 }
 
 const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
+  invited: "Invited",
   unconfirmed: "Unconfirmed",
   confirmed: "Confirmed",
   declined: "Declined",
 };
 
 const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
+  invited:
+    "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-fg)]",
   unconfirmed:
     "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-fg)]",
   confirmed:
