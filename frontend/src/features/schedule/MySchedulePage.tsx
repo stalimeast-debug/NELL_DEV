@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import {
   ArrowLeftRight,
@@ -26,6 +26,7 @@ import {
   confirmVolunteerShift,
   createSwapRequest,
   dropShift,
+  getEvent,
   getMySchedule,
   getVolunteer,
   listOpenShifts,
@@ -138,10 +139,12 @@ export function MySchedulePage() {
   const { clearLocalSession } = useAuth();
   const { activeEventId } = useActiveEvent();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
   const [data, setData] = useState<MyScheduleResponse | null>(null);
   const [openShifts, setOpenShifts] = useState<OpenShiftItem[]>([]);
+  const [eventEndDate, setEventEndDate] = useState<string | null>(null);
   const [availabilitySlots, setAvailabilitySlots] = useState<AvailabilitySlot[]>(
     []
   );
@@ -166,6 +169,12 @@ export function MySchedulePage() {
   const [dropping, setDropping] = useState(false);
   const [dropError, setDropError] = useState<unknown>(null);
 
+  const [declineInviteTarget, setDeclineInviteTarget] =
+    useState<MyScheduleShift | null>(null);
+  const [declineInviteReason, setDeclineInviteReason] = useState("");
+  const [decliningInvite, setDecliningInvite] = useState(false);
+  const [declineInviteError, setDeclineInviteError] = useState<unknown>(null);
+
   // Availability editor modal
   const [availModalOpen, setAvailModalOpen] = useState(false);
   const [draftSlots, setDraftSlots] = useState<AvailabilitySlot[]>([]);
@@ -184,12 +193,14 @@ export function MySchedulePage() {
     else setRefreshing(true);
     if (!silent) setError(null);
     try {
-      const [scheduleRes, openRes] = await Promise.all([
+      const [scheduleRes, openRes, activeEventDetail] = await Promise.all([
         getMySchedule(),
         listOpenShifts().catch(() => ({ volunteer_id: "", items: [] })),
+        getEvent(activeEventId).catch(() => null),
       ]);
       setData(scheduleRes);
       setOpenShifts(openRes.items);
+      setEventEndDate(activeEventDetail?.end_date ?? null);
 
       try {
         const detail = await getVolunteer(scheduleRes.volunteer_id);
@@ -204,11 +215,29 @@ export function MySchedulePage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [activeEventId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || location.hash !== "#open-shifts") return;
+    const el = document.getElementById("open-shifts");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [loading, location.hash]);
+
+  const isEventEnded = useMemo(() => {
+    if (!eventEndDate || !/^\d{4}-\d{2}-\d{2}$/.test(eventEndDate)) return false;
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const dd = String(now.getDate()).padStart(2, "0");
+    const todayIso = `${yyyy}-${mm}-${dd}`;
+    return eventEndDate < todayIso;
+  }, [eventEndDate]);
 
   const qrPayload = useMemo(
     () => (data ? encodeVolunteerQr(data.volunteer_id) : ""),
@@ -417,6 +446,30 @@ export function MySchedulePage() {
       toast.error(extractErrorMessage(err));
     } finally {
       setConfirmingKey(null);
+    }
+  };
+
+  const handleConfirmDeclineInvite = async () => {
+    if (!declineInviteTarget) return;
+    setDeclineInviteError(null);
+    setDecliningInvite(true);
+    try {
+      await confirmVolunteerShift(declineInviteTarget.id, {
+        status: "declined",
+        reason: declineInviteReason.trim() || undefined,
+        release_slot: true,
+      });
+      toast.info(
+        `Declined invitation for shift ${declineInviteTarget.id} and released the spot.`
+      );
+      setDeclineInviteTarget(null);
+      setDeclineInviteReason("");
+      await load(true);
+    } catch (err) {
+      setDeclineInviteError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setDecliningInvite(false);
     }
   };
 
@@ -938,12 +991,15 @@ export function MySchedulePage() {
               <div className="space-y-3">
                 {group.shifts.map((shift) => {
                   const checkedAt = formatTime(shift.checked_in_at);
-                  const canDrop = shift.checkin_status === "pending";
+                  const canAct =
+                    shift.checkin_status === "pending" && !isEventEnded;
                   const confirmStatus: ConfirmationStatus =
                     shift.confirmation_status ?? "unconfirmed";
+                  const isInvited = confirmStatus === "invited";
                   const isConfirmBusy =
                     confirmingKey === `${shift.id}:confirmed` ||
-                    confirmingKey === `${shift.id}:declined`;
+                    confirmingKey === `${shift.id}:declined` ||
+                    (decliningInvite && declineInviteTarget?.id === shift.id);
                   return (
                     <Card
                       key={shift.id}
@@ -963,11 +1019,20 @@ export function MySchedulePage() {
                             <span className="text-xs text-[var(--text-muted)]">
                               {formatHours(shift.duration_hours)} planned
                             </span>
-                            <span
-                              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${CONFIRMATION_STYLES[confirmStatus]}`}
-                            >
-                              {CONFIRMATION_LABELS[confirmStatus]}
-                            </span>
+                            {isInvited ? (
+                              <StatusBadge tone="info">Invited</StatusBadge>
+                            ) : (
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${CONFIRMATION_STYLES[confirmStatus]}`}
+                              >
+                                {CONFIRMATION_LABELS[confirmStatus]}
+                              </span>
+                            )}
+                            {!canAct && (
+                              <StatusBadge tone="neutral">
+                                {isEventEnded ? "Event ended" : "Completed"}
+                              </StatusBadge>
+                            )}
                           </div>
 
                           <h3 className="mt-1.5 text-base font-bold text-[var(--text)]">
@@ -990,103 +1055,161 @@ export function MySchedulePage() {
                           <span className="text-sm font-bold tabular-nums text-[var(--text)]">
                             {formatHours(shift.worked_hours)} worked
                           </span>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {canDrop && (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled={dropping || requestingSwap}
-                                leftIcon={
-                                  <ArrowLeftRight
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                }
-                                onClick={() => {
-                                  setSwapError(null);
-                                  setSwapReason("");
-                                  setSwapTarget(shift);
-                                }}
-                              >
-                                Find Replacement
-                              </Button>
-                            )}
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={!canDrop || dropping}
-                              title={
-                                canDrop
-                                  ? "Release this shift so another volunteer can take it"
-                                  : "Cannot release a shift after check-in started"
-                              }
-                              onClick={() => {
-                                setDropError(null);
-                                setDropReason("");
-                                setDropTarget(shift);
-                              }}
-                            >
-                              Drop
-                            </Button>
-                          </div>
+                          {canAct && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!isInvited && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={dropping || requestingSwap}
+                                  leftIcon={
+                                    <ArrowLeftRight
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() => {
+                                    setSwapError(null);
+                                    setSwapReason("");
+                                    setSwapTarget(shift);
+                                  }}
+                                >
+                                  Find Replacement
+                                </Button>
+                              )}
+                              {!isInvited && (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={dropping}
+                                  title="Release this shift so another volunteer can take it"
+                                  onClick={() => {
+                                    setDropError(null);
+                                    setDropReason("");
+                                    setDropTarget(shift);
+                                  }}
+                                >
+                                  Drop
+                                </Button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {/* 72h Confirmation Controls */}
+                      {/* Shift Confirmation / Invitation Controls */}
                       <div className="flex flex-col gap-2 border-t border-[var(--border)] pt-3 sm:flex-row sm:items-center sm:justify-between">
-                        {canDrop ? (
-                          <>
-                            <p className="text-xs text-[var(--text-muted)]">
-                              Please confirm your attendance for this shift.
-                            </p>
-                            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-                              <Button
-                                variant={
-                                  confirmStatus === "confirmed"
-                                    ? "primary"
-                                    : "secondary"
-                                }
-                                size="md"
-                                loading={
-                                  confirmingKey === `${shift.id}:confirmed`
-                                }
-                                disabled={isConfirmBusy}
-                                leftIcon={
-                                  <CheckCircle2
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                  />
-                                }
-                                onClick={() =>
-                                  void handleConfirmShift(shift, "confirmed")
-                                }
-                              >
-                                Confirm
-                              </Button>
-                              <Button
-                                variant="danger"
-                                size="md"
-                                loading={
-                                  confirmingKey === `${shift.id}:declined`
-                                }
-                                disabled={isConfirmBusy}
-                                leftIcon={
-                                  <XCircle
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                  />
-                                }
-                                onClick={() =>
-                                  void handleConfirmShift(shift, "declined")
-                                }
-                              >
-                                Can&apos;t make it
-                              </Button>
-                            </div>
-                          </>
+                        {canAct ? (
+                          isInvited ? (
+                            <>
+                              <p className="text-xs text-[var(--text-secondary)]">
+                                You have been invited to this shift. Accept to confirm your spot or decline to release it.
+                              </p>
+                              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                                <Button
+                                  variant="primary"
+                                  size="md"
+                                  className="min-h-[44px]"
+                                  loading={
+                                    confirmingKey === `${shift.id}:confirmed`
+                                  }
+                                  disabled={isConfirmBusy}
+                                  leftIcon={
+                                    <CheckCircle2
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() =>
+                                    void handleConfirmShift(shift, "confirmed")
+                                  }
+                                >
+                                  Accept Shift
+                                </Button>
+                                <Button
+                                  variant="danger"
+                                  size="md"
+                                  className="min-h-[44px]"
+                                  disabled={isConfirmBusy}
+                                  leftIcon={
+                                    <XCircle
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() => {
+                                    setDeclineInviteError(null);
+                                    setDeclineInviteReason("");
+                                    setDeclineInviteTarget(shift);
+                                  }}
+                                >
+                                  Decline
+                                </Button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <p className="text-xs text-[var(--text-muted)]">
+                                Please confirm your attendance for this shift.
+                              </p>
+                              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                                <Button
+                                  variant={
+                                    confirmStatus === "confirmed"
+                                      ? "primary"
+                                      : "secondary"
+                                  }
+                                  size="md"
+                                  className="min-h-[44px]"
+                                  loading={
+                                    confirmingKey === `${shift.id}:confirmed`
+                                  }
+                                  disabled={isConfirmBusy}
+                                  leftIcon={
+                                    <CheckCircle2
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() =>
+                                    void handleConfirmShift(shift, "confirmed")
+                                  }
+                                >
+                                  Confirm
+                                </Button>
+                                <Button
+                                  variant="danger"
+                                  size="md"
+                                  className="min-h-[44px]"
+                                  loading={
+                                    confirmingKey === `${shift.id}:declined`
+                                  }
+                                  disabled={isConfirmBusy}
+                                  leftIcon={
+                                    <XCircle
+                                      className="h-4 w-4"
+                                      strokeWidth={1.75}
+                                      aria-hidden="true"
+                                    />
+                                  }
+                                  onClick={() =>
+                                    void handleConfirmShift(shift, "declined")
+                                  }
+                                >
+                                  Can&apos;t make it
+                                </Button>
+                              </div>
+                            </>
+                          )
                         ) : (
                           <p className="text-xs text-[var(--text-muted)]">
-                            Confirmation locked — check-in has already started.
+                            {isEventEnded
+                              ? "This event has ended — shift actions are closed."
+                              : "Shift check-in has started — shift actions are locked."}
                           </p>
                         )}
                       </div>
@@ -1100,6 +1223,7 @@ export function MySchedulePage() {
       )}
 
       {/* Open Shifts Self-Signup Section */}
+      <div id="open-shifts" className="scroll-mt-20">
       <Card padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1163,6 +1287,7 @@ export function MySchedulePage() {
           </div>
         )}
       </Card>
+      </div>
 
       {/* Withdraw Application Footer Card */}
       <Card padding="md" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1246,6 +1371,62 @@ export function MySchedulePage() {
             <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             <span>Open Swap Board</span>
           </Link>
+        </div>
+      </Modal>
+
+      {/* Decline Shift Invitation Modal */}
+      <Modal
+        open={declineInviteTarget !== null}
+        onClose={() => {
+          if (!decliningInvite) setDeclineInviteTarget(null);
+        }}
+        title={
+          declineInviteTarget
+            ? `Decline Invitation · ${declineInviteTarget.id}`
+            : "Decline Invitation"
+        }
+        subtitle={
+          declineInviteTarget
+            ? `${declineInviteTarget.post_name} (${declineInviteTarget.day_label} ${declineInviteTarget.start_time}–${declineInviteTarget.end_time})`
+            : undefined
+        }
+        maxWidthClass="md:max-w-md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={decliningInvite}
+              onClick={() => setDeclineInviteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={decliningInvite}
+              onClick={() => void handleConfirmDeclineInvite()}
+            >
+              Confirm Decline
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <ErrorBanner
+            error={declineInviteError}
+            onDismiss={() => setDeclineInviteError(null)}
+          />
+          <p className="text-sm text-[var(--text-muted)]">
+            Declining releases this shift slot immediately so another volunteer can take it and notifies the organizer.
+          </p>
+          <Input
+            id="decline-invite-reason"
+            label="Reason (optional)"
+            value={declineInviteReason}
+            disabled={decliningInvite}
+            onChange={(e) => setDeclineInviteReason(e.target.value)}
+            placeholder="e.g. Time conflict came up"
+            maxLength={250}
+          />
         </div>
       </Modal>
 

@@ -65,6 +65,12 @@ export function ShiftsPage() {
   const [pickerShiftId, setPickerShiftId] = useState<string | null>(null);
   const [swapTarget, setSwapTarget] = useState<QuickSwapTarget | null>(null);
   const [removingKey, setRemovingKey] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{
+    shift: ShiftWithAssignments;
+    assignment: Assignment;
+  } | null>(null);
+  const [removeReason, setRemoveReason] = useState("");
+  const [removeError, setRemoveError] = useState<unknown>(null);
 
   // Reminder modal
   const [reminderShift, setReminderShift] =
@@ -196,19 +202,34 @@ export function ShiftsPage() {
     }
   };
 
-  const handleRemoveVolunteer = async (
+  const openRemoveModal = (
     shift: ShiftWithAssignments,
     assignment: Assignment
   ) => {
+    setRemoveTarget({ shift, assignment });
+    setRemoveReason("");
+    setRemoveError(null);
+  };
+
+  const handleConfirmRemoveVolunteer = async () => {
+    if (!removeTarget) return;
+    const trimmedReason = removeReason.trim();
+    if (trimmedReason.length < 5) {
+      setRemoveError("Please provide a reason of at least 5 characters.");
+      return;
+    }
+    const { shift, assignment } = removeTarget;
     const key = `${shift.id}:${assignment.volunteer_id}`;
-    setError(null);
+    setRemoveError(null);
     setRemovingKey(key);
     try {
-      await unassignVolunteer(shift.id, assignment.volunteer_id);
+      await unassignVolunteer(shift.id, assignment.volunteer_id, trimmedReason);
+      setRemoveTarget(null);
+      setRemoveReason("");
       await loadShifts(true);
       toast.info(`Removed ${assignment.volunteer_name} from ${shift.id}.`);
     } catch (err) {
-      setError(err);
+      setRemoveError(err);
       toast.error(extractErrorMessage(err));
     } finally {
       setRemovingKey(null);
@@ -488,9 +509,7 @@ export function ShiftsPage() {
                     shift={shift}
                     removingKey={removingKey}
                     onAddVolunteer={(s) => setPickerShiftId(s.id)}
-                    onRemoveVolunteer={(s, a) =>
-                      void handleRemoveVolunteer(s, a)
-                    }
+                    onRemoveVolunteer={(s, a) => openRemoveModal(s, a)}
                     onSwapVolunteer={(s, a) =>
                       setSwapTarget({ shift: s, assignment: a })
                     }
@@ -576,6 +595,77 @@ export function ShiftsPage() {
         onClose={() => setSwapTarget(null)}
         onSwapped={() => loadShifts(true)}
       />
+
+      {/* Remove Volunteer (Mandatory Reason) Modal */}
+      <Modal
+        open={removeTarget !== null}
+        onClose={() => {
+          if (!removingKey) setRemoveTarget(null);
+        }}
+        title={
+          removeTarget
+            ? `Remove ${removeTarget.assignment.volunteer_name}?`
+            : "Remove volunteer"
+        }
+        subtitle={
+          removeTarget
+            ? `Shift ${removeTarget.shift.id} · ${removeTarget.shift.post_name} (${removeTarget.shift.day_label} ${removeTarget.shift.start_time}–${removeTarget.shift.end_time})`
+            : undefined
+        }
+        maxWidthClass="md:max-w-md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={removingKey !== null}
+              onClick={() => setRemoveTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={removingKey !== null}
+              disabled={removeReason.trim().length < 5}
+              onClick={() => void handleConfirmRemoveVolunteer()}
+            >
+              Confirm Removal
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <ErrorBanner
+            error={removeError}
+            onDismiss={() => setRemoveError(null)}
+          />
+          <p className="text-sm text-[var(--text-muted)]">
+            A reason is required and will be recorded in the event log and sent to the volunteer.
+          </p>
+          <div className="w-full">
+            <label
+              htmlFor="remove-volunteer-reason"
+              className="mb-1.5 block text-sm font-medium text-[var(--text)]"
+            >
+              Reason for removal * (min 5 characters)
+            </label>
+            <textarea
+              id="remove-volunteer-reason"
+              rows={3}
+              required
+              minLength={5}
+              maxLength={300}
+              disabled={removingKey !== null}
+              value={removeReason}
+              onChange={(e) => setRemoveReason(e.target.value)}
+              placeholder="e.g. Shift rescheduled or rebalanced across posts"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
+            />
+            <p className="mt-1 text-xs tabular-nums text-[var(--text-muted)]">
+              {removeReason.trim().length} / 300 characters (min 5)
+            </p>
+          </div>
+        </div>
+      </Modal>
 
       {/* 72h Confirmation / 24h Reminder Modal */}
       <Modal

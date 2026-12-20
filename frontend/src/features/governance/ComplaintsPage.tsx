@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   CheckCircle2,
   Flag,
@@ -40,6 +40,19 @@ export interface ComplaintsPageProps {
   initialTab?: "submit" | "moderation";
 }
 
+interface ComplaintsLocationState {
+  prefillCategory?: string;
+  prefillText?: string;
+}
+
+const VALID_COMPLAINT_CATEGORIES = new Set<ComplaintCategory>([
+  "conduct",
+  "fairness",
+  "safety",
+  "abuse_of_power",
+  "other",
+]);
+
 const CATEGORY_OPTIONS: Array<{ value: ComplaintCategory; label: string }> = [
   { value: "conduct", label: "Conduct" },
   { value: "fairness", label: "Fairness" },
@@ -76,9 +89,11 @@ function formatDateTime(iso: string): string {
 
 export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
   const { user } = useAuth();
+  const location = useLocation();
   const toast = useToast();
   const isAdmin = user?.role === "admin";
   const isOrganizer = user?.role === "organizer";
+  const prefillAppliedRef = useRef(false);
 
   const [tab, setTab] = useState<"submit" | "moderation">(
     isAdmin ? initialTab : "submit"
@@ -100,6 +115,25 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<ComplaintCreateResponse | null>(null);
+
+  useEffect(() => {
+    if (prefillAppliedRef.current) return;
+    const state = location.state as ComplaintsLocationState | null;
+    if (!state || (!state.prefillCategory && !state.prefillText)) return;
+    prefillAppliedRef.current = true;
+    setTab("submit");
+    if (state.prefillCategory) {
+      if (VALID_COMPLAINT_CATEGORIES.has(state.prefillCategory as ComplaintCategory)) {
+        setCategory(state.prefillCategory as ComplaintCategory);
+      } else {
+        // Map "removal_dispute" and any unrecognized hint to backend-supported "fairness".
+        setCategory("fairness");
+      }
+    }
+    if (state.prefillText && state.prefillText.trim()) {
+      setBody(state.prefillText.trim());
+    }
+  }, [location.state]);
 
   // --- Admin Moderation State ---
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
