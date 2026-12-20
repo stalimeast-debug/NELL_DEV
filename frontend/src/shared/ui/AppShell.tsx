@@ -20,6 +20,7 @@ import {
   ONBOARDING_DISMISSED_KEY,
   OnboardingGuideModal,
 } from "../../features/community";
+import { getSystemMode } from "../api/endpoints";
 import { useAuth } from "../auth/AuthContext";
 import { useActiveEvent } from "../auth/EventContext";
 import type { Role } from "../types/api";
@@ -213,6 +214,24 @@ export function AppShell() {
     location.pathname === "/checkin" ||
     location.pathname.startsWith("/checkin/");
   const [guideOpen, setGuideOpen] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const res = await getSystemMode();
+        if (active) {
+          setDemoEnabled(res.demo_enabled);
+        }
+      } catch {
+        // Leave demoEnabled false on unreachable/older backends in AppShell.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (isCheckinRoute) {
@@ -237,11 +256,11 @@ export function AppShell() {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <header className="no-print sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/schedule"
-              className="flex min-h-[44px] items-center gap-2 truncate text-base font-bold tracking-tight text-[var(--text)]"
+              className="flex min-h-[44px] shrink-0 items-center gap-2 text-base font-bold tracking-tight text-[var(--text)]"
             >
               <span
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-[var(--accent-fg)]"
@@ -249,11 +268,19 @@ export function AppShell() {
               >
                 <Radio className="h-4 w-4" />
               </span>
-              <span className="truncate">Event Shifts</span>
+              <span className="whitespace-nowrap">Event Shifts</span>
             </Link>
             <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
               {ROLE_LABELS[roleKey]}
             </span>
+            {demoEnabled && (
+              <span
+                title="Demo mode: backed by live SQLite with demo seed accounts"
+                className="shrink-0 rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-0.5 text-xs font-medium text-[var(--neutral)]"
+              >
+                Demo
+              </span>
+            )}
             {!isDefaultEvent && (
               <Link
                 to="/events"
