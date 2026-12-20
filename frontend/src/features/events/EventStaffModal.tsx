@@ -261,7 +261,7 @@ export function EventStaffModal({
         )}
 
         <div className="space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+          <p className="text-xs font-semibold text-[var(--text-muted)]">
             Assigned staff ({rows.length})
           </p>
 
