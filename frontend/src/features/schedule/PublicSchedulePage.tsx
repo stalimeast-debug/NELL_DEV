@@ -241,7 +241,7 @@ export function PublicSchedulePage() {
       <WinterGarlandHero compact fullBleed>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl space-y-2">
-            <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--hero-fg)]">
+            <h1 className="font-display text-[length:var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--hero-fg)]">
               Public Schedule
             </h1>
             <p className="text-sm leading-relaxed text-[var(--hero-muted)] sm:text-base">
