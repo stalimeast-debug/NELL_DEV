@@ -351,6 +351,11 @@ class V3GovernanceService:
                 )
 
         linked_account_id: Optional[str] = vol_row.get("account_id")
+        if linked_account_id is None and volunteer_id == "me":
+            for candidate_id in caller.account_candidate_ids():
+                if self._store.get_account_public(candidate_id) is not None:
+                    linked_account_id = candidate_id
+                    break
         if linked_account_id:
             linked_rows = self._store.list_volunteers_by_account_id(linked_account_id)
             if not any(r["id"] == vol_row["id"] for r in linked_rows):
