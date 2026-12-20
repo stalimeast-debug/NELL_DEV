@@ -298,11 +298,11 @@ Additive endpoints introduced by `feat/m2-be-live`. All existing M0/M1 endpoints
 - `POST /api/v1/notifications/read-all` (`organizer`, `coordinator`, `volunteer`, `200`): marks all unread notifications in caller's scope read. Returns `{ updated_count }`.
 - `GET /api/v1/events/log` (`organizer`, `200`): query `event_type?`, `shift_id?`, `limit: int = 100` (max `200`). Returns `{ total, items }` ordered newest first, strictly without PII.
 
-## V3 Platform Endpoints (Target Multi-Event & 4-Role Contract — Waves 1–3)
+## V3 Platform Endpoints (Multi-Event & 4-Role Contract — Waves 1–3 Complete @ `main` `2da40fe`)
 
-Additive target contract for transitioning to a multi-event platform with a 4th governance role (`admin`) under **Variant A** (exclusive platform account control by `admin`, while `organizer` retains event-scoped roster import and PII for their curated events).
+Additive contract implemented for transitioning to a multi-event platform with a 4th governance role (`admin`) under **Variant A** (exclusive platform account control by `admin`, while `organizer` retains event-scoped roster import and PII for their curated events).
 
-> **Status:** Waves 1–2 implemented on `main @ 7c2ca82` (PR #7–#12; `98 passed` backend tests + frontend build green); Wave 3 is the remaining target contract ready for execution contracts. Existing M0/M1/M2 endpoints remain 100% backward compatible.
+> **Status:** Waves 1–3 implemented on `main @ 2da40fe` (PR #7–#15; `85` OpenAPI operations total, `19` SQLite tables, `113 passed, 1 warning` backend tests + `2406` frontend modules built, `python3 start.py --check` passed). Existing M0/M1/M2 endpoints remain 100% backward compatible.
 
 ### V3 Conventions, Backward Compatibility & PII Matrix
 - **Default Event Scoping:** All existing M0/M1/M2 routes accept an optional `?event_id=` query parameter (or `X-Event-Id` header override where noted). When omitted, they transparently resolve to `evt_default` so the 70 existing tests and hackathon mentor checks run unmodified.
@@ -334,7 +334,7 @@ Additive target contract for transitioning to a multi-event platform with a 4th 
 | 409 | `SWAP_REQUEST_CLOSED` | W3 | Swap request was already accepted or cancelled |
 | 422 | `INVALID_TRAINING_SCHEMA` | W2 | Training JSON/Markdown payload failed schema validation |
 
-### Wave 1 — Multi-Event, `admin` Governance & Platform Accounts (Variant A, implemented @ `49fec9e`)
+### Wave 1 — Multi-Event, `admin` Governance & Platform Accounts (Variant A, implemented @ `main` `2da40fe`)
 
 Canonical Wave 1 response shapes:
 - `PlatformAccount`: `{ id, username, role, is_super_admin, status, display_name, email, email_norm, phone, phone_norm, avatar_url, bio, experience_tier, created_at, updated_at }` *(never includes `password_hash`)*.
@@ -360,7 +360,7 @@ Canonical Wave 1 response shapes:
 - `POST /api/v1/events/{event_id}/enroll` (`volunteer`, `201`): enrolls caller into a published event's roster (linked by `account_id`). Returns `{ event_id: string, volunteer_id: string, enrolled: true, is_enrolled: true }`. Errors: `404 EVENT_NOT_FOUND`, `409 ALREADY_ENROLLED`.
 - `DELETE /api/v1/events/{event_id}/enroll` (`volunteer`, `200`): unenrolls caller if no check-in history exists on this event. Returns `{ event_id: string, volunteer_id: string, enrolled: false, is_enrolled: false, unenrolled: true }`. Errors: `409 HAS_CHECKINS`.
 
-### Wave 2 — Charter, Anonymous Complaints, Dossier, Trainings & 72h/24h Notifications
+### Wave 2 — Charter, Anonymous Complaints, Dossier, Trainings & 72h/24h Notifications (implemented @ `main` `2da40fe`)
 
 #### Charter & Anonymous Complaints
 - Canonical `CharterDocument`: `{ id: "default", version: int, title: string, content_md: string, updated_by_account_id: string | null, updated_at: string }`.
@@ -422,7 +422,7 @@ Constraints: `cards` has `1..30` items; optional `quiz` has `0..20` items, `opti
 - **Additive Wave 2 `Assignment` fields** on `GET /api/v1/shifts` and `GET /api/v1/volunteer/my-schedule`: `confirmation_status: "unconfirmed" | "confirmed" | "declined"` and `confirmed_at: string | null` (so UI displays saved confirmation state after reload).
 - `GET /api/v1/notifications` (additive V3 filters): query `unread_only?: bool = false`, `limit?: int = 50` (max `100`), `event_id?: string`, `category?: "shift" | "confirmation" | "staffing_alert" | "swap" | "training" | "governance" | "system"`, `all_events?: bool = false` (when `true`, returns notifications across all events authorized for the caller: `event_staff` for `organizer`/`coordinator`, own `volunteer_id`/`account_id` for `volunteer`). Preserves all existing M2 fields alongside additive V3 fields. Returns `{ unread_count: int, items: Array<{ id: int, event_id: string, category: string, shift_id: string | null, recipient_role: string, recipient_volunteer_id: string | null, event_log_id: int | null, title: string, message: string, is_read: bool, created_at: string }> }`.
 
-### Wave 3 — Maps, Staff Profiles, P2P Swap Board & Daily Puzzle
+### Wave 3 — Maps, Staff Profiles, P2P Swap Board & Daily Puzzle (implemented @ `main` `2da40fe`)
 
 #### Venue & Post Maps (`Google Maps iframe`, zero API keys)
 - `GET /api/v1/events/{event_id}/map` (Public, `200`): returns `{ event_id: string, venue: { location_name: string | null, address: string | null, assembly_point: string | null, lat: float | null, lng: float | null, maps_query: string | null, embed_url: string | null, open_url: string | null }, posts: Array<{ post_key: string, post_name: string, description: string | null, assembly_point: string | null, lat: float | null, lng: float | null, maps_query: string | null, embed_url: string | null, open_url: string | null, coordinator_account_id: string | null, coordinator_display_name: string | null }> }` (safe `embed_url`: `https://maps.google.com/maps?q=...&output=embed`). Errors: `404 EVENT_NOT_FOUND`.
