@@ -11,11 +11,15 @@ import {
 import { getStaffProfile } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
 import type { StaffProfile } from "../../shared/types/api";
-import { Button } from "../../shared/ui/Button";
-import { Card } from "../../shared/ui/Card";
-import { ErrorBanner } from "../../shared/ui/ErrorBanner";
-import { LoadingState } from "../../shared/ui/LoadingState";
-import { PageHeader } from "../../shared/ui/PageHeader";
+import {
+  Button,
+  Card,
+  ErrorBanner,
+  LoadingState,
+  PageContainer,
+  PageHeader,
+  StatusBadge,
+} from "../../shared/ui";
 import { EditMyProfileModal, isSafeAvatarUrl } from "./EditMyProfileModal";
 
 function getInitials(name: string): string {
@@ -57,7 +61,13 @@ export function StaffProfilePage() {
     void load();
   }, [load]);
 
-  if (loading) return <LoadingState label="Loading staff profile..." />;
+  if (loading) {
+    return (
+      <PageContainer className="py-6 sm:py-8">
+        <LoadingState label="Loading staff profile..." />
+      </PageContainer>
+    );
+  }
 
   const safeAvatar =
     profile && !avatarFailed && isSafeAvatarUrl(profile.avatar_url)
@@ -65,7 +75,7 @@ export function StaffProfilePage() {
       : null;
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title={profile ? profile.display_name : "Staff Profile"}
         subtitle="Public event organizer & coordinator directory (zero private contact data)."
@@ -73,16 +83,18 @@ export function StaffProfilePage() {
           <>
             <Link
               to="/events"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>All Events</span>
             </Link>
             {isStaff && (
               <Button
                 variant="primary"
                 size="sm"
-                leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                leftIcon={
+                  <Pencil className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                }
                 onClick={() => setEditOpen(true)}
               >
                 Edit My Profile
@@ -100,9 +112,9 @@ export function StaffProfilePage() {
 
       {profile && (
         <>
-          <Card padding="lg" className="space-y-4">
+          <Card variant="operate" padding="lg" className="space-y-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xl font-bold text-[var(--accent)]">
+              <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xl font-bold text-[var(--accent-soft-fg)]">
                 {safeAvatar ? (
                   <img
                     src={safeAvatar}
@@ -119,34 +131,35 @@ export function StaffProfilePage() {
 
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-xl font-bold text-[var(--text)]">
+                  <h2 className="font-display text-xl font-semibold text-[var(--text)]">
                     {profile.display_name}
                   </h2>
-                  <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold capitalize text-[var(--accent)]">
-                    {profile.role}
-                  </span>
+                  <StatusBadge tone="info">
+                    <span className="capitalize">{profile.role}</span>
+                  </StatusBadge>
                 </div>
                 {profile.bio ? (
-                  <p className="text-sm leading-relaxed text-[var(--text-muted)]">
+                  <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
                     {profile.bio}
                   </p>
                 ) : (
-                  <p className="text-sm text-[var(--text-subtle)]">
+                  <p className="text-sm text-[var(--text-muted)]">
                     No bio added yet.
                   </p>
                 )}
-                <p className="inline-flex items-center gap-1 text-xs text-[var(--text-subtle)]">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <p className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>Public profile · Zero private contact details</span>
                 </p>
               </div>
             </div>
           </Card>
 
-          <Card padding="md" className="space-y-3">
+          <Card variant="operate" padding="md" className="space-y-3">
             <div className="flex items-center gap-2">
               <MapPin
                 className="h-4 w-4 text-[var(--accent)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <h2 className="text-base font-bold text-[var(--text)]">
@@ -162,7 +175,7 @@ export function StaffProfilePage() {
                 {profile.curated_posts.map((postKey) => (
                   <span
                     key={postKey}
-                    className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text)]"
+                    className="rounded-full bg-[var(--surface-subtle)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text)]"
                   >
                     {postKey}
                   </span>
@@ -171,10 +184,11 @@ export function StaffProfilePage() {
             )}
           </Card>
 
-          <Card padding="md" className="space-y-3">
+          <Card variant="operate" padding="md" className="space-y-3">
             <div className="flex items-center gap-2">
               <Compass
                 className="h-4 w-4 text-[var(--accent)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <h2 className="text-base font-bold text-[var(--text)]">
@@ -192,7 +206,7 @@ export function StaffProfilePage() {
                   <Link
                     key={`${ev.event_id}-${ev.staff_role}`}
                     to={`/events/${encodeURIComponent(ev.event_id)}`}
-                    className="flex min-h-[56px] items-center justify-between gap-3 bg-[var(--surface)] px-4 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
+                    className="flex min-h-[56px] items-center justify-between gap-3 bg-[var(--surface)] px-4 py-3 transition-colors hover:bg-[var(--surface-hover)]"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-[var(--text)]">
@@ -205,7 +219,8 @@ export function StaffProfilePage() {
                       </p>
                     </div>
                     <ArrowRight
-                      className="h-4 w-4 shrink-0 text-[var(--text-subtle)]"
+                      className="h-4 w-4 shrink-0 text-[var(--text-muted)]"
+                      strokeWidth={1.75}
                       aria-hidden="true"
                     />
                   </Link>
@@ -239,6 +254,6 @@ export function StaffProfilePage() {
           }}
         />
       )}
-    </div>
+    </PageContainer>
   );
 }

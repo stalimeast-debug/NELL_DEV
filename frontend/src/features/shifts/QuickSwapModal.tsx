@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Search, Star, Users } from "lucide-react";
+import { ArrowLeftRight, Search, Users } from "lucide-react";
 import { ApiError } from "../../shared/api/client";
 import {
   getSwapCandidates,
@@ -16,6 +16,7 @@ import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { Input } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Modal } from "../../shared/ui/Modal";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 export interface QuickSwapTarget {
@@ -126,6 +127,7 @@ export function QuickSwapModal({
   return (
     <Modal
       open={target !== null}
+      operateHeading
       onClose={onClose}
       title={target ? `Quick Swap · ${target.shift.id}` : "Quick Swap"}
       subtitle={
@@ -173,7 +175,8 @@ export function QuickSwapModal({
           <LoadingState label="Loading eligible replacements..." />
         ) : sortedFiltered.length === 0 ? (
           <EmptyState
-            icon={<Users className="h-5 w-5" />}
+            mascot={false}
+            icon={<Users className="h-5 w-5" strokeWidth={1.75} />}
             title="No eligible replacements available"
             description="No other volunteers are available and conflict-free for this shift."
           />
@@ -192,10 +195,7 @@ export function QuickSwapModal({
                         {candidate.full_name}
                       </span>
                       {candidate.matches_preferred_post && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success)]">
-                          <Star className="h-3 w-3" aria-hidden="true" />
-                          <span>Preferred post</span>
-                        </span>
+                        <StatusBadge tone="ok">Preferred post</StatusBadge>
                       )}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">

@@ -326,7 +326,8 @@ export function VolunteerCrudModal({
           >
             <div className="flex items-start gap-2">
               <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <div className="space-y-1">
@@ -477,7 +478,7 @@ export function VolunteerCrudModal({
               value={notesText}
               onChange={(e) => setNotesText(e.target.value)}
               placeholder="Organizer notes..."
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
             />
           </div>
         </form>

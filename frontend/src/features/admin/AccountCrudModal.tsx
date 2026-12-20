@@ -226,7 +226,7 @@ export function AccountCrudModal({
           >
             <p className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
               <AlertTriangle
-                className="h-4 w-4 shrink-0 text-[var(--warning)]"
+                className="h-4 w-4 shrink-0 text-[var(--warning-fg)]"
                 aria-hidden="true"
               />
               <span>
@@ -353,7 +353,7 @@ export function AccountCrudModal({
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Short role bio shown on staff profiles..."
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
             />
           </div>
 

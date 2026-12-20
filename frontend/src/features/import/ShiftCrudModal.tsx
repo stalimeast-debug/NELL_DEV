@@ -321,7 +321,8 @@ export function ShiftCrudModal({
           >
             <div className="flex items-start gap-2">
               <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <div className="space-y-1">

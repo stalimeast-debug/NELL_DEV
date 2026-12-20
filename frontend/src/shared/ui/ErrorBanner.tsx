@@ -28,11 +28,15 @@ export function ErrorBanner({ error, onDismiss, onRetry }: ErrorBannerProps) {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-[var(--danger)] sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-[var(--danger-fg)] sm:flex-row sm:items-center sm:justify-between"
     >
-      <div className="flex min-w-0 items-start gap-2.5 text-sm sm:text-base">
-        <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-        <p className="min-w-0 break-words leading-snug text-[var(--text)]">
+      <div className="flex min-w-0 items-start gap-2.5 text-sm">
+        <AlertCircle
+          className="mt-0.5 h-[18px] w-[18px] shrink-0"
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+        <p className="min-w-0 break-words font-medium leading-snug">
           {message}
         </p>
       </div>
@@ -42,9 +46,9 @@ export function ErrorBanner({ error, onDismiss, onRetry }: ErrorBannerProps) {
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--danger)] hover:bg-[var(--surface-subtle)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--danger-fg)] transition-colors hover:bg-[var(--surface-hover)] sm:min-h-[36px]"
             >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Retry</span>
             </button>
           )}
@@ -53,9 +57,9 @@ export function ErrorBanner({ error, onDismiss, onRetry }: ErrorBannerProps) {
               type="button"
               onClick={onDismiss}
               aria-label="Dismiss error"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] text-[var(--danger)] hover:bg-black/5"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--danger-fg)] transition-colors hover:bg-[var(--surface-hover)]"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
         </div>

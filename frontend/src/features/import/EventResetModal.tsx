@@ -81,7 +81,8 @@ export function EventResetModal({
 
         <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-sm text-[var(--text)]">
           <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
+            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger-fg)]"
+            strokeWidth={1.75}
             aria-hidden="true"
           />
           <p className="text-xs leading-relaxed">

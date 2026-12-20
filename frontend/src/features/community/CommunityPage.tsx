@@ -1,5 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeftRight, CalendarCheck, Puzzle, Scale } from "lucide-react";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { DailyRoutePuzzle } from "./DailyRoutePuzzle";
 import { SwapBoardPanel } from "./SwapBoardPanel";
@@ -22,7 +23,7 @@ export function CommunityPage() {
   };
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Volunteer Community"
         subtitle="Trade upcoming shifts with teammates or unwind with today's route puzzle between events."
@@ -82,6 +83,6 @@ export function CommunityPage() {
       </div>
 
       {activeTab === "swaps" ? <SwapBoardPanel /> : <DailyRoutePuzzle />}
-    </div>
+    </PageContainer>
   );
 }

@@ -108,10 +108,11 @@ export function PromoteGuestModal({
         <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
         {result && (
-          <Card padding="sm" accent="success" className="space-y-1 text-sm">
+          <Card padding="sm" variant="subtle" className="space-y-1 text-sm">
             <p className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
               <CheckCircle2
-                className="h-4 w-4 text-[var(--success)]"
+                className="h-4 w-4 text-[var(--success-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <span>Account linked successfully</span>

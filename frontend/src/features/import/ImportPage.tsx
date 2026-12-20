@@ -33,6 +33,7 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
@@ -47,7 +48,6 @@ import { ShiftCrudModal } from "./ShiftCrudModal";
 import { StatsOverviewPanel } from "./StatsOverviewPanel";
 import { VolunteerCrudModal } from "./VolunteerCrudModal";
 import { VolunteersDirectory } from "./VolunteersDirectory";
-import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 type ConsoleTab = "directory" | "action_required" | "shifts" | "stats";
 
@@ -232,17 +232,16 @@ export function ImportPage() {
   }, [allVolunteers, volunteersData]);
 
   return (
-    <div className="space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Import & Volunteers"
         subtitle="Import CSVs safely, resolve availability exceptions, manage shifts and volunteers, and export timesheets."
         actions={
           <>
-            <NotificationsDrawerButton />
             <Button
               variant="secondary"
               size="sm"
-              leftIcon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+              leftIcon={<FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => setCsvMergeOpen(true)}
             >
               Preview &amp; Merge
@@ -285,7 +284,7 @@ export function ImportPage() {
             {activeEventTitle ?? activeEventId}
           </strong>
           {activeEventTitle && (
-            <span className="font-mono text-[var(--text-subtle)]">
+            <span className="font-mono text-[var(--text-muted)]">
               ({activeEventId})
             </span>
           )}
@@ -468,7 +467,7 @@ export function ImportPage() {
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                        <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                           {shift.id}
                         </span>
                         <span className="text-sm font-semibold text-[var(--text)]">
@@ -476,12 +475,12 @@ export function ImportPage() {
                         </span>
                         <StatusBadge status={shift.coverage_status} />
                         {liveAlert && (shift.absent_count ?? 0) > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--danger)]">
-                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                            <span>
-                              Live: {activeCount}/{shift.min_volunteers}
-                            </span>
-                          </span>
+                          <StatusBadge
+                            tone="danger"
+                            icon={<AlertTriangle className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />}
+                          >
+                            Live: {activeCount}/{shift.min_volunteers}
+                          </StatusBadge>
                         )}
                       </div>
                       <p className="text-xs tabular-nums text-[var(--text-muted)]">
@@ -547,6 +546,6 @@ export function ImportPage() {
         onClose={() => setResetModalOpen(false)}
         onResetComplete={refreshAll}
       />
-    </div>
+    </PageContainer>
   );
 }

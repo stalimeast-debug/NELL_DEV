@@ -20,34 +20,38 @@ const POSE_SRC: Record<MascotPose, string> = {
 };
 
 const POSE_ALT: Record<MascotPose, string> = {
-  welcome: "Volunteer bee mascot waving with an event pass",
-  empty: "Volunteer bee mascot holding a blank clipboard and pencil",
-  success: "Volunteer bee mascot celebrating with a checkmark clipboard",
+  welcome: "Winter bumblebee mascot in a cranberry scarf holding a brass lantern",
+  empty: "Winter bumblebee mascot holding a folded schedule slip beside a spruce sprig",
+  success: "Winter bumblebee mascot lifting a festival pass stamped with a checkmark",
 };
 
 const DEFAULT_TIPS: Record<MascotPose, string[]> = {
   welcome: [
-    "Ready to buzz through today's shifts!",
-    "Pick a demo role below to explore the app.",
-    "Teamwork makes every event run smoothly.",
-    "Tip: Coordinators can check in volunteers in 1 tap.",
+    "Ready to help every shift run smoothly.",
+    "New to volunteering? Look for the Beginner friendly badge on events.",
+    "Switch between Winter Almanac and Standard Daylight anytime in the header.",
   ],
   empty: [
-    "All clear here — ready for new shifts!",
+    "All clear here — ready for new shifts.",
     "Try adjusting filters to see more results.",
   ],
   success: [
-    "Every shift is covered — great teamwork!",
-    "The hive is running right on schedule.",
+    "Your shift pass is confirmed and ready for quick QR check-in.",
+    "Thanks for helping keep every post warm and covered.",
   ],
 };
 
 const SIZE_CLASSES: Record<MascotSize, string> = {
   sm: "h-16 w-16",
   md: "h-28 w-28",
-  lg: "h-32 w-32 sm:h-36 sm:w-36",
+  lg: "h-36 w-36",
 };
 
+/**
+ * Risograph winter bee mascot (Nordic Spruce Almanac).
+ * Uses mix-blend-multiply so the warm-cotton ground blends seamlessly onto birch/cotton surfaces.
+ * NEVER render inside /checkin* routes.
+ */
 export function Mascot({
   pose,
   size = "md",
@@ -57,15 +61,14 @@ export function Mascot({
   tipAlign = "center",
   className = "",
 }: MascotProps) {
-  const [buzzing, setBuzzing] = useState(false);
+  const [bobbing, setBobbing] = useState(false);
   const [tipIndex, setTipIndex] = useState<number | null>(null);
-
   const tipList = tips && tips.length > 0 ? tips : DEFAULT_TIPS[pose];
 
-  const handleInteract = () => {
-    setBuzzing(true);
+  const handleTap = () => {
+    setBobbing(true);
     setTipIndex((prev) => (prev === null ? 0 : (prev + 1) % tipList.length));
-    window.setTimeout(() => setBuzzing(false), 400);
+    window.setTimeout(() => setBobbing(false), 380);
   };
 
   if (!interactive) {
@@ -75,7 +78,7 @@ export function Mascot({
         alt={alt ?? POSE_ALT[pose]}
         loading="lazy"
         decoding="async"
-        className={`animate-bee-float shrink-0 select-none rounded-[var(--radius-md)] bg-white object-contain ${SIZE_CLASSES[size]} ${className}`}
+        className={`animate-mascot-float shrink-0 select-none rounded-[var(--radius-md)] object-contain mix-blend-multiply ${SIZE_CLASSES[size]} ${className}`}
       />
     );
   }
@@ -87,35 +90,34 @@ export function Mascot({
       : "left-1/2 -translate-x-1/2 text-center";
 
   return (
-    <div className="relative inline-flex shrink-0 items-center justify-center">
+    <div className="relative inline-flex flex-col items-center">
       {activeTip && (
         <div
           key={tipIndex}
           role="status"
-          style={{ boxShadow: "var(--shadow-elevated)" }}
-          className={`animate-ui-in pointer-events-none absolute bottom-full z-30 mb-2.5 w-max max-w-[260px] rounded-[var(--radius-md)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold leading-snug text-[var(--accent)] sm:max-w-[300px] ${bubblePositionClass}`}
+          style={{ boxShadow: "var(--shadow-float)" }}
+          className={`animate-ui-in pointer-events-none absolute bottom-full z-20 mb-2 w-max max-w-[260px] rounded-[var(--radius-md)] bg-[var(--popover-bg)] px-3.5 py-2 text-xs font-medium leading-snug text-[var(--popover-fg)] ${bubblePositionClass}`}
         >
           {activeTip}
         </div>
       )}
       <button
         type="button"
-        onClick={handleInteract}
-        aria-label="Tap volunteer bee mascot for a quick tip"
-        title="Tap me for a quick tip!"
-        className="group relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border border-[var(--border)] bg-white p-1.5 transition-colors hover:border-[var(--accent-border)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
+        onClick={handleTap}
+        aria-label="Tap winter bee mascot for a quick tip"
+        className="group inline-flex flex-col items-center gap-1 rounded-[var(--radius-md)] p-1.5 transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2"
       >
         <img
           src={POSE_SRC[pose]}
           alt={alt ?? POSE_ALT[pose]}
           loading="lazy"
           decoding="async"
-          className={`shrink-0 select-none rounded-[var(--radius-md)] bg-white object-contain ${
-            buzzing ? "animate-bee-buzz" : "animate-bee-float"
+          className={`shrink-0 select-none rounded-[var(--radius-md)] object-contain mix-blend-multiply ${
+            bobbing ? "animate-mascot-bob" : "animate-mascot-float"
           } ${SIZE_CLASSES[size]} ${className}`}
         />
-        <span className="pointer-events-none absolute -bottom-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] opacity-95 transition-colors group-hover:border-[var(--accent-border)] group-hover:text-[var(--accent)]">
-          Tap me
+        <span className="rounded-full bg-[var(--lantern-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--lantern-soft-fg)] transition-colors group-hover:bg-[var(--accent-soft)] group-hover:text-[var(--accent-soft-fg)]">
+          Tap for tip
         </span>
       </button>
     </div>

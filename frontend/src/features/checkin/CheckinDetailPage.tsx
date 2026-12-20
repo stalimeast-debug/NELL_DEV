@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
   Check,
@@ -21,11 +20,13 @@ import type {
   ShiftWithAssignments,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
-import { Card, type CardAccent } from "../../shared/ui/Card";
+import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
@@ -35,7 +36,6 @@ import {
   type QuickSwapTarget,
 } from "../shifts/QuickSwapModal";
 import { QrCheckinModal } from "./QrCheckinModal";
-import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 const POLL_INTERVAL_MS = 20_000;
 
@@ -52,23 +52,11 @@ const STATUS_FILTER_OPTIONS: Array<{
   { value: "absent", label: "Absent" },
 ];
 
-function checkinCardAccent(status: CheckinStatus): CardAccent {
-  switch (status) {
-    case "present":
-      return "success";
-    case "late":
-      return "warning";
-    case "absent":
-      return "danger";
-    case "pending":
-      return "neutral";
-  }
-}
-
 export function CheckinDetailPage() {
   const { shiftId = "" } = useParams();
   const toast = useToast();
 
+  const [allShifts, setAllShifts] = useState<ShiftWithAssignments[]>([]);
   const [shift, setShift] = useState<ShiftWithAssignments | null>(null);
   const [eventHours, setEventHours] = useState<number | null>(null);
   const [volunteerTotals, setVolunteerTotals] = useState<Record<string, number>>(
@@ -99,6 +87,7 @@ export function CheckinDetailPage() {
       else setRefreshing(true);
       try {
         const res = await listShifts();
+        setAllShifts(res.items);
         setShift(res.items.find((s) => s.id === shiftId) ?? null);
         if (!silent) setError(null);
       } catch (err) {
@@ -278,8 +267,36 @@ export function CheckinDetailPage() {
   if (loading) return <LoadingState label="Loading shift roster..." />;
 
   return (
-    <div className="animate-ui-in space-y-4">
+    <PageContainer className="animate-ui-in space-y-4 py-5 md:py-7 md:pb-12">
+      {/* Horizontal 1-tap shift switcher */}
+      {allShifts.length > 1 && (
+        <nav
+          className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1"
+          aria-label="Quick switch shift"
+        >
+          {allShifts.slice(0, 8).map((s) => {
+            const active = s.id === shift?.id;
+            return (
+              <Link
+                key={s.id}
+                to={`/checkin/${s.id}`}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border px-3 text-sm font-semibold transition-colors ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+                }`}
+              >
+                <span className="font-mono text-xs">{s.id}</span>
+                <span className="whitespace-nowrap">{s.post_name}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
+
       <PageHeader
+        operateHeading
         title={shift ? `${shift.id} · ${shift.post_name}` : `Shift ${shiftId}`}
         subtitle={
           shift
@@ -290,12 +307,11 @@ export function CheckinDetailPage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <NotificationsDrawerButton />
             <Button
               variant="secondary"
               size="sm"
               loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => void load(true)}
             >
               Refresh
@@ -304,7 +320,7 @@ export function CheckinDetailPage() {
               <Button
                 variant="primary"
                 size="sm"
-                leftIcon={<QrCode className="h-4 w-4" aria-hidden="true" />}
+                leftIcon={<QrCode className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                 onClick={() => setQrOpen(true)}
               >
                 Scan QR
@@ -312,9 +328,9 @@ export function CheckinDetailPage() {
             )}
             <Link
               to="/checkin"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>All shifts</span>
             </Link>
           </div>
@@ -328,30 +344,20 @@ export function CheckinDetailPage() {
       />
 
       {shift && isUnderstaffedLive && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
+        <InlineAlert
+          tone="danger"
+          title={`Understaffed live: ${activeCount} active of ${shift.min_volunteers} required`}
         >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-semibold">
-              Understaffed live: {activeCount} active of {shift.min_volunteers} required
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              {absentCount > 0
-                ? `${absentCount} volunteer(s) marked absent. Tap Swap on a row below to bring in a replacement.`
-                : "Assigned count is below minimum. Tap Swap if a replacement is needed."}
-            </p>
-          </div>
-        </div>
+          {absentCount > 0
+            ? `${absentCount} volunteer(s) marked absent. Tap Swap on a row below to bring in a replacement.`
+            : "Assigned count is below minimum. Tap Swap if a replacement is needed."}
+        </InlineAlert>
       )}
 
       {!shift ? (
         <EmptyState
-          icon={<Users className="h-5 w-5" />}
+          mascot={false}
+          icon={<Users className="h-5 w-5" strokeWidth={1.75} />}
           title={`Shift ${shiftId} was not found`}
           description="Return to the check-in list to pick an active shift."
           action={
@@ -366,7 +372,7 @@ export function CheckinDetailPage() {
       ) : (
         <>
           {/* Compact Field Dispatch Progress Console */}
-          <Card padding="md" className="space-y-3">
+          <Card padding="md" variant="operate" className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-2">
                 <span className="text-xl font-bold tabular-nums text-[var(--text)]">
@@ -382,7 +388,7 @@ export function CheckinDetailPage() {
                 </span>{" "}
                 <span className="text-[var(--text-muted)]">shift</span>
                 {eventHours !== null && (
-                  <span className="ml-2 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--success)]">
+                  <span className="ml-2 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--success-fg)]">
                     Event: {formatHours(eventHours)}
                   </span>
                 )}
@@ -391,14 +397,14 @@ export function CheckinDetailPage() {
 
             <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
               <div
-                className="h-full rounded-full bg-[var(--success)] transition-all duration-300"
+                className="h-full rounded-full bg-[var(--success-solid)] transition-all duration-300"
                 style={{ width: `${stats.pct}%` }}
               />
             </div>
 
             <div className="grid grid-cols-4 gap-2 pt-0.5 text-center">
               <div className="rounded-[var(--radius-sm)] border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-1.5">
-                <p className="text-base font-bold tabular-nums text-[var(--success)]">
+                <p className="text-base font-bold tabular-nums text-[var(--success-fg)]">
                   {stats.present}
                 </p>
                 <p className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -406,7 +412,7 @@ export function CheckinDetailPage() {
                 </p>
               </div>
               <div className="rounded-[var(--radius-sm)] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-1.5">
-                <p className="text-base font-bold tabular-nums text-[var(--warning)]">
+                <p className="text-base font-bold tabular-nums text-[var(--warning-fg)]">
                   {stats.late}
                 </p>
                 <p className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -414,7 +420,7 @@ export function CheckinDetailPage() {
                 </p>
               </div>
               <div className="rounded-[var(--radius-sm)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-1.5">
-                <p className="text-base font-bold tabular-nums text-[var(--danger)]">
+                <p className="text-base font-bold tabular-nums text-[var(--danger-fg)]">
                   {stats.absent}
                 </p>
                 <p className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -434,7 +440,7 @@ export function CheckinDetailPage() {
 
           {/* Search & Status Filters */}
           {shift.assignments.length > 0 && (
-            <Card padding="sm" className="space-y-3">
+            <Card padding="sm" variant="operate" className="space-y-3">
               <Input
                 id="checkin-roster-search"
                 type="search"
@@ -442,7 +448,7 @@ export function CheckinDetailPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search volunteer by name..."
                 aria-label="Search volunteer by name"
-                leftIcon={<Search className="h-4 w-4" />}
+                leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
               />
 
               <div className="flex flex-wrap gap-2">
@@ -450,11 +456,12 @@ export function CheckinDetailPage() {
                   <button
                     key={opt.value}
                     type="button"
+                    aria-pressed={statusFilter === opt.value}
                     onClick={() => setStatusFilter(opt.value)}
                     className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 text-sm font-semibold transition-colors ${
                       statusFilter === opt.value
                         ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                     }`}
                   >
                     {opt.label}
@@ -467,13 +474,15 @@ export function CheckinDetailPage() {
           {/* Roster Cards */}
           {shift.assignments.length === 0 ? (
             <EmptyState
-              icon={<Users className="h-5 w-5" />}
+              mascot={false}
+              icon={<Users className="h-5 w-5" strokeWidth={1.75} />}
               title="No volunteers assigned to this shift"
               description="Once an organizer assigns volunteers to this shift, they will appear here for check-in."
             />
           ) : filteredAssignments.length === 0 ? (
             <EmptyState
-              icon={<Users className="h-5 w-5" />}
+              mascot={false}
+              icon={<Users className="h-5 w-5" strokeWidth={1.75} />}
               title="No matching volunteers"
               description="Clear the search text or choose All to view the full roster."
               action={
@@ -504,7 +513,7 @@ export function CheckinDetailPage() {
                   <Card
                     key={a.volunteer_id}
                     padding="md"
-                    accent={checkinCardAccent(a.checkin_status)}
+                    variant="operate"
                     className="space-y-3"
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -523,7 +532,7 @@ export function CheckinDetailPage() {
                           {checkedAt ? ` · ${checkedAt}` : ""}
                         </p>
                         {volunteerTotal !== undefined && (
-                          <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--success)]">
+                          <p className="mt-0.5 text-xs font-semibold tabular-nums text-[var(--success-fg)]">
                             Volunteer total worked:{" "}
                             {formatHours(volunteerTotal)}
                           </p>
@@ -545,6 +554,7 @@ export function CheckinDetailPage() {
                             leftIcon={
                               <ArrowLeftRight
                                 className="h-3.5 w-3.5"
+                                strokeWidth={1.75}
                                 aria-hidden="true"
                               />
                             }
@@ -561,7 +571,7 @@ export function CheckinDetailPage() {
                               onClick={() => void submitCheckin(a, "pending")}
                               className="inline-flex min-h-[44px] items-center gap-1 px-1 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
                             >
-                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                               <span>Reset</span>
                             </button>
                           )}
@@ -569,20 +579,20 @@ export function CheckinDetailPage() {
                       </div>
                     </div>
 
-                    {/* 3 equal 1-tap tactile buttons (>= 50px height) */}
+                    {/* 3 equal 1-tap tactile buttons (>= 52px height) */}
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
                         disabled={isBusy}
                         aria-pressed={a.checkin_status === "present"}
                         onClick={() => void submitCheckin(a, "present")}
-                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                        className={`inline-flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-1.5 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-[0.98] disabled:opacity-55 sm:min-h-[52px] sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm ${
                           a.checkin_status === "present"
-                            ? "border-[var(--success)] bg-[var(--success)] text-white"
-                            : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)] hover:brightness-95"
+                            ? "border-[var(--success-fg)] bg-[var(--success-bg)] text-[var(--success-fg)]"
+                            : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                         }`}
                       >
-                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Check className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                         <span>Present</span>
                       </button>
 
@@ -597,13 +607,13 @@ export function CheckinDetailPage() {
                             a.late_minutes > 0 ? a.late_minutes : 15
                           )
                         }
-                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                        className={`inline-flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-1.5 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-[0.98] disabled:opacity-55 sm:min-h-[52px] sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm ${
                           a.checkin_status === "late"
-                            ? "border-[var(--warning)] bg-[var(--warning)] text-white"
-                            : "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)] hover:brightness-95"
+                            ? "border-[var(--warning-fg)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
+                            : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                         }`}
                       >
-                        <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Clock className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                         <span>Late</span>
                       </button>
 
@@ -612,21 +622,21 @@ export function CheckinDetailPage() {
                         disabled={isBusy}
                         aria-pressed={a.checkin_status === "absent"}
                         onClick={() => void submitCheckin(a, "absent")}
-                        className={`inline-flex min-h-[50px] items-center justify-center gap-1 rounded-[var(--radius-md)] border px-2 text-sm font-semibold transition-all active:scale-[0.98] disabled:opacity-55 ${
+                        className={`inline-flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-1.5 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] active:scale-[0.98] disabled:opacity-55 sm:min-h-[52px] sm:flex-row sm:gap-1.5 sm:px-2 sm:text-sm ${
                           a.checkin_status === "absent"
-                            ? "border-[var(--danger)] bg-[var(--danger)] text-white"
-                            : "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)] hover:brightness-95"
+                            ? "border-[var(--danger-fg)] bg-[var(--danger-bg)] text-[var(--danger-fg)]"
+                            : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                         }`}
                       >
-                        <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <X className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                         <span>Absent</span>
                       </button>
                     </div>
 
-                    {/* Inline late-minute quick adjustment chips */}
+                    {/* Inline late-minute quick adjustment chips (>= 44px on mobile & desktop) */}
                     {showLateChips && (
-                      <div className="animate-ui-in space-y-2.5 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3">
-                        <p className="text-xs font-bold uppercase tracking-wide text-[var(--warning)]">
+                      <div className="animate-ui-in space-y-2.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-3">
+                        <p className="text-xs font-semibold text-[var(--text-secondary)]">
                           Adjust late minutes
                         </p>
                         <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
@@ -639,13 +649,14 @@ export function CheckinDetailPage() {
                                 key={mins}
                                 type="button"
                                 disabled={isBusy}
+                                aria-pressed={selected}
                                 onClick={() =>
                                   void submitCheckin(a, "late", mins)
                                 }
-                                className={`min-h-[44px] rounded-[var(--radius-sm)] border font-mono text-sm font-semibold tabular-nums transition-colors disabled:opacity-55 ${
+                                className={`min-h-[44px] rounded-full border font-mono text-sm font-semibold tabular-nums transition-colors disabled:opacity-55 ${
                                   selected
-                                    ? "border-[var(--warning)] bg-[var(--warning)] text-white"
-                                    : "border-[var(--warning-border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                                    ? "border-[var(--warning-fg)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
+                                    : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                                 }`}
                               >
                                 {mins}m
@@ -678,7 +689,7 @@ export function CheckinDetailPage() {
                               }))
                             }
                             aria-label={`Custom late minutes for ${a.volunteer_name}`}
-                            className="min-h-[44px] w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-mono text-base tabular-nums text-[var(--text)] focus:border-[var(--accent)] focus:outline-none"
+                            className="min-h-[44px] w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-mono text-base tabular-nums text-[var(--text)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
                           />
                           <span className="text-sm text-[var(--text-muted)]">
                             min
@@ -717,6 +728,6 @@ export function CheckinDetailPage() {
           />
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

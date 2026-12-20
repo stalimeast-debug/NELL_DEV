@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { AlertTriangle, CheckSquare, ChevronRight, RefreshCw } from "lucide-react";
 import { listShifts } from "../../shared/api/endpoints";
 import type {
-  CoverageStatus,
   DayCode,
   ShiftsResponse,
   ShiftWithAssignments,
@@ -12,12 +11,13 @@ import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
-import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 function countAttendance(shift: ShiftWithAssignments) {
   let present = 0;
@@ -33,17 +33,6 @@ function countAttendance(shift: ShiftWithAssignments) {
   const total = shift.assignments.length;
   const checked = present + late + absent;
   return { present, late, absent, pending, total, checked };
-}
-
-function stripeClass(status: CoverageStatus): string {
-  switch (status) {
-    case "full":
-      return "border-l-[3px] border-l-[var(--info)]";
-    case "covered":
-      return "border-l-[3px] border-l-[var(--success)]";
-    case "uncovered":
-      return "border-l-[3px] border-l-[var(--danger)]";
-  }
 }
 
 const POLL_INTERVAL_MS = 20_000;
@@ -167,22 +156,20 @@ export function CheckinShiftsPage() {
       : 0;
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-5 md:py-7 md:pb-12">
       <PageHeader
+        operateHeading
         title="Mobile Check-in"
         subtitle="Select a shift to mark volunteer attendance or scan QR passes."
         actions={
-          <>
-            <NotificationsDrawerButton />
-            <Button
-              variant="secondary"
-              loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void load(true)}
-            >
-              Refresh
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            loading={refreshing}
+            leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => void load(true)}
+          >
+            Refresh
+          </Button>
         }
       />
 
@@ -193,31 +180,19 @@ export function CheckinShiftsPage() {
       />
 
       {liveUnderstaffedShifts.length > 0 && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
+        <InlineAlert
+          tone="danger"
+          title={`${liveUnderstaffedShifts.length} shift${liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live`}
         >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-semibold">
-              {liveUnderstaffedShifts.length} shift
-              {liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Open a flagged shift to swap in an available replacement:{" "}
-              {liveUnderstaffedShifts
-                .map(
-                  (s) =>
-                    `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
-                )
-                .join(", ")}
-              .
-            </p>
-          </div>
-        </div>
+          Open a flagged shift to swap in an available replacement:{" "}
+          {liveUnderstaffedShifts
+            .map(
+              (s) =>
+                `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
+            )
+            .join(", ")}
+          .
+        </InlineAlert>
       )}
 
       <section
@@ -237,15 +212,16 @@ export function CheckinShiftsPage() {
         <MetricCard label="Progress" value={`${overallPercent}%`} />
       </section>
 
-      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+      <Card padding="sm" variant="operate" className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            aria-pressed={selectedDay === ""}
             onClick={() => setSelectedDay("")}
             className={`min-h-[44px] rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
               selectedDay === ""
                 ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
             }`}
           >
             All days
@@ -254,11 +230,12 @@ export function CheckinShiftsPage() {
             <button
               key={d.code}
               type="button"
+              aria-pressed={selectedDay === d.code}
               onClick={() => setSelectedDay(d.code)}
               className={`min-h-[44px] rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
                 selectedDay === d.code
                   ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
               }`}
             >
               {d.label}
@@ -272,13 +249,13 @@ export function CheckinShiftsPage() {
           onClick={() => setOnlyPending((prev) => !prev)}
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
             onlyPending
-              ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
-              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+              ? "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
           }`}
         >
           <span
             className={`h-2 w-2 rounded-full ${
-              onlyPending ? "bg-[var(--warning)]" : "bg-[var(--border-strong)]"
+              onlyPending ? "bg-[var(--warning-solid)]" : "bg-[var(--border-strong)]"
             }`}
             aria-hidden="true"
           />
@@ -288,7 +265,8 @@ export function CheckinShiftsPage() {
 
       {groupedShifts.length === 0 ? (
         <EmptyState
-          icon={<CheckSquare className="h-5 w-5" />}
+          mascot={false}
+          icon={<CheckSquare className="h-5 w-5" strokeWidth={1.75} />}
           title="No shifts to display"
           description="Try selecting all days or disabling the pending-only filter."
           action={
@@ -308,7 +286,7 @@ export function CheckinShiftsPage() {
           {groupedShifts.map((group) => (
             <section key={group.day} className="space-y-2.5">
               <div className="flex items-center gap-3">
-                <h2 className="shrink-0 text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                <h2 className="shrink-0 font-sans text-sm font-bold text-[var(--text)]">
                   {group.dayLabel} · {group.shifts.length} shift
                   {group.shifts.length === 1 ? "" : "s"}
                 </h2>
@@ -330,15 +308,12 @@ export function CheckinShiftsPage() {
                     <Link
                       key={shift.id}
                       to={`/checkin/${shift.id}`}
-                      style={{ boxShadow: "var(--shadow-card)" }}
-                      className={`block rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4 transition-all hover:border-[var(--border-strong)] hover:bg-[var(--surface-elevated)] active:scale-[0.995] ${stripeClass(
-                        shift.coverage_status
-                      )}`}
+                      className="block rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--text)]">
+                            <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--text)]">
                               {shift.id}
                             </span>
                             <span className="font-mono text-xs font-semibold tabular-nums text-[var(--text-muted)]">
@@ -357,20 +332,17 @@ export function CheckinShiftsPage() {
                         <div className="flex shrink-0 items-center gap-1.5">
                           {Boolean(shift.is_understaffed_live) &&
                             (shift.absent_count ?? 0) > 0 && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--danger)]">
-                                <AlertTriangle
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />
-                                <span>
-                                  {shift.active_count ?? counts.total - counts.absent}/
-                                  {shift.min_volunteers}
-                                </span>
-                              </span>
+                              <StatusBadge
+                                tone="danger"
+                                icon={<AlertTriangle className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />}
+                              >
+                                {shift.active_count ?? counts.total - counts.absent}/{shift.min_volunteers}
+                              </StatusBadge>
                             )}
                           <StatusBadge status={shift.coverage_status} />
                           <ChevronRight
-                            className="h-5 w-5 text-[var(--text-subtle)]"
+                            className="h-5 w-5 text-[var(--text-muted)]"
+                            strokeWidth={1.75}
                             aria-hidden="true"
                           />
                         </div>
@@ -380,7 +352,7 @@ export function CheckinShiftsPage() {
                         <div className="mt-3 space-y-2">
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                             <div
-                              className="h-full rounded-full bg-[var(--success)] transition-all"
+                              className="h-full rounded-full bg-[var(--success-solid)] transition-all"
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -409,6 +381,6 @@ export function CheckinShiftsPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

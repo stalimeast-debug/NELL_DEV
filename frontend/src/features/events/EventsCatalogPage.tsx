@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
-  Calendar,
+  CalendarDays,
   CheckCircle2,
   Compass,
   MapPin,
@@ -25,30 +25,34 @@ import type {
   EventStatus,
   EventSummary,
 } from "../../shared/types/api";
-import { Button } from "../../shared/ui/Button";
-import { Card } from "../../shared/ui/Card";
-import { EmptyState } from "../../shared/ui/EmptyState";
-import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
-import { Input, Select } from "../../shared/ui/Input";
-import { LoadingState } from "../../shared/ui/LoadingState";
-import { PageHeader } from "../../shared/ui/PageHeader";
-import { useToast } from "../../shared/ui/ToastProvider";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  extractErrorMessage,
+  LoadingState,
+  Mascot,
+  PageContainer,
+  SelectField,
+  StatusBadge,
+  TextInput,
+  useToast,
+  WinterGarlandHero,
+} from "../../shared/ui";
 import { ALL_DAY_CODES, formatDayShort } from "../../shared/utils/format";
 import { EventEditorModal } from "./EventEditorModal";
-
-const STATUS_BADGE_STYLES: Record<EventStatus, string> = {
-  published:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
-  draft:
-    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
-  archived:
-    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
-};
 
 const STATUS_LABELS: Record<EventStatus, string> = {
   published: "Published",
   draft: "Draft",
   archived: "Archived",
+};
+
+const STATUS_TONE: Record<EventStatus, "ok" | "warn" | "neutral"> = {
+  published: "ok",
+  draft: "warn",
+  archived: "neutral",
 };
 
 function formatDateRange(
@@ -61,8 +65,13 @@ function formatDateRange(
 
 export function EventsCatalogPage() {
   const { user } = useAuth();
-  const { activeEventId, isDefaultEvent, setActiveEvent, resetActiveEvent } =
-    useActiveEvent();
+  const {
+    activeEventId,
+    activeEventTitle,
+    isDefaultEvent,
+    setActiveEvent,
+    resetActiveEvent,
+  } = useActiveEvent();
   const toast = useToast();
 
   const isAdmin = user?.role === "admin";
@@ -79,7 +88,6 @@ export function EventsCatalogPage() {
   const [endpointUnavailable, setEndpointUnavailable] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  // Filters
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [location, setLocation] = useState("");
@@ -88,7 +96,6 @@ export function EventsCatalogPage() {
   const [beginnerOnly, setBeginnerOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<EventStatus | "">("");
 
-  // Mutations & create modal
   const [editorOpen, setEditorOpen] = useState(false);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
 
@@ -129,7 +136,15 @@ export function EventsCatalogPage() {
         setRefreshing(false);
       }
     },
-    [debouncedSearch, location, day, category, beginnerOnly, statusFilter, canManage]
+    [
+      debouncedSearch,
+      location,
+      day,
+      category,
+      beginnerOnly,
+      statusFilter,
+      canManage,
+    ]
   );
 
   useEffect(() => {
@@ -143,6 +158,15 @@ export function EventsCatalogPage() {
       category.trim() ||
       beginnerOnly ||
       (canManage && statusFilter)
+  );
+
+  const publishedCount = useMemo(
+    () => events.filter((e) => e.status === "published").length,
+    [events]
+  );
+  const beginnerCount = useMemo(
+    () => events.filter((e) => e.beginner_friendly).length,
+    [events]
   );
 
   const handleResetFilters = () => {
@@ -169,7 +193,10 @@ export function EventsCatalogPage() {
     } catch (err) {
       setError(err);
       toast.error(extractErrorMessage(err));
-      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 409 || err.status === 404)
+      ) {
         await load(true);
       }
     } finally {
@@ -187,180 +214,320 @@ export function EventsCatalogPage() {
     toast.info(`Active event reset to default (${DEFAULT_EVENT_ID}).`);
   };
 
+  const secondaryHeroTarget = isVolunteer
+    ? "/my-schedule"
+    : isCoordinator
+    ? "/checkin"
+    : isOrganizer
+    ? "/shifts"
+    : "/login";
+  const secondaryHeroLabel = isVolunteer
+    ? "Open My Shifts"
+    : isCoordinator
+    ? "Open Check-in"
+    : isOrganizer
+    ? "Open Shifts"
+    : "Sign In";
+
   return (
-    <div className="animate-ui-in space-y-5">
-      <PageHeader
-        title="Events Catalog"
-        subtitle={
-          canManage
-            ? "Browse, create, and curate platform events or switch the active event workspace."
-            : "Discover open volunteer events and enroll with one tap."
-        }
-        actions={
-          <>
+    <div className="animate-ui-in pb-12">
+      <WinterGarlandHero fullBleed>
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(260px,0.75fr)] lg:items-center">
+          <div className="max-w-2xl space-y-5">
+            <h1 className="font-display text-[var(--text-display)] font-semibold leading-[var(--leading-display)] tracking-[var(--tracking-display)] text-[var(--hero-fg)]">
+              Find a winter shift where you belong
+            </h1>
+            <p className="max-w-xl text-base leading-relaxed text-[var(--hero-muted)] sm:text-lg">
+              {canManage
+                ? "Browse, create, and curate platform events or switch the active event workspace."
+                : "Browse upcoming volunteer events with clear assembly points, beginner-friendly pairing, and schedules that never expose personal data."}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link
+                to="/schedule"
+                className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-sm)] bg-[var(--lantern)] px-5 text-base font-semibold text-[var(--lantern-fg)] transition-colors hover:bg-[var(--lantern-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-hero)]"
+              >
+                <span>Public Schedule</span>
+                <ArrowRight
+                  className="h-4 w-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </Link>
+              {canManage ? (
+                <Button
+                  variant="hero-outline"
+                  size="lg"
+                  leftIcon={
+                    <Plus
+                      className="h-4 w-4"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  }
+                  onClick={() => setEditorOpen(true)}
+                >
+                  Create Event
+                </Button>
+              ) : (
+                <Link
+                  to={secondaryHeroTarget}
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[var(--radius-sm)] border border-[var(--hero-border)] bg-[var(--hero-surface-soft)] px-5 text-base font-medium text-[var(--hero-fg)] transition-colors hover:bg-[var(--hero-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-hero)]"
+                >
+                  <span>{secondaryHeroLabel}</span>
+                </Link>
+              )}
+            </div>
+
+            <dl className="flex flex-wrap gap-x-8 gap-y-4 border-t border-[var(--hero-border)] pt-5 text-sm text-[var(--hero-muted)]">
+              <div className="flex flex-col-reverse">
+                <dt>Published events</dt>
+                <dd className="font-display text-2xl font-semibold text-[var(--hero-fg)] tabular-nums">
+                  {publishedCount}
+                </dd>
+              </div>
+              <div className="flex flex-col-reverse">
+                <dt>Beginner friendly</dt>
+                <dd className="font-display text-2xl font-semibold text-[var(--hero-fg)] tabular-nums">
+                  {beginnerCount}
+                </dd>
+              </div>
+              <div className="flex flex-col-reverse">
+                <dt>Public PII fields</dt>
+                <dd className="font-display text-2xl font-semibold text-[var(--hero-fg)] tabular-nums">
+                  0
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="rounded-[var(--radius-md)] border border-[var(--hero-border)] bg-[var(--hero-surface-soft)] p-5 text-[var(--hero-fg)]">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--hero-border)] pb-3 text-xs font-medium text-[var(--hero-muted)]">
+              <span className="truncate">
+                {activeEventTitle ?? activeEventId}
+              </span>
+              <span className="shrink-0 font-mono tabular-nums">
+                {total} total
+              </span>
+            </div>
+            {events.length === 0 ? (
+              <p className="py-4 text-sm text-[var(--hero-muted)]">
+                {loading
+                  ? "Loading live event catalog..."
+                  : "No matching events in the current view."}
+              </p>
+            ) : (
+              <ul className="divide-y divide-dashed divide-[var(--hero-border)]">
+                {events.slice(0, 4).map((ev) => (
+                  <li
+                    key={ev.id}
+                    className="flex items-center justify-between gap-3 py-2.5 text-sm last:pb-0"
+                  >
+                    <Link
+                      to={`/events/${encodeURIComponent(ev.id)}`}
+                      className="flex min-w-0 items-center gap-2.5 hover:underline"
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full bg-[var(--hero-beacon)]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate font-medium">{ev.title}</span>
+                    </Link>
+                    <span className="shrink-0 font-mono text-xs text-[var(--hero-muted)] tabular-nums">
+                      {STATUS_LABELS[ev.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </WinterGarlandHero>
+
+      <PageContainer className="mt-8 space-y-6">
+        <ErrorBanner
+          error={error}
+          onDismiss={() => setError(null)}
+          onRetry={() => void load(false)}
+        />
+
+        {/* Filter Bar on birch paper */}
+        <Card variant="operate" padding="md" className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-5">
+              <TextInput
+                id="events-search"
+                label="Search events"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search title or description..."
+                leadingIcon={
+                  <Search className="h-4 w-4" strokeWidth={1.75} />
+                }
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <TextInput
+                id="events-location"
+                label="Location"
+                type="text"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="City or venue..."
+                leadingIcon={
+                  <MapPin className="h-4 w-4" strokeWidth={1.75} />
+                }
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <TextInput
+                id="events-category"
+                label="Category"
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="e.g. Festival, Tech"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2.5">
+            <div className="w-full sm:w-40">
+              <SelectField
+                id="events-day-filter"
+                label="Day"
+                value={day}
+                onChange={(e) => setDay(e.target.value as DayCode | "")}
+              >
+                <option value="">All days</option>
+                {ALL_DAY_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {formatDayShort(code)}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+
+            {canManage && (
+              <div className="w-full sm:w-40">
+                <SelectField
+                  id="events-status-filter"
+                  label="Status"
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as EventStatus | "")
+                  }
+                >
+                  <option value="">All statuses</option>
+                  <option value="published">Published</option>
+                  <option value="draft">Draft</option>
+                  <option value="archived">Archived</option>
+                </SelectField>
+              </div>
+            )}
+
+            <button
+              type="button"
+              aria-pressed={beginnerOnly}
+              onClick={() => setBeginnerOnly((prev) => !prev)}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                beginnerOnly
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              <Sparkles
+                className="h-4 w-4 shrink-0"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span>Beginner friendly</span>
+            </button>
+
+            <Button
+              variant="secondary"
+              size="md"
+              loading={refreshing}
+              leftIcon={
+                <RefreshCw
+                  className="h-4 w-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              }
+              onClick={() => void load(true)}
+            >
+              Refresh
+            </Button>
+
             {canSwitchActive && !isDefaultEvent && (
               <Button
                 variant="secondary"
-                size="sm"
-                leftIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
+                size="md"
+                leftIcon={
+                  <RotateCcw
+                    className="h-4 w-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                }
                 onClick={handleResetActive}
               >
                 Use Default Event
               </Button>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void load(true)}
-            >
-              Refresh
-            </Button>
-            {canManage && (
-              <Button
-                variant="primary"
-                size="sm"
-                leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-                onClick={() => setEditorOpen(true)}
-              >
-                Create Event
+
+            {hasFilters && (
+              <Button variant="ghost" size="md" onClick={handleResetFilters}>
+                Clear filters
               </Button>
             )}
-          </>
-        }
-      />
-
-      <ErrorBanner
-        error={error}
-        onDismiss={() => setError(null)}
-        onRetry={() => void load(false)}
-      />
-
-      {/* Filter Bar */}
-      <Card padding="sm" className="space-y-3">
-        <div className="grid gap-2.5 sm:grid-cols-12">
-          <div className="sm:col-span-5">
-            <Input
-              id="events-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title or description..."
-              aria-label="Search events"
-              leftIcon={<Search className="h-4 w-4" />}
-            />
           </div>
-          <div className="sm:col-span-4">
-            <Input
-              id="events-location"
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="City or venue..."
-              aria-label="Filter by location"
-              leftIcon={<MapPin className="h-4 w-4" />}
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <Input
-              id="events-category"
-              type="text"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              placeholder="Category..."
-              aria-label="Filter by category"
-            />
-          </div>
-        </div>
+        </Card>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-full sm:w-40">
-            <Select
-              id="events-day-filter"
-              aria-label="Filter by day"
-              value={day}
-              onChange={(e) => setDay(e.target.value as DayCode | "")}
-            >
-              <option value="">All days</option>
-              {ALL_DAY_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {formatDayShort(code)}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          {canManage && (
-            <div className="w-full sm:w-40">
-              <Select
-                id="events-status-filter"
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(e.target.value as EventStatus | "")
-                }
+        {loading ? (
+          <LoadingState label="Loading events..." />
+        ) : endpointUnavailable ? (
+          <EmptyState
+            icon={<Compass className="h-5 w-5" strokeWidth={1.75} />}
+            title="Events backend endpoint is not available yet"
+            description="GET /api/v1/events returned 404 on this server."
+            action={
+              <Link
+                to="/schedule"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]"
               >
-                <option value="">All statuses</option>
-                <option value="published">Published</option>
-                <option value="draft">Draft</option>
-                <option value="archived">Archived</option>
-              </Select>
-            </div>
-          )}
-
-          <button
-            type="button"
-            aria-pressed={beginnerOnly}
-            onClick={() => setBeginnerOnly((prev) => !prev)}
-            className={`inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
-              beginnerOnly
-                ? "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
-                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
-            }`}
+                <span>Go to Schedule</span>
+                <ArrowRight
+                  className="h-4 w-4"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              </Link>
+            }
+          />
+        ) : events.length === 0 ? (
+          <Card
+            variant="operate"
+            padding="lg"
+            className="flex flex-col items-center gap-4 text-center"
           >
-            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Beginner friendly</span>
-          </button>
-
-          {hasFilters && (
-            <Button variant="ghost" size="sm" onClick={handleResetFilters}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-      </Card>
-
-      {loading ? (
-        <LoadingState label="Loading events..." />
-      ) : endpointUnavailable ? (
-        <EmptyState
-          icon={<Compass className="h-5 w-5" />}
-          title="Events backend endpoint is not available yet"
-          description="GET /api/v1/events returned 404 on this server. Once the V3 Wave 1 Events backend is merged and running, events will appear here automatically."
-          action={
-            <Link
-              to="/schedule"
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)]"
-            >
-              <span>Go to Schedule</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          }
-        />
-      ) : events.length === 0 ? (
-        <EmptyState
-          icon={<Compass className="h-5 w-5" />}
-          title="No events found"
-          description={
-            hasFilters
-              ? "Try clearing your search or filters to see all available events."
-              : canManage
-              ? "Create your first event to start planning shifts and assigning staff."
-              : "Check back later for newly published volunteer events."
-          }
-          action={
-            hasFilters ? (
+            <Mascot pose="empty" size="md" />
+            <div className="max-w-md space-y-1">
+              <h2 className="font-display text-xl font-semibold text-[var(--text)]">
+                No events match your current filters
+              </h2>
+              <p className="text-sm text-[var(--text-muted)]">
+                {hasFilters
+                  ? "Clear filters or try a different search phrase to see all available events."
+                  : canManage
+                  ? "Create your first event to start planning shifts and assigning staff."
+                  : "Check back later for newly published volunteer events."}
+              </p>
+            </div>
+            {hasFilters ? (
               <Button variant="secondary" onClick={handleResetFilters}>
                 Reset filters
               </Button>
@@ -368,163 +535,199 @@ export function EventsCatalogPage() {
               <Button variant="primary" onClick={() => setEditorOpen(true)}>
                 Create Event
               </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          <p className="px-1 text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
-            Showing {events.length} of {total} event{total === 1 ? "" : "s"}
-          </p>
+            ) : null}
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--text-muted)] tabular-nums">
+              Showing {events.length} of {total} event{total === 1 ? "" : "s"}
+            </p>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {events.map((event) => {
-              const dateRange = formatDateRange(
-                event.start_date,
-                event.end_date
-              );
-              const isActive = activeEventId === event.id;
-              const isBusy = busyEventId === event.id;
-              const pct = Math.max(
-                0,
-                Math.min(100, Math.round(event.completeness_percent ?? 0))
-              );
-              const missingCount = event.missing_fields?.length ?? 0;
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {events.map((event) => {
+                const dateRange = formatDateRange(
+                  event.start_date,
+                  event.end_date
+                );
+                const isActive = activeEventId === event.id;
+                const isBusy = busyEventId === event.id;
+                const pct = Math.max(
+                  0,
+                  Math.min(100, Math.round(event.completeness_percent ?? 0))
+                );
+                const missingFields = event.missing_fields ?? [];
 
-              return (
-                <Card
-                  key={event.id}
-                  padding="md"
-                  accent={isActive ? "info" : event.status === "published" ? "success" : event.status === "draft" ? "warning" : "neutral"}
-                  className="flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS_BADGE_STYLES[event.status]}`}
-                      >
-                        {STATUS_LABELS[event.status]}
-                      </span>
-                      {event.beginner_friendly && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)]">
-                          <Sparkles className="h-3 w-3" aria-hidden="true" />
-                          <span>Beginner friendly</span>
-                        </span>
-                      )}
-                      {isActive && (
-                        <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--info)]">
-                          Active workspace
-                        </span>
-                      )}
-                      {event.category && (
-                        <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-muted)]">
-                          {event.category}
-                        </span>
-                      )}
-                    </div>
+                return (
+                  <Card
+                    key={event.id}
+                    variant="ticket"
+                    padding="lg"
+                    className="flex flex-col justify-between overflow-hidden hover:-translate-y-0.5"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge tone={STATUS_TONE[event.status]}>
+                          {STATUS_LABELS[event.status]}
+                        </StatusBadge>
+                        {event.beginner_friendly && (
+                          <StatusBadge
+                            tone="info"
+                            icon={
+                              <Compass
+                                className="h-3 w-3"
+                                strokeWidth={1.75}
+                              />
+                            }
+                          >
+                            Beginner friendly
+                          </StatusBadge>
+                        )}
+                        {isActive && (
+                          <StatusBadge tone="lantern">Active</StatusBadge>
+                        )}
+                        {event.category && (
+                          <StatusBadge tone="neutral">
+                            {event.category}
+                          </StatusBadge>
+                        )}
+                      </div>
 
-                    <div>
-                      <h2 className="text-lg font-bold tracking-tight text-[var(--text)]">
-                        {event.title}
-                      </h2>
-                      <p className="font-mono text-xs text-[var(--text-subtle)]">
-                        {event.id}
-                      </p>
-                    </div>
+                      <div>
+                        <h2 className="font-display text-[22px] font-semibold leading-snug text-[var(--text)]">
+                          {event.title}
+                        </h2>
+                        <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                          {event.id}
+                        </p>
+                        {event.description && (
+                          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {event.description}
+                          </p>
+                        )}
+                      </div>
 
-                    {event.description && (
-                      <p className="text-sm leading-snug text-[var(--text-muted)]">
-                        {event.description}
-                      </p>
-                    )}
+                      <div className="space-y-2 text-sm text-[var(--text-secondary)]">
+                        {dateRange && (
+                          <p className="flex items-center gap-2 tabular-nums">
+                            <CalendarDays
+                              className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>{dateRange}</span>
+                          </p>
+                        )}
+                        {(event.location_name || event.address) && (
+                          <p className="flex items-start gap-2">
+                            <MapPin
+                              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--lantern)]"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {event.location_name || event.address}
+                              {event.assembly_point && (
+                                <span className="block text-xs text-[var(--text-muted)]">
+                                  Meet at: {event.assembly_point}
+                                </span>
+                              )}
+                            </span>
+                          </p>
+                        )}
+                      </div>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
-                      {dateRange && (
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>{dateRange}</span>
-                        </span>
-                      )}
-                      {(event.location_name || event.address) && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>{event.location_name || event.address}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    {canManage && (
-                      <div className="space-y-1 pt-1">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-[var(--text-muted)]">
-                            Completeness
-                          </span>
-                          <span className="font-semibold tabular-nums text-[var(--text)]">
-                            {pct}%
-                            {missingCount > 0
-                              ? ` · ${missingCount} missing`
-                              : " · Complete"}
-                          </span>
+                      {canManage && (
+                        <div className="space-y-1.5 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--text)]">
+                              Completeness
+                            </span>
+                            <span className="font-semibold tabular-nums text-[var(--text)]">
+                              {pct}%
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--border)]">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                pct >= 100
+                                  ? "bg-[var(--success-solid)]"
+                                  : pct >= 50
+                                  ? "bg-[var(--warning-solid)]"
+                                  : "bg-[var(--danger-solid)]"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          {missingFields.length > 0 && (
+                            <p className="text-[var(--warning-fg)]">
+                              Missing: {missingFields.slice(0, 2).join(" · ")}
+                              {missingFields.length > 2
+                                ? ` +${missingFields.length - 2}`
+                                : ""}
+                            </p>
+                          )}
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              pct >= 100
-                                ? "bg-[var(--success)]"
-                                : pct >= 50
-                                ? "bg-[var(--warning)]"
-                                : "bg-[var(--danger)]"
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
+                      )}
+                    </div>
+
+                    <div className="ticket-divider mt-5 pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/events/${encodeURIComponent(event.id)}`}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-[13px] font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] sm:min-h-[36px]"
+                          >
+                            <span>Open Event</span>
+                            <ArrowRight
+                              className="h-4 w-4"
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                            />
+                          </Link>
+
+                          {canSwitchActive && (
+                            <Button
+                              variant={isActive ? "secondary" : "primary"}
+                              size="sm"
+                              disabled={isActive}
+                              leftIcon={
+                                isActive ? (
+                                  <CheckCircle2
+                                    className="h-4 w-4 text-[var(--success-fg)]"
+                                    strokeWidth={1.75}
+                                    aria-hidden="true"
+                                  />
+                                ) : undefined
+                              }
+                              onClick={() => handleSetActive(event)}
+                            >
+                              {isActive ? "Selected" : "Set Active"}
+                            </Button>
+                          )}
+
+                          {isVolunteer && event.status === "published" && (
+                            <Button
+                              variant={
+                                event.is_enrolled ? "danger-outline" : "primary"
+                              }
+                              size="sm"
+                              loading={isBusy}
+                              disabled={busyEventId !== null && !isBusy}
+                              onClick={() => void handleEnrollToggle(event)}
+                            >
+                              {event.is_enrolled ? "Leave Event" : "Enroll"}
+                            </Button>
+                          )}
                         </div>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
-                    <Link
-                      to={`/events/${encodeURIComponent(event.id)}`}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
-                    >
-                      <span>Open Event</span>
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                    </Link>
-
-                    {canSwitchActive && (
-                      <Button
-                        variant={isActive ? "secondary" : "primary"}
-                        size="sm"
-                        disabled={isActive}
-                        leftIcon={
-                          isActive ? (
-                            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                          ) : undefined
-                        }
-                        onClick={() => handleSetActive(event)}
-                      >
-                        {isActive ? "Active" : "Set Active"}
-                      </Button>
-                    )}
-
-                    {isVolunteer && event.status === "published" && (
-                      <Button
-                        variant={event.is_enrolled ? "danger" : "primary"}
-                        size="sm"
-                        loading={isBusy}
-                        disabled={busyEventId !== null && !isBusy}
-                        onClick={() => void handleEnrollToggle(event)}
-                      >
-                        {event.is_enrolled ? "Leave Event" : "Enroll"}
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              );
-            })}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </PageContainer>
 
       <EventEditorModal
         open={editorOpen}
