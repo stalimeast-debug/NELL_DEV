@@ -35,6 +35,8 @@ import { PageHeader } from "../../shared/ui/PageHeader";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { EventEditorModal } from "./EventEditorModal";
 import { EventStaffModal } from "./EventStaffModal";
+import { EventMapSection } from "../maps";
+import { EditMyProfileModal } from "../staff";
 
 const STATUS_BADGE_STYLES: Record<EventStatus, string> = {
   published:
@@ -84,6 +86,7 @@ export function EventDetailPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [staffOpen, setStaffOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [approvingStatus, setApprovingStatus] = useState<EventStatus | null>(
@@ -508,22 +511,41 @@ export function EventDetailPage() {
         </dl>
       </Card>
 
+      {/* Venue & Post Maps (Zero-Key Google Maps Iframe + Offline Fallback) */}
+      <EventMapSection
+        eventId={event.id}
+        canEditPosts={canManage}
+        staffOptions={staffList}
+      />
+
       {/* Curated Staff Summary (zero volunteer data) */}
       <Card padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-[var(--text)]">
             Event Staff ({staffList.length})
           </h2>
-          {isAdmin && (
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Users className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setStaffOpen(true)}
-            >
-              Manage Staff
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {(isOrganizer || isCoordinator) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setProfileOpen(true)}
+              >
+                Edit My Profile
+              </Button>
+            )}
+            {isAdmin && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Users className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setStaffOpen(true)}
+              >
+                Manage Staff
+              </Button>
+            )}
+          </div>
         </div>
 
         {staffList.length === 0 ? (
@@ -533,9 +555,10 @@ export function EventDetailPage() {
         ) : (
           <div className="grid gap-2.5 sm:grid-cols-2">
             {staffList.map((member) => (
-              <div
+              <Link
                 key={`${member.account_id}-${member.staff_role}`}
-                className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5"
+                to={`/staff/${encodeURIComponent(member.account_id)}`}
+                className="flex min-h-[56px] items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]/50"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-[var(--text)]">
@@ -549,7 +572,7 @@ export function EventDetailPage() {
                 <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold capitalize text-[var(--accent)]">
                   {member.staff_role}
                 </span>
-              </div>
+              </Link>
             ))}
           </div>
         )}
@@ -645,6 +668,16 @@ export function EventDetailPage() {
           event={event}
           onClose={() => setStaffOpen(false)}
           onSaved={(updated) => setEvent(updated)}
+        />
+      )}
+
+      {/* Self-service Staff Profile Editor */}
+      {(isOrganizer || isCoordinator) && (
+        <EditMyProfileModal
+          open={profileOpen}
+          initialDisplayName={user?.display_name ?? ""}
+          onClose={() => setProfileOpen(false)}
+          onSaved={() => load()}
         />
       )}
 

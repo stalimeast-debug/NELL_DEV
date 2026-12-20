@@ -1115,3 +1115,166 @@ export type NotificationCategory =
   | "training"
   | "governance"
   | "system";
+
+// --- V3 Wave 3 Types ---
+
+export interface MapPointSummary {
+  location_name: string | null;
+  address: string | null;
+  assembly_point: string | null;
+  lat: number | null;
+  lng: number | null;
+  maps_query: string | null;
+  embed_url: string | null;
+  open_url: string | null;
+}
+
+export interface EventPostMapItem {
+  post_key: string;
+  post_name: string;
+  description: string | null;
+  assembly_point: string | null;
+  lat: number | null;
+  lng: number | null;
+  maps_query: string | null;
+  embed_url: string | null;
+  open_url: string | null;
+  coordinator_account_id: string | null;
+  coordinator_display_name: string | null;
+}
+
+export interface EventMapResponse {
+  event_id: string;
+  venue: MapPointSummary;
+  posts: EventPostMapItem[];
+}
+
+export interface PostLocationUpdateRequest {
+  post_name?: string | null;
+  description?: string | null;
+  assembly_point?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  maps_query?: string | null;
+  coordinator_account_id?: string | null;
+}
+
+export interface PostLocationUpdateResponse {
+  event_id: string;
+  post_key: string;
+  post_name: string;
+  description: string | null;
+  assembly_point: string | null;
+  lat: number | null;
+  lng: number | null;
+  maps_query: string | null;
+  embed_url: string | null;
+  open_url: string | null;
+  coordinator_account_id: string | null;
+}
+
+export interface StaffCuratedEvent {
+  event_id: string;
+  title: string;
+  status: string;
+  staff_role: "organizer" | "coordinator";
+  post_key: string | null;
+}
+
+export interface StaffProfile {
+  account_id: string;
+  display_name: string;
+  role: "organizer" | "coordinator";
+  avatar_url: string | null;
+  bio: string | null;
+  curated_events: StaffCuratedEvent[];
+  curated_posts: string[];
+}
+
+export interface StaffProfileUpdateRequest {
+  display_name?: string;
+  avatar_url?: string | null;
+  bio?: string | null;
+}
+
+export interface SwapRequestItem {
+  id: number;
+  event_id: string;
+  shift_id: string;
+  shift_day: string;
+  start_time: string;
+  end_time: string;
+  post_name: string;
+  out_volunteer_id: string;
+  out_volunteer_name: string;
+  reason: string | null;
+  status: "open";
+  is_mine: boolean;
+  created_at: string;
+}
+
+export interface SwapRequestsListResponse {
+  total: number;
+  items: SwapRequestItem[];
+}
+
+export interface SwapRequestCreateRequest {
+  reason?: string | null;
+}
+
+export interface SwapRequestCreateResponse {
+  id: number;
+  event_id: string;
+  shift_id: string;
+  out_volunteer_id: string;
+  reason: string | null;
+  status: "open";
+  created_at: string;
+}
+
+export interface SwapRequestCancelResponse {
+  id: number;
+  status: "cancelled";
+  resolved_at: string;
+}
+
+export interface SwapRequestAcceptResponse {
+  request_id: number;
+  status: "accepted";
+  shift_id: string;
+  removed_volunteer_id: string;
+  assigned_volunteer_id: string;
+  assigned_volunteer_name: string;
+  shift_coverage: ShiftCoverage;
+  event_log_id: number;
+}
+
+export interface PuzzleWaypoint {
+  order: number;
+  row: number;
+  col: number;
+  label: string;
+}
+
+export interface DailyPuzzleResponse {
+  puzzle_date: string;
+  size: number;
+  waypoints: PuzzleWaypoint[];
+  completed: boolean;
+  best_moves: number | null;
+  best_duration_sec: number | null;
+}
+
+export interface PuzzleCompleteRequest {
+  puzzle_date: string;
+  moves_count: number;
+  duration_sec: number;
+}
+
+export interface PuzzleCompleteResponse {
+  puzzle_date: string;
+  completed: true;
+  moves_count: number;
+  duration_sec: number;
+  completed_at: string;
+}

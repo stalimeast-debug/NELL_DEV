@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Award,
   Calendar,
   CalendarPlus,
@@ -11,11 +12,13 @@ import {
   Download,
   FileBadge2,
   LogOut,
+  MapPin,
   Plus,
   QrCode,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   UserRound,
   XCircle,
@@ -23,6 +26,7 @@ import {
 import { ApiError } from "../../shared/api/client";
 import {
   confirmVolunteerShift,
+  createSwapRequest,
   dropShift,
   getMySchedule,
   getVolunteer,
@@ -32,6 +36,7 @@ import {
   withdrawMyApplication,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
+import { useActiveEvent } from "../../shared/auth/EventContext";
 import type {
   AvailabilitySlot,
   AvailabilityStatus,
@@ -143,6 +148,7 @@ function readConflictingShiftIds(details: Record<string, unknown>): string[] {
 
 export function MySchedulePage() {
   const { clearLocalSession } = useAuth();
+  const { activeEventId } = useActiveEvent();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -160,9 +166,13 @@ export function MySchedulePage() {
   const [error, setError] = useState<unknown>(null);
   const [selectedDay, setSelectedDay] = useState<DayCode | "">("");
 
-  // Self-signup, confirmation & drop
+  // Self-signup, confirmation, swap request & drop
   const [signingUpId, setSigningUpId] = useState<string | null>(null);
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+  const [swapTarget, setSwapTarget] = useState<MyScheduleShift | null>(null);
+  const [swapReason, setSwapReason] = useState("");
+  const [requestingSwap, setRequestingSwap] = useState(false);
+  const [swapError, setSwapError] = useState<unknown>(null);
   const [dropTarget, setDropTarget] = useState<MyScheduleShift | null>(null);
   const [dropReason, setDropReason] = useState("");
   const [dropping, setDropping] = useState(false);
@@ -419,6 +429,41 @@ export function MySchedulePage() {
       toast.error(extractErrorMessage(err));
     } finally {
       setConfirmingKey(null);
+    }
+  };
+
+  const handleCreateSwapRequest = async () => {
+    if (!swapTarget) return;
+    setSwapError(null);
+    setRequestingSwap(true);
+    try {
+      await createSwapRequest(swapTarget.id, {
+        reason: swapReason.trim() || null,
+      });
+      toast.success(
+        `Swap request posted for shift ${swapTarget.id}. Check the Swap Board for updates.`
+      );
+      setSwapTarget(null);
+      setSwapReason("");
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "CHECKIN_LOCKED") {
+        setSwapError(
+          "CHECKIN_LOCKED: Cannot request a replacement after check-in has started."
+        );
+        await load(true);
+      } else if (
+        err instanceof ApiError &&
+        err.code === "SWAP_REQUEST_EXISTS"
+      ) {
+        setSwapError(
+          "SWAP_REQUEST_EXISTS: You already have an open replacement request for this shift."
+        );
+      } else {
+        setSwapError(err);
+      }
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setRequestingSwap(false);
     }
   };
 
@@ -797,6 +842,20 @@ export function MySchedulePage() {
                   <FileBadge2 className="h-4 w-4" aria-hidden="true" />
                   <span>Hours Certificate</span>
                 </Link>
+                <Link
+                  to="/community"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+                >
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <span>Swap Board</span>
+                </Link>
+                <Link
+                  to={`/events/${encodeURIComponent(activeEventId)}`}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface-subtle)]"
+                >
+                  <MapPin className="h-4 w-4" aria-hidden="true" />
+                  <span>Venue Map</span>
+                </Link>
               </div>
             </Card>
 
@@ -959,23 +1018,45 @@ export function MySchedulePage() {
                           <span className="text-sm font-bold tabular-nums text-[var(--text)]">
                             {formatHours(shift.worked_hours)} worked
                           </span>
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={!canDrop || dropping}
-                            title={
-                              canDrop
-                                ? "Release this shift so another volunteer can take it"
-                                : "Cannot release a shift after check-in started"
-                            }
-                            onClick={() => {
-                              setDropError(null);
-                              setDropReason("");
-                              setDropTarget(shift);
-                            }}
-                          >
-                            Drop / Request Swap
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {canDrop && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={dropping || requestingSwap}
+                                leftIcon={
+                                  <ArrowLeftRight
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                }
+                                onClick={() => {
+                                  setSwapError(null);
+                                  setSwapReason("");
+                                  setSwapTarget(shift);
+                                }}
+                              >
+                                Find Replacement
+                              </Button>
+                            )}
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={!canDrop || dropping}
+                              title={
+                                canDrop
+                                  ? "Release this shift so another volunteer can take it"
+                                  : "Cannot release a shift after check-in started"
+                              }
+                              onClick={() => {
+                                setDropError(null);
+                                setDropReason("");
+                                setDropTarget(shift);
+                              }}
+                            >
+                              Drop
+                            </Button>
+                          </div>
                         </div>
                       </div>
 
@@ -1134,6 +1215,67 @@ export function MySchedulePage() {
           Withdraw Application
         </Button>
       </Card>
+
+      {/* Find Replacement (P2P Swap Request) Modal */}
+      <Modal
+        open={swapTarget !== null}
+        onClose={() => {
+          if (!requestingSwap) setSwapTarget(null);
+        }}
+        title={
+          swapTarget
+            ? `Find Replacement · ${swapTarget.id}`
+            : "Find Replacement"
+        }
+        subtitle={
+          swapTarget
+            ? `${swapTarget.post_name} (${swapTarget.day_label} ${swapTarget.start_time}–${swapTarget.end_time})`
+            : undefined
+        }
+        maxWidthClass="md:max-w-md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={requestingSwap}
+              onClick={() => setSwapTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={requestingSwap}
+              onClick={() => void handleCreateSwapRequest()}
+            >
+              Post to Swap Board
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <ErrorBanner error={swapError} onDismiss={() => setSwapError(null)} />
+          <p className="text-sm text-[var(--text-muted)]">
+            Your shift stays assigned to you until another eligible volunteer
+            picks it up from the Community Swap Board.
+          </p>
+          <Input
+            id="swap-request-reason"
+            label="Reason (optional)"
+            disabled={requestingSwap}
+            value={swapReason}
+            onChange={(e) => setSwapReason(e.target.value)}
+            placeholder="e.g. Need to cover a morning exam"
+            maxLength={300}
+          />
+          <Link
+            to="/community"
+            className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--accent)] hover:underline"
+          >
+            <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+            <span>Open Swap Board</span>
+          </Link>
+        </div>
+      </Modal>
 
       {/* Drop Shift Modal */}
       <Modal
