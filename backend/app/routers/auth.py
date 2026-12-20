@@ -18,7 +18,11 @@ async def login(
     payload: LoginRequest,
     security: SecurityServicePort = Depends(get_security_service),
 ) -> dict[str, Any]:
-    token, user = security.login(payload.username, payload.password)
+    token, user = security.login(
+        payload.username,
+        payload.password,
+        volunteer_id=payload.volunteer_id,
+    )
     return {"token": token, "user": user_to_dict(user)}
 
 
