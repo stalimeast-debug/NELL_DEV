@@ -25,6 +25,7 @@ from app.repositories.event_scope import DEFAULT_EVENT_ID, get_active_event_id
 from app.repositories.sqlite_repo import SQLiteRepository
 from app.services.parser.normalizers import normalize_email, normalize_phone
 from app.v3_accounts.errors import AccountSuspendedError
+from app.v3_maps_profiles.social_links import parse_social_links_json
 
 PBKDF2_ITERATIONS = 100_000
 PBKDF2_SCHEME = "pbkdf2_sha256"
@@ -97,6 +98,11 @@ def _row_to_account_dict(row: sqlite3.Row) -> dict[str, Any]:
         "avatar_url": row["avatar_url"],
         "bio": row["bio"],
         "experience_tier": str(row["experience_tier"]),
+        "social_links": (
+            parse_social_links_json(row["social_links_json"])
+            if "social_links_json" in row.keys()
+            else {}
+        ),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
     }
@@ -155,10 +161,14 @@ class V3AccountsStore:
                     avatar_url TEXT,
                     bio TEXT,
                     experience_tier TEXT NOT NULL DEFAULT 'newcomer',
+                    social_links_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
+            )
+            self._ensure_column(
+                "accounts", "social_links_json", "TEXT NOT NULL DEFAULT '{}'"
             )
             self._conn.execute(
                 """
@@ -338,6 +348,7 @@ class V3AccountsStore:
         experience_tier: str = "newcomer",
         is_super_admin: bool = False,
         status: str = "active",
+        social_links_json: str = "{}",
     ) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         self._conn.execute(
@@ -345,8 +356,9 @@ class V3AccountsStore:
             INSERT INTO accounts (
                 id, username, password_hash, role, is_super_admin,
                 status, display_name, email_norm, phone_norm,
-                avatar_url, bio, experience_tier, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                avatar_url, bio, experience_tier, social_links_json,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 account_id,
@@ -361,6 +373,7 @@ class V3AccountsStore:
                 avatar_url,
                 bio,
                 experience_tier,
+                social_links_json,
                 now,
                 now,
             ),

@@ -255,6 +255,12 @@
 
 ---
 
+## 9. V5 Stretch: Social Media Links (`feat/v5-social-links`, branch-local)
+
+- **`FR-V5-SOCIAL-01` — Ссылки на соцсети для мероприятий, штаба, админов и волонтёров:** единый allowlist ключей (`website`, `instagram`, `facebook`, `linkedin`, `telegram`) для карточек мероприятий (публично), профилей `admin`/`organizer`/`coordinator` (публично на `/staff/:accountId`), админ-управления аккаунтами (все роли) и личных ссылок волонтёра (`PUT /api/v1/volunteer/me/social-links`).
+- **`NFR-V5-SOCIAL-01` — Валидация URL и защита от XSS:** принимаются строго `https://` URL с непустым hostname, без пробелов и управляющих символов, длиной `<= 300` символов. `http://`, `javascript:`, `data:` и неизвестные ключи отклоняются (`422 VALIDATION_ERROR`). Клиент повторно проверяет `https://` и рендерит ссылки только с `target="_blank" rel="noopener noreferrer"`.
+- **`NFR-V5-SOCIAL-02` — Приватность ссылок волонтёров (PII gating):** ссылки волонтёров относятся к персональным данным — ключ `social_links` полностью отсутствует в `/api/v1/public/schedule`, ответах для `coordinator`, `/api/v1/staff/{id}/profile` и досье для других волонтёров (`peer`). На `/api/v1/volunteers/{volunteer_id}/dossier` возвращается строго для `self`, назначенного `organizer` и `admin`.
+
 ## 9. V5 Stretch — Профессиональные навыки волонтёров *(только в ветке `feat/v5-volunteer-skills`)*
 
 > **Примечание:** Описанные ниже требования изолированы в опциональной stretch-ветке `feat/v5-volunteer-skills` ([19-v5-stretch-volunteer-skills.md](./contracts/19-v5-stretch-volunteer-skills.md)) и не коммитятся в `main` до ревью и мержа PR.

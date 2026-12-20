@@ -39,7 +39,9 @@ import {
   LoadingState,
   Modal,
   PageContainer,
+  SocialLinksRow,
   StatusBadge,
+  countSafeSocialLinks,
   useToast,
   WinterGarlandHero,
 } from "../../shared/ui";
@@ -512,6 +514,15 @@ export function EventDetailPage() {
             <p className="text-sm text-[var(--text-muted)]">
               No description added yet.
             </p>
+          )}
+
+          {countSafeSocialLinks(event.social_links) > 0 && (
+            <div className="space-y-1.5 border-t border-[var(--border)] pt-3">
+              <p className="text-xs font-medium text-[var(--text-muted)]">
+                Social Links
+              </p>
+              <SocialLinksRow links={event.social_links} />
+            </div>
           )}
 
           <dl className="grid grid-cols-1 gap-4 border-t border-[var(--border)] pt-4 text-sm sm:grid-cols-2">

@@ -6,6 +6,7 @@ Strictly omits volunteer PII (`email`, `phone`, `age`, `is_minor`) from every re
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import time
@@ -36,6 +37,7 @@ from app.v3_events.schemas import (
     EventUpdateRequest,
 )
 from app.v3_events.store import V3EventsStore
+from app.v3_maps_profiles.social_links import validate_social_links
 
 COMPLETENESS_CHECKS: tuple[str, ...] = (
     "description",
@@ -534,6 +536,9 @@ class V3EventsService:
                 "beginner_friendly": bool(payload.beginner_friendly),
                 "status": status,
                 "cover_image_url": payload.cover_image_url or "",
+                "social_links_json": json.dumps(
+                    validate_social_links(payload.social_links), sort_keys=True
+                ),
                 "created_by_account_id": creator_account_id,
                 "created_at": now,
                 "updated_at": now,
@@ -601,6 +606,11 @@ class V3EventsService:
 
             if "cover_image_url" in fields_set:
                 updates["cover_image_url"] = payload.cover_image_url or ""
+
+            if "social_links" in fields_set:
+                updates["social_links_json"] = json.dumps(
+                    validate_social_links(payload.social_links), sort_keys=True
+                )
 
             if "status" in fields_set and payload.status is not None:
                 if not caller.is_admin and payload.status == "published":

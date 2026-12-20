@@ -1,11 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Save } from "lucide-react";
 import { updateMyStaffProfile } from "../../shared/api/endpoints";
-import type { StaffProfile } from "../../shared/types/api";
+import type { SocialLinks, StaffProfile } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { Input } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
+import {
+  SocialLinksEditor,
+  normalizeSocialLinksPayload,
+  validateSocialLinksMap,
+} from "../../shared/ui/SocialLinksRow";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 export function isSafeAvatarUrl(raw: string | null | undefined): boolean {
@@ -23,6 +28,7 @@ export interface EditMyProfileModalProps {
   initialDisplayName?: string;
   initialAvatarUrl?: string | null;
   initialBio?: string | null;
+  initialSocialLinks?: SocialLinks | null;
   onClose: () => void;
   onSaved: (profile: StaffProfile) => Promise<void> | void;
 }
@@ -32,6 +38,7 @@ export function EditMyProfileModal({
   initialDisplayName = "",
   initialAvatarUrl = "",
   initialBio = "",
+  initialSocialLinks = null,
   onClose,
   onSaved,
 }: EditMyProfileModalProps) {
@@ -40,6 +47,7 @@ export function EditMyProfileModal({
   const [displayName, setDisplayName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [bio, setBio] = useState("");
+  const [socialLinks, setSocialLinks] = useState<SocialLinks>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -49,7 +57,8 @@ export function EditMyProfileModal({
     setDisplayName(initialDisplayName);
     setAvatarUrl(initialAvatarUrl ?? "");
     setBio(initialBio ?? "");
-  }, [open, initialDisplayName, initialAvatarUrl, initialBio]);
+    setSocialLinks(initialSocialLinks ?? {});
+  }, [open, initialDisplayName, initialAvatarUrl, initialBio, initialSocialLinks]);
 
   const handleClose = () => {
     if (saving) return;
@@ -74,12 +83,19 @@ export function EditMyProfileModal({
       return;
     }
 
+    const socialError = validateSocialLinksMap(socialLinks);
+    if (socialError) {
+      setError(socialError);
+      return;
+    }
+
     setSaving(true);
     try {
       const updated = await updateMyStaffProfile({
         display_name: trimmedName,
         avatar_url: trimmedAvatar || null,
         bio: bio.trim() || null,
+        social_links: normalizeSocialLinksPayload(socialLinks),
       });
       toast.success("Your staff profile was updated.");
       await onSaved(updated);
@@ -158,6 +174,16 @@ export function EditMyProfileModal({
             onChange={(e) => setBio(e.target.value)}
             placeholder="Share a quick hello and where volunteers can find you."
             className="w-full rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-1"
+          />
+        </div>
+
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
+          <SocialLinksEditor
+            idPrefix="staff-social"
+            value={socialLinks}
+            onChange={setSocialLinks}
+            disabled={saving}
+            helperText="Shown publicly on your staff profile (https:// only)."
           />
         </div>
       </form>

@@ -27,9 +27,11 @@ from app.v3_governance.schemas import (
     CharterUpdateRequest,
     ComplaintCreateRequest,
     ComplaintUpdateRequest,
+    VolunteerSocialLinksUpdateRequest,
     VolunteerSkillsUpdateRequest,
 )
 from app.v3_governance.store import V3GovernanceStore
+from app.v3_maps_profiles.social_links import validate_social_links
 
 _VALID_COMPLAINT_STATUSES: frozenset[str] = frozenset({"open", "reviewing", "resolved"})
 _VALID_COMPLAINT_ROLES: frozenset[str] = frozenset({"organizer", "coordinator", "admin"})
@@ -553,7 +555,58 @@ class V3GovernanceService:
                 "pii": _extract_volunteer_pii(vol_row),
             }
 
+        is_self = caller.role == "volunteer" and (
+            volunteer_id == "me"
+            or vol_row["id"] == caller.volunteer_id
+            or (
+                linked_account_id is not None
+                and linked_account_id in caller.account_candidate_ids()
+            )
+        )
+        if is_self or caller.role in ("organizer", "admin"):
+            resolved_links: Optional[dict[str, str]] = (
+                self._store.get_volunteer_social_links(vol_row["id"])
+            )
+            if resolved_links is None:
+                for alt_vol_id in linked_vol_ids:
+                    if alt_vol_id == vol_row["id"]:
+                        continue
+                    candidate = self._store.get_volunteer_social_links(alt_vol_id)
+                    if candidate is not None:
+                        resolved_links = candidate
+                        break
+            if resolved_links is None and linked_account_id is not None:
+                resolved_links = self._store.get_account_social_links(linked_account_id)
+            dossier["social_links"] = resolved_links if resolved_links is not None else {}
+
         return dossier
+
+    def update_my_social_links(
+        self,
+        payload: VolunteerSocialLinksUpdateRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        active_event_id = get_active_event_id()
+        clean_links = validate_social_links(payload.social_links)
+        vol_row = self._store.find_volunteer_for_caller(
+            active_event_id,
+            volunteer_id=caller.volunteer_id,
+            account_ids=caller.account_candidate_ids(),
+        )
+        if vol_row is None:
+            raise VolunteerNotFoundError(
+                "Volunteer profile not found in the active event.",
+                {"event_id": active_event_id},
+            )
+        with self._store.transaction():
+            saved = self._store.upsert_volunteer_social_links_in_tx(
+                vol_row["id"],
+                json.dumps(clean_links, sort_keys=True),
+            )
+        return {
+            "volunteer_id": vol_row["id"],
+            "social_links": saved,
+        }
 
     def get_my_certificate(self, caller: CallerContext) -> dict[str, Any]:
         rows_by_id: dict[str, dict[str, Any]] = {}

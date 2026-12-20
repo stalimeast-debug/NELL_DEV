@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.v3_maps_profiles.social_links import validate_social_links
+
 EventStatusLiteral = Literal["draft", "published", "archived"]
 ApproveStatusLiteral = Literal["published", "draft", "archived"]
 StaffRoleLiteral = Literal["organizer", "coordinator"]
@@ -74,11 +76,22 @@ class EventCreateRequest(BaseModel):
     beginner_friendly: bool = True
     status: Optional[EventStatusLiteral] = None
     cover_image_url: Optional[str] = Field(default=None, max_length=500)
+    social_links: Optional[dict[str, Optional[str]]] = None
 
     @field_validator("cover_image_url")
     @classmethod
     def _validate_cover(cls, value: Optional[str]) -> Optional[str]:
         return _validate_cover_image_url(value)
+
+    @field_validator("social_links")
+    @classmethod
+    def _validate_social(
+        cls,
+        value: Optional[dict[str, Optional[str]]],
+    ) -> Optional[dict[str, str]]:
+        if value is None:
+            return None
+        return validate_social_links(value)
 
     @field_validator("title")
     @classmethod
@@ -109,11 +122,22 @@ class EventUpdateRequest(BaseModel):
     beginner_friendly: Optional[bool] = None
     status: Optional[EventStatusLiteral] = None
     cover_image_url: Optional[str] = Field(default=None, max_length=500)
+    social_links: Optional[dict[str, Optional[str]]] = None
 
     @field_validator("cover_image_url")
     @classmethod
     def _validate_cover(cls, value: Optional[str]) -> Optional[str]:
         return _validate_cover_image_url(value)
+
+    @field_validator("social_links")
+    @classmethod
+    def _validate_social(
+        cls,
+        value: Optional[dict[str, Optional[str]]],
+    ) -> Optional[dict[str, str]]:
+        if value is None:
+            return None
+        return validate_social_links(value)
 
     @field_validator("title")
     @classmethod

@@ -64,6 +64,18 @@ export { PageContainer, type PageContainerProps } from "./PageContainer";
 export { PageHeader, type PageHeaderProps } from "./PageHeader";
 export { QrCodeDisplay, type QrCodeDisplayProps } from "./QrCodeDisplay";
 export {
+  SOCIAL_LINK_FIELDS,
+  SocialLinksEditor,
+  SocialLinksRow,
+  countSafeSocialLinks,
+  isSafeSocialUrl,
+  normalizeSocialLinksPayload,
+  validateSocialLinksMap,
+  type SocialLinkFieldMeta,
+  type SocialLinksEditorProps,
+  type SocialLinksRowProps,
+} from "./SocialLinksRow";
+export {
   StatusBadge,
   type BadgeStatus,
   type BadgeTone,

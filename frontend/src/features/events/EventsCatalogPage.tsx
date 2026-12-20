@@ -43,6 +43,7 @@ import {
   PageContainer,
   SelectField,
   StatusBadge,
+  countSafeSocialLinks,
   TextInput,
   useToast,
   WinterGarlandHero,
@@ -726,6 +727,15 @@ export function EventsCatalogPage() {
                             {formatCategoryLabel(event.category)}
                           </StatusBadge>
                         )}
+                        {(() => {
+                          const linkCount = countSafeSocialLinks(event.social_links);
+                          if (linkCount === 0) return null;
+                          return (
+                            <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-muted)] tabular-nums">
+                              {linkCount} {linkCount === 1 ? "link" : "links"}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div>

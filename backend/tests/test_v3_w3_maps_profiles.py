@@ -360,6 +360,7 @@ def test_staff_profiles_public_read_and_self_edit(tmp_path: Path) -> None:
             "role",
             "avatar_url",
             "bio",
+            "social_links",
             "curated_events",
             "curated_posts",
         }
@@ -369,13 +370,20 @@ def test_staff_profiles_public_read_and_self_edit(tmp_path: Path) -> None:
         assert "checkin_desk" in profile["curated_posts"]
         _assert_zero_pii(profile)
 
-        # Volunteer, admin, and unknown IDs return 404 ACCOUNT_NOT_FOUND
-        for non_staff_id in ("acc_demo_volunteer", "acc_demo_admin", "acc_unknown"):
+        # Volunteer and unknown IDs return 404 ACCOUNT_NOT_FOUND
+        for non_staff_id in ("acc_demo_volunteer", "acc_unknown"):
             missing = client.get(f"/api/v1/staff/{non_staff_id}/profile")
             assert missing.status_code == 404, missing.text
             assert missing.json()["error"]["code"] == "ACCOUNT_NOT_FOUND"
 
-        # Volunteer and admin forbidden from PATCH /staff/me/profile
+        # Admin profile is publicly readable (social links supported in V5)
+        admin_prof = client.get("/api/v1/staff/acc_demo_admin/profile")
+        assert admin_prof.status_code == 200, admin_prof.text
+        assert admin_prof.json()["role"] == "admin"
+        assert admin_prof.json()["social_links"] == {}
+        _assert_zero_pii(admin_prof.json())
+
+        # Volunteer forbidden from PATCH /staff/me/profile
         assert (
             client.patch(
                 "/api/v1/staff/me/profile",
@@ -384,14 +392,14 @@ def test_staff_profiles_public_read_and_self_edit(tmp_path: Path) -> None:
             ).status_code
             == 403
         )
-        assert (
-            client.patch(
-                "/api/v1/staff/me/profile",
-                headers=admin_h,
-                json={"bio": "Should fail"},
-            ).status_code
-            == 403
+        # Admin can update own staff profile (social links / bio)
+        admin_upd = client.patch(
+            "/api/v1/staff/me/profile",
+            headers=admin_h,
+            json={"bio": "Platform steward."},
         )
+        assert admin_upd.status_code == 200, admin_upd.text
+        assert admin_upd.json()["bio"] == "Platform steward."
 
         # Unsafe avatar_url schemes rejected with 422 VALIDATION_ERROR
         for bad_url in (

@@ -15,11 +15,21 @@ import {
   normalizeCategoryValue,
   resolveEventCoverUrl,
 } from "../../shared/constants/categories";
-import type { EventDetail, EventStatus, EventSummary } from "../../shared/types/api";
+import type {
+  EventDetail,
+  EventStatus,
+  EventSummary,
+  SocialLinks,
+} from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { Input, Select } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
+import {
+  SocialLinksEditor,
+  normalizeSocialLinksPayload,
+  validateSocialLinksMap,
+} from "../../shared/ui/SocialLinksRow";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
@@ -71,6 +81,7 @@ export function EventEditorModal({
   const [beginnerFriendly, setBeginnerFriendly] = useState(true);
   const [status, setStatus] = useState<EventStatus>("draft");
   const [coverImageUrl, setCoverImageUrl] = useState("");
+  const [socialLinks, setSocialLinks] = useState<SocialLinks>({});
   const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
   const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -116,6 +127,7 @@ export function EventEditorModal({
       setBeginnerFriendly(Boolean(event.beginner_friendly));
       setStatus(event.status);
       setCoverImageUrl(event.cover_image_url ?? "");
+      setSocialLinks(event.social_links ?? {});
     } else {
       setTitle("");
       setDescription("");
@@ -131,6 +143,7 @@ export function EventEditorModal({
       setBeginnerFriendly(true);
       setStatus("draft");
       setCoverImageUrl("");
+      setSocialLinks({});
     }
   }, [open, event]);
 
@@ -266,6 +279,12 @@ export function EventEditorModal({
       return;
     }
 
+    const socialError = validateSocialLinksMap(socialLinks);
+    if (socialError) {
+      setError(socialError);
+      return;
+    }
+
     const parsedLat = parseOptionalNumber(lat, "Latitude");
     if (parsedLat === "invalid") return;
     const parsedLng = parseOptionalNumber(lng, "Longitude");
@@ -284,6 +303,7 @@ export function EventEditorModal({
       start_date: startDate || null,
       end_date: endDate || null,
       cover_image_url: pendingCoverFile ? undefined : coverImageUrl.trim(),
+      social_links: normalizeSocialLinksPayload(socialLinks),
       beginner_friendly: beginnerFriendly,
     };
 
@@ -633,6 +653,16 @@ export function EventEditorModal({
             }}
             placeholder="https://... or /events/covers/festival.svg"
             hint="Optional external https:// image URL or built-in preset path."
+          />
+        </div>
+
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
+          <SocialLinksEditor
+            idPrefix="event-social"
+            value={socialLinks}
+            onChange={setSocialLinks}
+            disabled={busy}
+            helperText="Public https:// links shown on the event page (optional)."
           />
         </div>
 

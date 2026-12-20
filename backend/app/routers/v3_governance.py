@@ -16,6 +16,7 @@ from app.v3_governance.schemas import (
     CharterUpdateRequest,
     ComplaintCreateRequest,
     ComplaintUpdateRequest,
+    VolunteerSocialLinksUpdateRequest,
     VolunteerSkillsUpdateRequest,
 )
 from app.v3_governance.service import V3GovernanceService
@@ -103,6 +104,13 @@ async def get_my_certificate(
     return service.get_my_certificate(caller)
 
 
+@router.put("/volunteer/me/social-links")
+async def update_my_social_links(
+    payload: VolunteerSocialLinksUpdateRequest,
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3GovernanceService = Depends(get_v3_governance_service),
+) -> dict[str, Any]:
+    return service.update_my_social_links(payload, caller)
 # ---------------------------------------------------------------------------
 # Volunteer Skills (V5 Stretch)
 # ---------------------------------------------------------------------------
