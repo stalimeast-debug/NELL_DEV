@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpen,
   Calendar,
@@ -7,13 +7,19 @@ import {
   CheckSquare,
   ClipboardList,
   Compass,
+  HelpCircle,
   LogIn,
   LogOut,
   Radio,
   Scale,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from "lucide-react";
+import {
+  ONBOARDING_DISMISSED_KEY,
+  OnboardingGuideModal,
+} from "../../features/community";
 import { useAuth } from "../auth/AuthContext";
 import { useActiveEvent } from "../auth/EventContext";
 import type { Role } from "../types/api";
@@ -114,14 +120,14 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       icon: <CalendarCheck className="h-4 w-4" />,
     },
     {
+      to: "/community",
+      label: "Community",
+      icon: <Sparkles className="h-4 w-4" />,
+    },
+    {
       to: "/trainings",
       label: "Trainings",
       icon: <BookOpen className="h-4 w-4" />,
-    },
-    {
-      to: "/charter",
-      label: "Charter",
-      icon: <Scale className="h-4 w-4" />,
     },
     {
       to: "/schedule",
@@ -167,6 +173,14 @@ const ORGANIZER_EXTRA_NAV: NavItem[] = [
   },
 ];
 
+const VOLUNTEER_EXTRA_NAV: NavItem[] = [
+  {
+    to: "/charter",
+    label: "Charter",
+    icon: <Scale className="h-4 w-4" />,
+  },
+];
+
 const ROLE_LABELS: Record<Role | "public", string> = {
   admin: "Admin",
   organizer: "Organizer",
@@ -178,13 +192,42 @@ const ROLE_LABELS: Record<Role | "public", string> = {
 export function AppShell() {
   const { user, logout } = useAuth();
   const { activeEventId, activeEventTitle, isDefaultEvent } = useActiveEvent();
+  const location = useLocation();
   const navigate = useNavigate();
   const roleKey: Role | "public" = user ? user.role : "public";
   const items = NAV_BY_ROLE[roleKey];
+  const extraMobileNav =
+    roleKey === "organizer"
+      ? ORGANIZER_EXTRA_NAV
+      : roleKey === "volunteer"
+      ? VOLUNTEER_EXTRA_NAV
+      : [];
   const desktopItems =
     roleKey === "organizer"
       ? [...items.slice(0, 4), ...ORGANIZER_EXTRA_NAV, items[4]]
+      : roleKey === "volunteer"
+      ? [...items.slice(0, 4), ...VOLUNTEER_EXTRA_NAV, items[4]]
       : items;
+
+  const isCheckinRoute =
+    location.pathname === "/checkin" ||
+    location.pathname.startsWith("/checkin/");
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  useEffect(() => {
+    if (isCheckinRoute) {
+      setGuideOpen(false);
+      return;
+    }
+    if (user?.role !== "volunteer") return;
+    try {
+      if (localStorage.getItem(ONBOARDING_DISMISSED_KEY) !== "1") {
+        setGuideOpen(true);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [user?.role, isCheckinRoute]);
 
   const handleLogout = async () => {
     await logout();
@@ -245,6 +288,17 @@ export function AppShell() {
           </nav>
 
           <div className="flex shrink-0 items-center gap-2">
+            {!isCheckinRoute && (
+              <button
+                type="button"
+                aria-label="Open quick guide"
+                title="Quick guide"
+                onClick={() => setGuideOpen(true)}
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
             {user ? (
               <button
                 type="button"
@@ -266,13 +320,13 @@ export function AppShell() {
           </div>
         </div>
 
-        {roleKey === "organizer" && (
+        {extraMobileNav.length > 0 && (
           <nav
-            aria-label="More organizer links"
+            aria-label="More links"
             className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 md:hidden"
           >
             <div className="mx-auto flex max-w-5xl items-center gap-2">
-              {ORGANIZER_EXTRA_NAV.map((item) => (
+              {extraMobileNav.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -335,6 +389,13 @@ export function AppShell() {
           ))}
         </div>
       </nav>
+
+      {!isCheckinRoute && (
+        <OnboardingGuideModal
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+        />
+      )}
     </div>
   );
 }
