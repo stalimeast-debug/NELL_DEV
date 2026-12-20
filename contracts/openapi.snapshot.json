@@ -1949,6 +1949,22 @@
         "title": "VolunteerPIIInput",
         "type": "object"
       },
+      "VolunteerSkillsUpdateRequest": {
+        "properties": {
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "title": "VolunteerSkillsUpdateRequest",
+        "type": "object"
+      },
       "VolunteerUpdateRequest": {
         "properties": {
           "availability_raw": {
@@ -5257,6 +5273,29 @@
         ]
       }
     },
+    "/api/v1/skills/catalog": {
+      "get": {
+        "operationId": "get_skills_catalog_api_v1_skills_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Skills Catalog Api V1 Skills Catalog Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Skills Catalog",
+        "tags": [
+          "v3-governance"
+        ]
+      }
+    },
     "/api/v1/staff/me/profile": {
       "patch": {
         "operationId": "update_my_staff_profile_api_v1_staff_me_profile_patch",
@@ -5751,6 +5790,49 @@
         ]
       }
     },
+    "/api/v1/volunteer/me/skills": {
+      "put": {
+        "operationId": "update_my_skills_api_v1_volunteer_me_skills_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolunteerSkillsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update My Skills Api V1 Volunteer Me Skills Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update My Skills",
+        "tags": [
+          "v3-governance"
+        ]
+      }
+    },
     "/api/v1/volunteer/my-schedule": {
       "get": {
         "operationId": "my_schedule_api_v1_volunteer_my_schedule_get",
@@ -6206,6 +6288,22 @@
                 }
               ],
               "title": "Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skill",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Skill"
             }
           }
         ],
