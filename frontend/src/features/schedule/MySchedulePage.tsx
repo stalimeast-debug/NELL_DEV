@@ -19,6 +19,8 @@ import {
   Sparkles,
   Trash2,
   UserRound,
+  Wrench,
+  X,
   XCircle,
 } from "lucide-react";
 import { ApiError } from "../../shared/api/client";
@@ -28,12 +30,14 @@ import {
   dropShift,
   getEvent,
   getMySchedule,
+  getSkillsCatalog,
   getVolunteer,
   getVolunteerDossier,
   listOpenShifts,
   signupForShift,
   updateMyAvailability,
   updateMySocialLinks,
+  updateMySkills,
   withdrawMyApplication,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
@@ -47,6 +51,7 @@ import type {
   MyScheduleShift,
   OpenShiftItem,
   SocialLinks,
+  SkillCatalogItem,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -143,6 +148,22 @@ function readConflictingShiftIds(details: Record<string, unknown>): string[] {
   return Array.isArray(raw) ? raw.map((x) => String(x)) : [];
 }
 
+const MAX_VOLUNTEER_SKILLS = 10;
+
+function normalizeSkillClientKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[șş]/g, "s")
+    .replace(/[țţ]/g, "t")
+    .replace(/[ăâ]/g, "a")
+    .replace(/î/g, "i")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
 export function MySchedulePage() {
   const { clearLocalSession } = useAuth();
   const { activeEventId } = useActiveEvent();
@@ -195,6 +216,14 @@ export function MySchedulePage() {
   const [savingSocial, setSavingSocial] = useState(false);
   const [socialError, setSocialError] = useState<unknown>(null);
 
+  // Self-service volunteer skills (V5 Stretch)
+  const [skillsCatalog, setSkillsCatalog] = useState<SkillCatalogItem[]>([]);
+  const [savedSkills, setSavedSkills] = useState<string[]>([]);
+  const [draftSkills, setDraftSkills] = useState<string[]>([]);
+  const [customSkillInput, setCustomSkillInput] = useState("");
+  const [savingSkills, setSavingSkills] = useState(false);
+  const [skillsError, setSkillsError] = useState<unknown>(null);
+
   // Withdraw application modal
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawConfirmed, setWithdrawConfirmed] = useState(false);
@@ -206,19 +235,24 @@ export function MySchedulePage() {
     else setRefreshing(true);
     if (!silent) setError(null);
     try {
-      const [scheduleRes, openRes, activeEventDetail] = await Promise.all([
+      const [scheduleRes, openRes, activeEventDetail, catalogRes] = await Promise.all([
         getMySchedule(),
         listOpenShifts().catch(() => ({ volunteer_id: "", items: [] })),
         getEvent(activeEventId).catch(() => null),
+        getSkillsCatalog().catch(() => ({ items: [] })),
       ]);
       setData(scheduleRes);
       setOpenShifts(openRes.items);
       setEventEndDate(activeEventDetail?.end_date ?? null);
+      setSkillsCatalog(catalogRes.items);
 
       try {
         const detail = await getVolunteer(scheduleRes.volunteer_id);
         setAvailabilitySlots(detail.availability_slots);
         setAvailabilityStatus(detail.availability_status);
+        const nextSkills = detail.skills ?? [];
+        setSavedSkills(nextSkills);
+        setDraftSkills(nextSkills);
       } catch {
         // Availability preview falls back cleanly if unavailable.
       }
@@ -645,6 +679,103 @@ export function MySchedulePage() {
     }
   };
 
+  const catalogKeys = useMemo(
+    () => new Set(skillsCatalog.map((item) => item.key)),
+    [skillsCatalog]
+  );
+
+  const draftSkillKeys = useMemo(
+    () => new Set(draftSkills.map((label) => normalizeSkillClientKey(label))),
+    [draftSkills]
+  );
+
+  const customDraftSkills = useMemo(
+    () =>
+      draftSkills.filter(
+        (label) => !catalogKeys.has(normalizeSkillClientKey(label))
+      ),
+    [draftSkills, catalogKeys]
+  );
+
+  const skillsDirty = useMemo(() => {
+    if (draftSkills.length !== savedSkills.length) return true;
+    const savedKeys = savedSkills.map((s) => normalizeSkillClientKey(s)).sort();
+    const draftKeys = draftSkills.map((s) => normalizeSkillClientKey(s)).sort();
+    return savedKeys.some((k, idx) => k !== draftKeys[idx]);
+  }, [draftSkills, savedSkills]);
+
+  const togglePresetSkill = (item: SkillCatalogItem) => {
+    setSkillsError(null);
+    setDraftSkills((prev) => {
+      const exists = prev.some(
+        (label) => normalizeSkillClientKey(label) === item.key
+      );
+      if (exists) {
+        return prev.filter(
+          (label) => normalizeSkillClientKey(label) !== item.key
+        );
+      }
+      if (prev.length >= MAX_VOLUNTEER_SKILLS) {
+        setSkillsError(
+          `At most ${MAX_VOLUNTEER_SKILLS} skills are allowed per volunteer.`
+        );
+        return prev;
+      }
+      return [...prev, item.label];
+    });
+  };
+
+  const handleAddCustomSkill = () => {
+    setSkillsError(null);
+    const trimmed = customSkillInput.trim();
+    if (trimmed.length < 2 || trimmed.length > 40) {
+      setSkillsError("Each skill must be between 2 and 40 characters.");
+      return;
+    }
+    const key = normalizeSkillClientKey(trimmed);
+    if (!key) {
+      setSkillsError("Skill must contain at least one letter or digit.");
+      return;
+    }
+    if (draftSkillKeys.has(key)) {
+      setCustomSkillInput("");
+      return;
+    }
+    if (draftSkills.length >= MAX_VOLUNTEER_SKILLS) {
+      setSkillsError(
+        `At most ${MAX_VOLUNTEER_SKILLS} skills are allowed per volunteer.`
+      );
+      return;
+    }
+    const catalogMatch = skillsCatalog.find((item) => item.key === key);
+    setDraftSkills((prev) => [...prev, catalogMatch ? catalogMatch.label : trimmed]);
+    setCustomSkillInput("");
+  };
+
+  const handleRemoveSkill = (labelToRemove: string) => {
+    setSkillsError(null);
+    const targetKey = normalizeSkillClientKey(labelToRemove);
+    setDraftSkills((prev) =>
+      prev.filter((label) => normalizeSkillClientKey(label) !== targetKey)
+    );
+  };
+
+  const handleSaveSkills = async () => {
+    setSkillsError(null);
+    setSavingSkills(true);
+    try {
+      const res = await updateMySkills(draftSkills);
+      setSavedSkills(res.skills);
+      setDraftSkills(res.skills);
+      toast.success("Your skills were updated.");
+    } catch (err) {
+      setSkillsError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSavingSkills(false);
+    }
+  };
+
   const handleWithdraw = async () => {
     if (!withdrawConfirmed) return;
     setWithdrawError(null);
@@ -964,6 +1095,125 @@ export function MySchedulePage() {
                   ))}
                 </div>
               )}
+            </Card>
+
+            {/* Self-Service Skills Card (V5 Stretch) */}
+            <Card padding="md" variant="operate" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wrench
+                    className="h-4 w-4 text-[var(--accent)]"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-sm font-bold text-[var(--text)]">
+                    My Skills
+                  </h2>
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    {draftSkills.length} / {MAX_VOLUNTEER_SKILLS}
+                  </span>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={savingSkills}
+                  disabled={!skillsDirty || savingSkills}
+                  onClick={() => void handleSaveSkills()}
+                >
+                  Save Skills
+                </Button>
+              </div>
+
+              <ErrorBanner
+                error={skillsError}
+                onDismiss={() => setSkillsError(null)}
+              />
+
+              {skillsCatalog.length > 0 && (
+                <div
+                  className="flex flex-wrap gap-2"
+                  role="group"
+                  aria-label="Operational skill presets"
+                >
+                  {skillsCatalog.map((item) => {
+                    const selected = draftSkillKeys.has(item.key);
+                    const disabled =
+                      !selected && draftSkills.length >= MAX_VOLUNTEER_SKILLS;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={disabled || savingSkills}
+                        onClick={() => togglePresetSkill(item)}
+                        className={`min-h-[44px] rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 ${
+                          selected
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                            : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {customDraftSkills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {customDraftSkills.map((label) => (
+                    <span
+                      key={normalizeSkillClientKey(label)}
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] pl-3 pr-1.5 text-xs font-semibold text-[var(--accent-soft-fg)]"
+                    >
+                      <span>{label}</span>
+                      <button
+                        type="button"
+                        disabled={savingSkills}
+                        aria-label={`Remove skill ${label}`}
+                        onClick={() => handleRemoveSkill(label)}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--surface)]"
+                      >
+                        <X className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    id="my-skills-custom"
+                    label="Add custom skill"
+                    value={customSkillInput}
+                    maxLength={40}
+                    disabled={savingSkills}
+                    onChange={(e) => setCustomSkillInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomSkill();
+                      }
+                    }}
+                    placeholder="Add custom skill (2–40 chars)..."
+                  />
+                </div>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  className="min-h-[44px] shrink-0"
+                  disabled={
+                    savingSkills ||
+                    !customSkillInput.trim() ||
+                    draftSkills.length >= MAX_VOLUNTEER_SKILLS
+                  }
+                  leftIcon={<Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                  onClick={handleAddCustomSkill}
+                >
+                  Add
+                </Button>
+              </div>
             </Card>
           </div>
         </div>
