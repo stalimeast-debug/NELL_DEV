@@ -6,8 +6,6 @@ import {
   type FormEvent,
 } from "react";
 import {
-  AlertCircle,
-  CheckCircle2,
   FileJson,
   Plus,
   Save,
@@ -26,6 +24,7 @@ import type {
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input, Select } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
 import { useToast } from "../../shared/ui/ToastProvider";
@@ -591,7 +590,7 @@ export function TrainingEditorModal({
         {schemaDetails && (
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 font-mono text-xs text-[var(--danger)]"
+            className="rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 font-mono text-xs text-[var(--danger-fg)]"
           >
             INVALID_TRAINING_SCHEMA: {schemaDetails}
           </div>
@@ -645,8 +644,8 @@ export function TrainingEditorModal({
             disabled={saving}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
             placeholder="Leave blank to clear."
-            className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
           />
         </div>
 
@@ -680,7 +679,7 @@ export function TrainingEditorModal({
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 placeholder="What will volunteers learn?"
-                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
               />
             </div>
 
@@ -706,7 +705,7 @@ export function TrainingEditorModal({
               {cards.map((card, idx) => (
                 <Card key={`card-edit-${idx}`} padding="sm" subtle className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                    <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                       Card {idx + 1}
                     </span>
                     <Button
@@ -753,7 +752,7 @@ export function TrainingEditorModal({
                           )
                         )
                       }
-                      className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+                      className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
                     />
                   </div>
                   <Input
@@ -798,7 +797,7 @@ export function TrainingEditorModal({
               {quiz.map((q, qIdx) => (
                 <Card key={`quiz-edit-${qIdx}`} padding="sm" subtle className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                    <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                       Question {qIdx + 1}
                     </span>
                     <Button
@@ -983,23 +982,32 @@ export function TrainingEditorModal({
                 value={jsonInput}
                 onChange={(e) => setJsonInput(e.target.value)}
                 placeholder='{ "schema_version": 1, "summary": "...", "cards": [...] }'
-                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 font-mono text-xs leading-relaxed text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
               />
             </div>
 
             {jsonInput.trim() && (
-              <Card
-                padding="sm"
-                accent={jsonPreview.errors.length === 0 ? "success" : "danger"}
-                className="space-y-2"
-              >
+              <div className="space-y-2">
                 {jsonPreview.errors.length === 0 && jsonPreview.content ? (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--success)]">
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        <span>Valid schema_version: 1 preview</span>
+                  <InlineAlert tone="ok" title="Valid schema_version: 1 preview">
+                    <div className="space-y-2">
+                      <p>{jsonPreview.content.summary}</p>
+                      <p className="font-medium text-[var(--text)]">
+                        {jsonPreview.content.cards.length} card
+                        {jsonPreview.content.cards.length === 1 ? "" : "s"} ·{" "}
+                        {jsonPreview.content.quiz?.length ?? 0} quiz question
+                        {(jsonPreview.content.quiz?.length ?? 0) === 1 ? "" : "s"}
                       </p>
+                      <ul className="list-disc pl-5 text-xs">
+                        {jsonPreview.content.cards.slice(0, 6).map((c, idx) => (
+                          <li key={idx}>{c.title}</li>
+                        ))}
+                        {jsonPreview.content.cards.length > 6 && (
+                          <li>
+                            …and {jsonPreview.content.cards.length - 6} more card(s)
+                          </li>
+                        )}
+                      </ul>
                       <Button
                         variant="secondary"
                         size="sm"
@@ -1008,40 +1016,17 @@ export function TrainingEditorModal({
                         Apply to Form
                       </Button>
                     </div>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {jsonPreview.content.summary}
-                    </p>
-                    <p className="text-xs font-medium text-[var(--text)]">
-                      {jsonPreview.content.cards.length} card
-                      {jsonPreview.content.cards.length === 1 ? "" : "s"} ·{" "}
-                      {jsonPreview.content.quiz?.length ?? 0} quiz question
-                      {(jsonPreview.content.quiz?.length ?? 0) === 1 ? "" : "s"}
-                    </p>
-                    <ul className="list-disc pl-5 text-xs text-[var(--text-muted)]">
-                      {jsonPreview.content.cards.slice(0, 6).map((c, idx) => (
-                        <li key={idx}>{c.title}</li>
-                      ))}
-                      {jsonPreview.content.cards.length > 6 && (
-                        <li>
-                          …and {jsonPreview.content.cards.length - 6} more card(s)
-                        </li>
-                      )}
-                    </ul>
-                  </>
+                  </InlineAlert>
                 ) : (
-                  <div className="space-y-1">
-                    <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--danger)]">
-                      <AlertCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>Schema validation errors</span>
-                    </p>
-                    <ul className="list-disc space-y-0.5 pl-5 text-xs text-[var(--danger)]">
+                  <InlineAlert tone="danger" title="Schema validation errors">
+                    <ul className="list-disc space-y-0.5 pl-5 text-xs">
                       {jsonPreview.errors.map((msg, idx) => (
                         <li key={idx}>{msg}</li>
                       ))}
                     </ul>
-                  </div>
+                  </InlineAlert>
                 )}
-              </Card>
+              </div>
             )}
           </div>
         )}

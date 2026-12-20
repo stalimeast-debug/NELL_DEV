@@ -23,7 +23,9 @@ import { Card } from "../../shared/ui/Card";
 import { ErrorBanner } from "../../shared/ui/ErrorBanner";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
 
 const TIER_LABELS: Record<ExperienceTier, string> = {
@@ -32,13 +34,10 @@ const TIER_LABELS: Record<ExperienceTier, string> = {
   mentor: "Mentor",
 };
 
-const TIER_STYLES: Record<ExperienceTier, string> = {
-  newcomer:
-    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
-  active:
-    "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info)]",
-  mentor:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+const TIER_TONES: Record<ExperienceTier, "neutral" | "info" | "ok"> = {
+  newcomer: "neutral",
+  active: "info",
+  mentor: "ok",
 };
 
 function formatDate(iso: string): string {
@@ -94,7 +93,7 @@ export function DossierPage() {
     dossier?.scope === "organizer" ? dossier.organizer_event_context : undefined;
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title={dossier ? dossier.display_name : "Volunteer Dossier"}
         subtitle={
@@ -153,7 +152,7 @@ export function DossierPage() {
                   <h2 className="truncate text-lg font-bold text-[var(--text)]">
                     {dossier.display_name}
                   </h2>
-                  <p className="font-mono text-xs text-[var(--text-subtle)]">
+                  <p className="font-mono text-xs text-[var(--text-muted)]">
                     {dossier.volunteer_id}
                     {dossier.account_id ? " · Linked account" : " · Guest entry"}
                   </p>
@@ -161,20 +160,20 @@ export function DossierPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${TIER_STYLES[dossier.experience_tier]}`}
+                <StatusBadge
+                  tone={TIER_TONES[dossier.experience_tier]}
+                  icon={<Award className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />}
                 >
-                  <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{TIER_LABELS[dossier.experience_tier]}</span>
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-muted)]">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    {dossier.scope === "organizer"
-                      ? "Organizer Event View"
-                      : "Peer View"}
-                  </span>
-                </span>
+                  {TIER_LABELS[dossier.experience_tier]}
+                </StatusBadge>
+                <StatusBadge
+                  tone="neutral"
+                  icon={<ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />}
+                >
+                  {dossier.scope === "organizer"
+                    ? "Organizer Event View"
+                    : "Peer View"}
+                </StatusBadge>
               </div>
             </div>
 
@@ -257,7 +256,7 @@ export function DossierPage() {
 
           {/* Strictly gated organizer-only event context */}
           {orgContext && (
-            <Card padding="md" accent="info" className="space-y-4">
+            <Card padding="md" variant="operate" className="space-y-4">
               <div>
                 <h2 className="text-base font-bold text-[var(--text)]">
                   Organizer Event Context ({orgContext.event_id})
@@ -279,7 +278,7 @@ export function DossierPage() {
 
               {orgContext.pii && (
                 <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] p-3.5 text-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--info)]">
+                  <p className="text-xs font-semibold text-[var(--info-fg)]">
                     Contact information (Organizer only)
                   </p>
                   <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -318,7 +317,7 @@ export function DossierPage() {
               )}
 
               <div className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+                <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                   Event notes
                 </h3>
                 {orgContext.notes.length === 0 ? (
@@ -335,7 +334,7 @@ export function DossierPage() {
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+                <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                   Shifts in this event ({orgContext.shifts_in_event.length})
                 </h3>
                 {orgContext.shifts_in_event.length === 0 ? (
@@ -374,6 +373,6 @@ export function DossierPage() {
           )}
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

@@ -28,7 +28,9 @@ import type {
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LoadingState } from "../../shared/ui/LoadingState";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { TrainingEditorModal } from "./TrainingEditorModal";
@@ -42,13 +44,13 @@ const STATUS_LABELS: Record<TrainingStatus, string> = {
 
 const STATUS_STYLES: Record<TrainingStatus, string> = {
   draft:
-    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-fg)]",
   pending_approval:
-    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]",
   published:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]",
   rejected:
-    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]",
 };
 
 function renderInline(text: string): ReactNode[] {
@@ -303,7 +305,7 @@ export function TrainingPlayerPage() {
     cards.length > 0 ? Math.round(((cardIndex + 1) / cards.length) * 100) : 0;
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title={training ? training.title : "Training Module"}
         subtitle={training?.description ?? undefined}
@@ -357,30 +359,28 @@ export function TrainingPlayerPage() {
               {training.completion_count === 1 ? "" : "s"}
             </span>
             {training.caller_completed && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 font-semibold text-[var(--success)]">
-                <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 font-semibold text-[var(--success-fg)]">
+                <CheckCircle2 className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                 Completed
               </span>
             )}
             {training.caller_show_badge && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 font-semibold text-[var(--info)]">
-                <Award className="h-3 w-3" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2.5 py-0.5 font-semibold text-[var(--info-fg)]">
+                <Award className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                 Badge visible
               </span>
             )}
           </div>
 
           {training.review_note && training.status === "rejected" && (
-            <Card padding="sm" accent="danger">
-              <p className="text-sm text-[var(--danger)]">
-                <strong>Rejection note:</strong> {training.review_note}
-              </p>
-            </Card>
+            <InlineAlert tone="danger" title="Rejection note">
+              {training.review_note}
+            </InlineAlert>
           )}
 
           {/* Admin pre-moderation panel */}
           {isAdmin && training.status === "pending_approval" && (
-            <Card padding="md" accent="warning" className="space-y-3">
+            <Card padding="md" variant="operate" className="space-y-3">
               <div>
                 <h2 className="text-base font-bold text-[var(--text)]">
                   Admin Moderation Review
@@ -397,7 +397,7 @@ export function TrainingPlayerPage() {
                 disabled={reviewing !== null}
                 onChange={(e) => setReviewNote(e.target.value)}
                 placeholder="Optional review note..."
-                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+                className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
               />
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -405,7 +405,7 @@ export function TrainingPlayerPage() {
                   loading={reviewing === "published"}
                   disabled={reviewing !== null}
                   leftIcon={
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   }
                   onClick={() => void handleReview("published")}
                 >
@@ -415,7 +415,7 @@ export function TrainingPlayerPage() {
                   variant="danger"
                   loading={reviewing === "rejected"}
                   disabled={reviewing !== null}
-                  leftIcon={<XCircle className="h-4 w-4" aria-hidden="true" />}
+                  leftIcon={<XCircle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                   onClick={() => void handleReview("rejected")}
                 >
                   Reject
@@ -426,7 +426,7 @@ export function TrainingPlayerPage() {
 
           {/* Summary callout */}
           <Card padding="md" subtle>
-            <p className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">
               Overview
             </p>
             <p className="mt-1 text-sm text-[var(--text)]">
@@ -436,10 +436,10 @@ export function TrainingPlayerPage() {
 
           {/* Step-by-step card reader */}
           {currentCard && (
-            <Card padding="lg" className="space-y-4">
+            <Card padding="lg" variant="operate" className="space-y-4">
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-[var(--text-subtle)]">
-                  <span className="font-semibold uppercase tracking-wide">
+                <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-[var(--text-muted)]">
+                  <span className="font-semibold">
                     Card {cardIndex + 1} of {cards.length}
                   </span>
                   <span>{progressPct}%</span>
@@ -509,7 +509,7 @@ export function TrainingPlayerPage() {
                   </p>
                 </div>
                 {quizSubmitted && (
-                  <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-3 py-1 text-xs font-semibold tabular-nums text-[var(--success)]">
+                  <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-3 py-1 text-xs font-semibold tabular-nums text-[var(--success-fg)]">
                     Score: {localQuizScore} / {quiz.length}
                   </span>
                 )}
@@ -535,10 +535,10 @@ export function TrainingPlayerPage() {
                           if (quizSubmitted) {
                             if (isCorrect) {
                               style =
-                                "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]";
+                                "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]";
                             } else if (isSelected && !isCorrect) {
                               style =
-                                "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]";
+                                "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]";
                             }
                           } else if (isSelected) {
                             style =
@@ -590,10 +590,11 @@ export function TrainingPlayerPage() {
 
           {/* Anonymous voluntary completion & badge opt-in */}
           {isVolunteer && training.status === "published" && (
-            <Card padding="md" accent="success" className="space-y-4">
+            <Card padding="md" variant="operate" className="space-y-4">
               <div className="flex items-start gap-2.5">
                 <ShieldCheck
-                  className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success)]"
+                  className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success-fg)]"
+                  strokeWidth={1.75}
                   aria-hidden="true"
                 />
                 <div className="min-w-0 space-y-1 text-sm">
@@ -674,6 +675,6 @@ export function TrainingPlayerPage() {
           setCardIndex(0);
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
