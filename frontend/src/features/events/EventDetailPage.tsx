@@ -23,6 +23,11 @@ import {
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
 import { useActiveEvent } from "../../shared/auth/EventContext";
+import {
+  DEFAULT_EVENT_COVER_URL,
+  formatCategoryLabel,
+  resolveEventCoverUrl,
+} from "../../shared/constants/categories";
 import type { EventDetail, EventStatus } from "../../shared/types/api";
 import {
   Button,
@@ -96,11 +101,11 @@ export function EventDetailPage() {
   );
   const [deleting, setDeleting] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
-  const [coverBroken, setCoverBroken] = useState(false);
+  const [coverStage, setCoverStage] = useState<"primary" | "fallback" | "broken">("primary");
 
   useEffect(() => {
-    setCoverBroken(false);
-  }, [event?.cover_image_url]);
+    setCoverStage("primary");
+  }, [event?.cover_image_url, event?.category]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -274,7 +279,7 @@ export function EventDetailPage() {
             </h1>
             <p className="text-sm text-[var(--hero-muted)]">
               <span className="font-mono">{event.id}</span>
-              {event.category ? ` · ${event.category}` : ""}
+              {event.category ? ` · ${formatCategoryLabel(event.category)}` : ""}
             </p>
           </div>
 
@@ -339,16 +344,36 @@ export function EventDetailPage() {
       </WinterGarlandHero>
 
       <PageContainer className="mt-6 space-y-6">
-        {event.cover_image_url && !coverBroken && (
-          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]">
-            <img
-              src={event.cover_image_url}
-              alt={`${event.title} cover`}
-              className="aspect-[16/9] max-h-[380px] w-full object-cover"
-              onError={() => setCoverBroken(true)}
-            />
-          </div>
-        )}
+        {(() => {
+          const primaryCoverUrl = resolveEventCoverUrl(
+            event.cover_image_url,
+            event.category
+          );
+          const resolvedSrc =
+            coverStage === "primary"
+              ? primaryCoverUrl
+              : coverStage === "fallback"
+              ? DEFAULT_EVENT_COVER_URL
+              : "";
+          if (!resolvedSrc) return null;
+          return (
+            <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+              <img
+                src={resolvedSrc}
+                alt={`${event.title} cover`}
+                className="aspect-[16/9] max-h-[380px] w-full object-cover"
+                onError={() =>
+                  setCoverStage((prev) =>
+                    prev === "primary" &&
+                    primaryCoverUrl !== DEFAULT_EVENT_COVER_URL
+                      ? "fallback"
+                      : "broken"
+                  )
+                }
+              />
+            </div>
+          );
+        })()}
 
         <ErrorBanner
           error={error}
