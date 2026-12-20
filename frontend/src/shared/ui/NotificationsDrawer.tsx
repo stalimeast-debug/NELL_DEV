@@ -98,6 +98,7 @@ export function NotificationsDrawer({
   const { activeEventId, activeEventTitle } = useActiveEvent();
   const toast = useToast();
   const isOrganizer = user?.role === "organizer";
+  const canAccessNotifications = Boolean(user && user.role !== "admin");
 
   const [tab, setTab] = useState<DrawerTab>("notifications");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -121,7 +122,7 @@ export function NotificationsDrawer({
 
   const fetchNotifications = useCallback(
     async (silent = false) => {
-      if (!user) return;
+      if (!canAccessNotifications) return;
       if (!silent) setLoadingNotifs(true);
       try {
         const res = await listNotifications({
@@ -139,7 +140,7 @@ export function NotificationsDrawer({
         setLoadingNotifs(false);
       }
     },
-    [user, categoryFilter, activeEventOnly, activeEventId]
+    [canAccessNotifications, categoryFilter, activeEventOnly, activeEventId]
   );
 
   const fetchEventLog = useCallback(
@@ -163,7 +164,7 @@ export function NotificationsDrawer({
   );
 
   useEffect(() => {
-    if (!user) {
+    if (!canAccessNotifications) {
       setNotifications([]);
       setUnreadCount(0);
       setEventLog([]);
@@ -171,11 +172,11 @@ export function NotificationsDrawer({
       return;
     }
     void fetchNotifications(true);
-  }, [user, fetchNotifications]);
+  }, [canAccessNotifications, fetchNotifications]);
 
-  // Single global 20-second visibility-aware polling loop when authenticated.
+  // Single global 20-second visibility-aware polling loop for roles with access.
   useEffect(() => {
-    if (!user) return;
+    if (!canAccessNotifications) return;
     const intervalId = window.setInterval(() => {
       if (!document.hidden) {
         void fetchNotifications(true);
@@ -193,15 +194,15 @@ export function NotificationsDrawer({
       window.clearInterval(intervalId);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [user, fetchNotifications]);
+  }, [canAccessNotifications, fetchNotifications]);
 
   useEffect(() => {
-    if (!open || !user) return;
+    if (!open || !canAccessNotifications) return;
     void fetchNotifications(false);
     if (isOrganizer && tab === "event_log") {
       void fetchEventLog(false);
     }
-  }, [open, user, tab, isOrganizer, fetchNotifications, fetchEventLog]);
+  }, [open, canAccessNotifications, tab, isOrganizer, fetchNotifications, fetchEventLog]);
 
   const handleMarkRead = async (item: NotificationItem) => {
     if (item.is_read) return;
@@ -246,12 +247,14 @@ export function NotificationsDrawer({
       subtitle={
         !user
           ? "Sign in to receive shift updates"
+          : !canAccessNotifications
+          ? "Scoped to event staff and volunteers"
           : unreadCount > 0
           ? `${unreadCount} unread update${unreadCount === 1 ? "" : "s"}`
           : "You are all caught up."
       }
       headerAction={
-        user && tab === "notifications" && unreadCount > 0 ? (
+        canAccessNotifications && tab === "notifications" && unreadCount > 0 ? (
           <Button
             variant="ghost"
             size="sm"
@@ -281,6 +284,21 @@ export function NotificationsDrawer({
           </p>
           <p className="max-w-xs text-sm text-[var(--text-muted)]">
             Shift confirmations, swaps, and staffing alerts are shown here once you sign in.
+          </p>
+        </div>
+      ) : !canAccessNotifications ? (
+        <div className="flex flex-col items-center gap-3 py-8 text-center">
+          <span
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--text-muted)]"
+            aria-hidden="true"
+          >
+            <Bell className="h-5 w-5" strokeWidth={1.75} />
+          </span>
+          <p className="text-base font-semibold text-[var(--text)]">
+            No event shift alerts for Admin
+          </p>
+          <p className="max-w-xs text-sm text-[var(--text-muted)]">
+            Live shift notifications are scoped to Organizer, Coordinator, and Volunteer accounts.
           </p>
         </div>
       ) : (
