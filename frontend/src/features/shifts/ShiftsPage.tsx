@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ClipboardList, Sparkles } from "lucide-react";
+import {
+  AlertTriangle,
+  BellRing,
+  ClipboardList,
+  Copy,
+  Mail,
+  Sparkles,
+} from "lucide-react";
 import {
   autoAssign,
   listShifts,
+  sendShiftReminders,
   unassignVolunteer,
 } from "../../shared/api/endpoints";
 import type {
   Assignment,
   AutoAssignResult,
   DayCode,
+  ReminderKind,
+  ShiftReminderResponse,
   ShiftsResponse,
   ShiftWithAssignments,
 } from "../../shared/types/api";
@@ -55,6 +65,16 @@ export function ShiftsPage() {
   const [pickerShiftId, setPickerShiftId] = useState<string | null>(null);
   const [swapTarget, setSwapTarget] = useState<QuickSwapTarget | null>(null);
   const [removingKey, setRemovingKey] = useState<string | null>(null);
+
+  // Reminder modal
+  const [reminderShift, setReminderShift] =
+    useState<ShiftWithAssignments | null>(null);
+  const [reminderKind, setReminderKind] =
+    useState<ReminderKind>("confirmation_72h");
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const [reminderError, setReminderError] = useState<unknown>(null);
+  const [reminderResult, setReminderResult] =
+    useState<ShiftReminderResponse | null>(null);
 
   const loadFilterOptions = useCallback(async () => {
     try {
@@ -121,6 +141,58 @@ export function ShiftsPage() {
       toast.error(extractErrorMessage(err));
     } finally {
       setRunningAuto(false);
+    }
+  };
+
+  const openReminderModal = (shift: ShiftWithAssignments) => {
+    setReminderShift(shift);
+    setReminderKind("confirmation_72h");
+    setReminderError(null);
+    setReminderResult(null);
+  };
+
+  const handleSendReminder = async () => {
+    if (!reminderShift) return;
+    setReminderError(null);
+    setSendingReminder(true);
+    try {
+      const res = await sendShiftReminders(reminderShift.id, {
+        kind: reminderKind,
+      });
+      setReminderResult(res);
+      toast.success(
+        `Sent ${res.sent_count} in-app reminder${res.sent_count === 1 ? "" : "s"} for ${res.shift_id}.`
+      );
+    } catch (err) {
+      setReminderError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
+  const handleCopyDigest = async () => {
+    if (!reminderResult) return;
+    const { subject, body } = reminderResult.mailto_digest;
+    const text = `Subject: ${subject}\n\n${body}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Reminder digest copied to clipboard.");
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand("copy");
+        toast.success("Reminder digest copied to clipboard.");
+      } catch {
+        toast.error("Could not copy automatically. Select and copy the text.");
+      } finally {
+        document.body.removeChild(textarea);
+      }
     }
   };
 
@@ -449,6 +521,7 @@ export function ShiftsPage() {
                     onSwapVolunteer={(s, a) =>
                       setSwapTarget({ shift: s, assignment: a })
                     }
+                    onSendReminder={openReminderModal}
                   />
                 ))}
               </div>
@@ -530,6 +603,142 @@ export function ShiftsPage() {
         onClose={() => setSwapTarget(null)}
         onSwapped={() => loadShifts(true)}
       />
+
+      {/* 72h Confirmation / 24h Reminder Modal */}
+      <Modal
+        open={reminderShift !== null}
+        onClose={() => {
+          if (!sendingReminder) setReminderShift(null);
+        }}
+        title={
+          reminderShift
+            ? `Send Reminder · ${reminderShift.id}`
+            : "Send Reminder"
+        }
+        subtitle={
+          reminderShift
+            ? `${reminderShift.post_name} (${reminderShift.day_label} ${reminderShift.start_time}–${reminderShift.end_time})`
+            : undefined
+        }
+        maxWidthClass="md:max-w-lg"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              disabled={sendingReminder}
+              onClick={() => setReminderShift(null)}
+            >
+              Close
+            </Button>
+            {!reminderResult && (
+              <Button
+                variant="primary"
+                loading={sendingReminder}
+                leftIcon={<BellRing className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => void handleSendReminder()}
+              >
+                Send Reminders
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <ErrorBanner
+            error={reminderError}
+            onDismiss={() => setReminderError(null)}
+          />
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={sendingReminder}
+              aria-pressed={reminderKind === "confirmation_72h"}
+              onClick={() => {
+                setReminderKind("confirmation_72h");
+                setReminderResult(null);
+              }}
+              className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 py-2 text-left text-sm transition-colors ${
+                reminderKind === "confirmation_72h"
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+              }`}
+            >
+              <p className="font-semibold">72h Confirmation</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Ask volunteers to confirm attendance
+              </p>
+            </button>
+            <button
+              type="button"
+              disabled={sendingReminder}
+              aria-pressed={reminderKind === "reminder_24h"}
+              onClick={() => {
+                setReminderKind("reminder_24h");
+                setReminderResult(null);
+              }}
+              className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 py-2 text-left text-sm transition-colors ${
+                reminderKind === "reminder_24h"
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+              }`}
+            >
+              <p className="font-semibold">24h Reminder</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                Send final day-before shift reminder
+              </p>
+            </button>
+          </div>
+
+          {reminderResult && (
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--success-border)] bg-[var(--success-bg)] p-3.5 text-sm">
+              <p className="font-semibold text-[var(--success)]">
+                Sent {reminderResult.sent_count} in-app reminder
+                {reminderResult.sent_count === 1 ? "" : "s"} (
+                {reminderResult.mailto_digest.recipients_count} recipient
+                {reminderResult.mailto_digest.recipients_count === 1 ? "" : "s"}
+                ).
+              </p>
+              <p className="text-xs text-[var(--text-muted)]">
+                This mail digest contains zero volunteer email addresses or
+                personal contact details. Paste it into your mail client and add
+                recipients using BCC if needed.
+              </p>
+
+              <div className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
+                <p className="font-semibold text-[var(--text)]">
+                  Subject: {reminderResult.mailto_digest.subject}
+                </p>
+                <pre className="whitespace-pre-wrap break-words font-sans text-[var(--text-muted)]">
+                  {reminderResult.mailto_digest.body}
+                </pre>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Copy className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => void handleCopyDigest()}
+                >
+                  Copy Text
+                </Button>
+                <a
+                  href={`mailto:?subject=${encodeURIComponent(
+                    reminderResult.mailto_digest.subject
+                  )}&body=${encodeURIComponent(
+                    reminderResult.mailto_digest.body
+                  )}`}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--accent)] bg-[var(--accent)] px-3.5 text-sm font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  <Mail className="h-4 w-4" aria-hidden="true" />
+                  <span>Open Mail Client</span>
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -45,6 +45,9 @@ from app.v3_events.auth_compat import (
 )
 from app.v3_events.service import V3EventsService
 from app.v3_events.store import V3EventsStore
+# V3 W2 Governance
+from app.v3_governance.service import V3GovernanceService
+from app.v3_governance.store import V3GovernanceStore
 # V3 W2 Trainings & Reminders
 from app.v3_trainings.service import V3TrainingsService
 from app.v3_trainings.store import V3TrainingsStore
@@ -94,6 +97,9 @@ _m2_live_service = M2LiveService(_m2_live_store, _scheduler)
 # V3 Events
 _v3_events_store = V3EventsStore(_repo)
 _v3_events_service = V3EventsService(_v3_events_store)
+# V3 W2 Governance
+_v3_governance_store = V3GovernanceStore(_repo)
+_v3_governance_service = V3GovernanceService(_v3_governance_store)
 # V3 W2 Trainings & Reminders
 _v3_trainings_service = V3TrainingsService(_v3_trainings_store, _m2_live_store)
 
@@ -153,6 +159,11 @@ def get_v3_events_store() -> V3EventsStore:
 
 def get_v3_events_service() -> V3EventsService:
     return _v3_events_service
+
+
+# V3 W2 Governance
+def get_v3_governance_service() -> V3GovernanceService:
+    return _v3_governance_service
 
 
 # V3 W2 Trainings & Reminders
