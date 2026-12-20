@@ -234,7 +234,7 @@ export function EventsCatalogPage() {
       <WinterGarlandHero fullBleed>
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(260px,0.75fr)] lg:items-center">
           <div className="max-w-2xl space-y-5">
-            <h1 className="font-display text-[var(--text-display)] font-semibold leading-[var(--leading-display)] tracking-[var(--tracking-display)] text-[var(--hero-fg)]">
+            <h1 className="font-display text-[length:var(--text-display)] font-semibold leading-[var(--leading-display)] tracking-[var(--tracking-display)] text-[var(--hero-fg)]">
               Find a winter shift where you belong
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-[var(--hero-muted)] sm:text-lg">

@@ -140,7 +140,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -170,7 +170,7 @@
 }
 
 .animate-ui-in {
-  animation: ui-fade-up 200ms var(--ease-out) both;
+  animation: ui-fade-up 200ms var(--ease-out) backwards;
 }
 
 .animate-mascot-float {

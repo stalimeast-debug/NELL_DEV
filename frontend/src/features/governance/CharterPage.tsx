@@ -276,7 +276,7 @@ export function CharterPage() {
     <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <div className="flex flex-col gap-3 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0 space-y-1.5">
-          <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
+          <h1 className="font-display text-[length:var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
             Platform Charter
           </h1>
           <p className="text-sm text-[var(--text-muted)] sm:text-base">
