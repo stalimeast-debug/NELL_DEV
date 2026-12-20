@@ -263,3 +263,14 @@ backend/app/
 - Идемпотентная миграция `ALTER TABLE events ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''` в `V3EventsStore._init_schema()`.
 - Разрешение директории загрузок (`V3EventsStore.resolve_uploads_dir()`): `<db_dir>/uploads/events/` для файловой SQLite БД (игнорируется через `.gitignore`: `backend/data/uploads/`), либо изолированная временная папка (`tempfile.mkdtemp(prefix="nell_uploads_")`) при `db_path == ":memory:"`.
 - Ошибка `InvalidInputError` (`400 INVALID_INPUT`) в `backend/app/v3_events/service.py` (наследник `DomainError`) для пустых/неподдерживаемых/>2MB файлов обложек.
+
+---
+
+## 7. V5 Stretch: Social Media Links (`feat/v5-social-links`, branch-local)
+
+- **Общий валидатор:** `backend/app/v3_maps_profiles/social_links.py` (pure Python stdlib: `json`, `urllib.parse`, `typing`) — константы `ALLOWED_SOCIAL_KEYS` (`website`, `instagram`, `facebook`, `linkedin`, `telegram`), `MAX_SOCIAL_URL_LEN = 300`, функции `validate_social_links(...)` и `parse_social_links_json(...)`.
+- **Схема SQLite (аддитивно, без правок `StoragePort`/`SQLiteRepository`):**
+  - `events.social_links_json TEXT NOT NULL DEFAULT '{}'` (идемпотентная миграция в `V3EventsStore._init_schema()`).
+  - `accounts.social_links_json TEXT NOT NULL DEFAULT '{}'` (идемпотентная миграция в `V3AccountsStore._init_schema()` и защитная проверка в `V3MapsProfilesStore._init_schema()`).
+  - Новая таблица `volunteer_social_links(volunteer_id TEXT PRIMARY KEY, social_links_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)` в `V3GovernanceStore._init_schema()`.
+- **Правила доступа:** `GET /api/v1/staff/{account_id}/profile` и `PATCH /api/v1/staff/me/profile` расширены на `role IN ('admin', 'organizer', 'coordinator')` (волонтёры строго исключены); `PUT /api/v1/volunteer/me/social-links` доступен только `volunteer`; `get_volunteer_dossier` добавляет ключ `social_links` только для `self`, `organizer` и `admin`, полностью опуская его для `peer` и `coordinator`.

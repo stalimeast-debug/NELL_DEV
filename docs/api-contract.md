@@ -486,3 +486,16 @@ Constraints: `cards` has `1..30` items; optional `quiz` has `0..20` items, `opti
 - Canonical `EmailOutboxItem`: `{ id: int, event_id: string | null, recipient_email: string, recipient_name: string, category: string, subject: string, body: string, status: "outbox" | "queued" | "sent" | "failed", error_message: string | null, created_at: string, sent_at: string | null }`.
 - `GET /api/v1/admin/email-outbox` (`admin`, `200`): optional query params `status?: string`, `category?: string`, `event_id?: string`, `limit?: int = 50` (`1..200`). Returns `{ total: int, items: EmailOutboxItem[] }`. Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`.
 - `POST /api/v1/admin/email-outbox/{email_id}/resend` (`admin`, `200`): retries delivery (`outbox` updates timestamp; `smtp` executes stdlib SMTP attempt and returns `sent` or `failed` without throwing 500). Returns `EmailOutboxItem`. Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+
+### V5 Stretch — Social Media Links (`feat/v5-social-links`, branch-local)
+
+Allowlisted keys: `"website" | "instagram" | "facebook" | "linkedin" | "telegram"`. Every non-empty value must be a valid `https://` URL with a non-empty hostname, no whitespace/control chars, and length `<= 300` (`422 VALIDATION_ERROR` otherwise; empty string / `null` clears a key).
+
+- **Events (`social_links`):** `EventCreateRequest`, `EventUpdateRequest`, `EventSummary`, and `EventDetail` support `social_links?: Record<SocialLinkKey, string | null>` (public non-PII, excluded from `missing_fields`).
+- **Accounts (`social_links`):** `AccountCreateRequest`, `AccountUpdateRequest`, and `PlatformAccount` support `social_links` across all roles (`admin`, `organizer`, `coordinator`, `volunteer`).
+- **Staff & Admin Profiles (`social_links`):**
+  - `GET /api/v1/staff/{account_id}/profile` (Public, `200`): now serves `admin`, `organizer`, and `coordinator` accounts and includes `social_links: Record<SocialLinkKey, string>`. Volunteer and unknown IDs continue returning `404 ACCOUNT_NOT_FOUND`.
+  - `PATCH /api/v1/staff/me/profile` (`admin`, `organizer`, `coordinator`, `200`): expanded role guard to include `admin`; accepts optional `social_links`. Returns `403 FORBIDDEN` for `volunteer`.
+- **Private Volunteer Social Links:**
+  - `PUT /api/v1/volunteer/me/social-links` (`volunteer`, `200`): body `{ social_links: Record<SocialLinkKey, string | null> }`. Resolves caller's volunteer row in the active event (`404 VOLUNTEER_NOT_FOUND` if missing), persists transactionally, and returns `{ volunteer_id: string, social_links: Record<SocialLinkKey, string> }`. Errors: `403 FORBIDDEN` (non-volunteer), `404 VOLUNTEER_NOT_FOUND`, `422 VALIDATION_ERROR`.
+  - `GET /api/v1/volunteers/{volunteer_id}/dossier`: includes `"social_links": Record<SocialLinkKey, string>` **strictly** for `self`, assigned `organizer`, and `admin`. Strictly **omits** the `"social_links"` key for `peer` volunteers and `coordinator`. Never exposed on `/api/v1/public/schedule`, coordinator `/api/v1/volunteers`, `/api/v1/shifts`, or `/api/v1/staff/{account_id}/profile`.
