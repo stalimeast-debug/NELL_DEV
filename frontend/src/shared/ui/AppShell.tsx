@@ -30,6 +30,7 @@ import { useAuth } from "../auth/AuthContext";
 import { useActiveEvent } from "../auth/EventContext";
 import type { Role } from "../types/api";
 import { AlmanacMark } from "./AlmanacMark";
+import { CookieNotice } from "./CookieNotice";
 import { NotificationsDrawer } from "./NotificationsDrawer";
 import {
   ONBOARDING_DISMISSED_KEY,
@@ -208,6 +209,7 @@ export function AppShell() {
     location.pathname.startsWith("/checkin/");
   const [guideOpen, setGuideOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [storageDetailsOpen, setStorageDetailsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [demoEnabled, setDemoEnabled] = useState(false);
 
@@ -231,6 +233,7 @@ export function AppShell() {
   useEffect(() => {
     if (isCheckinRoute) {
       setGuideOpen(false);
+      setStorageDetailsOpen(false);
       return;
     }
     if (user?.role !== "volunteer") return;
@@ -428,6 +431,13 @@ export function AppShell() {
                   Complaints
                 </Link>
               )}
+              <button
+                type="button"
+                onClick={() => setStorageDetailsOpen(true)}
+                className="inline-flex min-h-[44px] items-center hover:text-[var(--text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] rounded-[var(--radius-xs)] sm:min-h-[36px]"
+              >
+                Cookies &amp; Storage
+              </button>
             </div>
             <button
               type="button"
@@ -502,10 +512,17 @@ export function AppShell() {
       />
 
       {!isCheckinRoute && (
-        <OnboardingGuideModal
-          open={guideOpen}
-          onClose={() => setGuideOpen(false)}
-        />
+        <>
+          <CookieNotice
+            detailsOpen={storageDetailsOpen}
+            onOpenDetails={() => setStorageDetailsOpen(true)}
+            onCloseDetails={() => setStorageDetailsOpen(false)}
+          />
+          <OnboardingGuideModal
+            open={guideOpen}
+            onClose={() => setGuideOpen(false)}
+          />
+        </>
       )}
     </div>
   );
