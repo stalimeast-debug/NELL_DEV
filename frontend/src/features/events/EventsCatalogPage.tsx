@@ -93,6 +93,8 @@ export function EventsCatalogPage() {
   const [location, setLocation] = useState("");
   const [day, setDay] = useState<DayCode | "">("");
   const [category, setCategory] = useState("");
+  const [post, setPost] = useState("");
+  const [debouncedPost, setDebouncedPost] = useState("");
   const [beginnerOnly, setBeginnerOnly] = useState(false);
   const [statusFilter, setStatusFilter] = useState<EventStatus | "">("");
 
@@ -106,6 +108,13 @@ export function EventsCatalogPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedPost(post.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [post]);
+
   const load = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
@@ -118,6 +127,7 @@ export function EventsCatalogPage() {
           location: location.trim() || undefined,
           day: day || undefined,
           category: category.trim() || undefined,
+          post: debouncedPost || undefined,
           beginner_friendly: beginnerOnly ? true : undefined,
           status: canManage && statusFilter ? statusFilter : undefined,
         });
@@ -141,6 +151,7 @@ export function EventsCatalogPage() {
       location,
       day,
       category,
+      debouncedPost,
       beginnerOnly,
       statusFilter,
       canManage,
@@ -156,6 +167,7 @@ export function EventsCatalogPage() {
       location.trim() ||
       day ||
       category.trim() ||
+      post.trim() ||
       beginnerOnly ||
       (canManage && statusFilter)
   );
@@ -174,6 +186,7 @@ export function EventsCatalogPage() {
     setLocation("");
     setDay("");
     setCategory("");
+    setPost("");
     setBeginnerOnly(false);
     setStatusFilter("");
   };
@@ -354,8 +367,8 @@ export function EventsCatalogPage() {
 
         {/* Filter Bar on birch paper */}
         <Card variant="operate" padding="md" className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-5">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
               <TextInput
                 id="events-search"
                 label="Search events"
@@ -368,7 +381,7 @@ export function EventsCatalogPage() {
                 }
               />
             </div>
-            <div className="sm:col-span-4">
+            <div>
               <TextInput
                 id="events-location"
                 label="Location"
@@ -381,7 +394,7 @@ export function EventsCatalogPage() {
                 }
               />
             </div>
-            <div className="sm:col-span-3">
+            <div>
               <TextInput
                 id="events-category"
                 label="Category"
@@ -389,6 +402,16 @@ export function EventsCatalogPage() {
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 placeholder="e.g. Festival, Tech"
+              />
+            </div>
+            <div>
+              <TextInput
+                id="events-post"
+                label="Post"
+                type="text"
+                value={post}
+                onChange={(e) => setPost(e.target.value)}
+                placeholder="e.g. Registration, Logistics"
               />
             </div>
           </div>

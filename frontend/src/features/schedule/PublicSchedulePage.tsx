@@ -8,11 +8,13 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { getPublicSchedule } from "../../shared/api/endpoints";
+import { getPublicSchedule, listEvents } from "../../shared/api/endpoints";
+import { useActiveEvent } from "../../shared/auth/EventContext";
 import type {
   CheckinStatus,
   CoverageStatus,
   DayCode,
+  EventSummary,
   PublicScheduleResponse,
   ShiftWithAssignments,
 } from "../../shared/types/api";
@@ -55,15 +57,20 @@ function coverageBarTone(status: CoverageStatus): string {
 }
 
 const POLL_INTERVAL_MS = 20_000;
+const ALL_EVENTS_VALUE = "__all__";
 
 export function PublicSchedulePage() {
   const toast = useToast();
+  const { activeEventId } = useActiveEvent();
 
   const [data, setData] = useState<PublicScheduleResponse | null>(null);
+  const [events, setEvents] = useState<EventSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
+  const [selectedEventId, setSelectedEventId] = useState<string>(activeEventId || "");
+  const [groupBy, setGroupBy] = useState<"day" | "event">("day");
   const [selectedDay, setSelectedDay] = useState<DayCode | "">("");
   const [selectedPost, setSelectedPost] = useState("");
   const [selectedCoverage, setSelectedCoverage] = useState<CoverageStatus | "">(
@@ -71,20 +78,47 @@ export function PublicSchedulePage() {
   );
   const [search, setSearch] = useState("");
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const res = await getPublicSchedule();
-      setData(res);
-      if (!silent) setError(null);
-    } catch (err) {
-      if (!silent) setError(err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const rosterRedacted = data?.roster_redacted === true;
+
+  useEffect(() => {
+    let active = true;
+    void listEvents()
+      .then((res) => {
+        if (active) {
+          setEvents(res.items.filter((e) => e.status === "published"));
+        }
+      })
+      .catch(() => {
+        if (active) setEvents([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const load = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
+      try {
+        const params =
+          selectedEventId === ALL_EVENTS_VALUE
+            ? { all_events: true }
+            : selectedEventId
+            ? { event_id: selectedEventId }
+            : undefined;
+        const res = await getPublicSchedule(params);
+        setData(res);
+        if (!silent) setError(null);
+      } catch (err) {
+        if (!silent) setError(err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [selectedEventId]
+  );
 
   useEffect(() => {
     void load(false);
@@ -141,20 +175,23 @@ export function PublicSchedulePage() {
       if (q) {
         const matchesShift =
           shift.id.toLowerCase().includes(q) ||
-          shift.post_name.toLowerCase().includes(q);
-        const matchesVolunteer = shift.assignments.some((a) =>
-          a.volunteer_name.toLowerCase().includes(q)
-        );
+          shift.post_name.toLowerCase().includes(q) ||
+          (shift.event_title?.toLowerCase().includes(q) ?? false);
+        const matchesVolunteer =
+          !rosterRedacted &&
+          shift.assignments.some((a) =>
+            a.volunteer_name.toLowerCase().includes(q)
+          );
         if (!matchesShift && !matchesVolunteer) return false;
       }
       return true;
     });
-  }, [data, selectedDay, selectedPost, selectedCoverage, search]);
+  }, [data, selectedDay, selectedPost, selectedCoverage, search, rosterRedacted]);
 
-  const groupedShifts = useMemo(() => {
+  const groupedByDay = useMemo(() => {
     const groups: Array<{
-      day: DayCode;
-      dayLabel: string;
+      key: string;
+      label: string;
       shifts: ShiftWithAssignments[];
     }> = [];
     const map = new Map<DayCode, number>();
@@ -166,8 +203,8 @@ export function PublicSchedulePage() {
       } else {
         map.set(shift.day, groups.length);
         groups.push({
-          day: shift.day,
-          dayLabel: shift.day_label,
+          key: shift.day,
+          label: shift.day_label,
           shifts: [shift],
         });
       }
@@ -175,8 +212,44 @@ export function PublicSchedulePage() {
     return groups;
   }, [filteredShifts]);
 
+  const groupedByEvent = useMemo(() => {
+    const groups: Array<{
+      key: string;
+      label: string;
+      shifts: ShiftWithAssignments[];
+    }> = [];
+    const map = new Map<string, number>();
+
+    for (const shift of filteredShifts) {
+      const eventKey = shift.event_id ?? "default";
+      const eventLabel = shift.event_title || shift.event_id || "Event Schedule";
+      const idx = map.get(eventKey);
+      if (idx !== undefined) {
+        groups[idx].shifts.push(shift);
+      } else {
+        map.set(eventKey, groups.length);
+        groups.push({
+          key: eventKey,
+          label: eventLabel,
+          shifts: [shift],
+        });
+      }
+    }
+    return groups;
+  }, [filteredShifts]);
+
+  const groupedShifts = groupBy === "event" ? groupedByEvent : groupedByDay;
+
+  const handleEventChange = (nextEventId: string) => {
+    setSelectedEventId(nextEventId);
+    setSelectedDay("");
+    setSelectedPost("");
+    setGroupBy(nextEventId === ALL_EVENTS_VALUE ? "event" : "day");
+  };
+
   const handleExportCsv = () => {
     const headers = [
+      ...(selectedEventId === ALL_EVENTS_VALUE ? ["Event"] : []),
       "Shift ID",
       "Day",
       "Start",
@@ -186,7 +259,7 @@ export function PublicSchedulePage() {
       "Min",
       "Max",
       "Coverage Status",
-      "Volunteers",
+      ...(rosterRedacted ? [] : ["Volunteers"]),
       "Worked Hours",
     ];
     const rows = filteredShifts.map((shift) => {
@@ -195,6 +268,9 @@ export function PublicSchedulePage() {
           shift.assignments.reduce((sum, a) => sum + a.worked_hours, 0) * 100
         ) / 100;
       return [
+        ...(selectedEventId === ALL_EVENTS_VALUE
+          ? [shift.event_title || shift.event_id || ""]
+          : []),
         shift.id,
         shift.day_label,
         shift.start_time,
@@ -204,7 +280,9 @@ export function PublicSchedulePage() {
         shift.min_volunteers,
         shift.max_volunteers,
         shift.coverage_status,
-        shift.assignments.map((a) => a.volunteer_name).join("; "),
+        ...(rosterRedacted
+          ? []
+          : [shift.assignments.map((a) => a.volunteer_name).join("; ")]),
         workedSum,
       ];
     });
@@ -302,7 +380,7 @@ export function PublicSchedulePage() {
               </dd>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="text-xs font-medium text-[var(--text-muted)]">Hours worked</dt>
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Event Worked Hours</dt>
               <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--accent)]">
                 {formatHours(summary.total_worked_hours)}
               </dd>
@@ -311,7 +389,7 @@ export function PublicSchedulePage() {
               </p>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="text-xs font-medium text-[var(--text-muted)]">Total planned</dt>
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Event Planned Hours</dt>
               <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--text)]">
                 {formatHours(summary.total_planned_hours)}
               </dd>
@@ -324,6 +402,12 @@ export function PublicSchedulePage() {
           onDismiss={() => setError(null)}
           onRetry={() => void load()}
         />
+
+        {rosterRedacted && (
+          <InlineAlert tone="info" title="Public privacy mode">
+            Individual names and check-in statuses are hidden for public visitors. Sign in to view your team roster.
+          </InlineAlert>
+        )}
 
         {liveUnderstaffedCount > 0 && (
           <InlineAlert
@@ -383,8 +467,68 @@ export function PublicSchedulePage() {
             )}
           </div>
 
-          <Card padding="sm" variant="operate">
+          <Card padding="sm" variant="operate" className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
+              <div className="sm:col-span-5">
+                <SelectField
+                  id="public-schedule-event"
+                  label="Event"
+                  value={selectedEventId}
+                  onChange={(e) => handleEventChange(e.target.value)}
+                >
+                  <option value={ALL_EVENTS_VALUE}>All events</option>
+                  {events.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </option>
+                  ))}
+                  {selectedEventId &&
+                    selectedEventId !== ALL_EVENTS_VALUE &&
+                    !events.some((ev) => ev.id === selectedEventId) && (
+                      <option value={selectedEventId}>{selectedEventId}</option>
+                    )}
+                </SelectField>
+              </div>
+              <div className="sm:col-span-7">
+                <div className="space-y-1.5">
+                  <span className="block text-sm font-medium text-[var(--text)]">
+                    Group by
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Group schedule by"
+                    className="inline-flex w-full rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-0.5 sm:w-auto"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={groupBy === "day"}
+                      onClick={() => setGroupBy("day")}
+                      className={`min-h-[44px] flex-1 rounded-[var(--radius-xs)] px-4 text-sm font-semibold transition-colors sm:flex-none ${
+                        groupBy === "day"
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      By Day
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={groupBy === "event"}
+                      onClick={() => setGroupBy("event")}
+                      className={`min-h-[44px] flex-1 rounded-[var(--radius-xs)] px-4 text-sm font-semibold transition-colors sm:flex-none ${
+                        groupBy === "event"
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text)]"
+                      }`}
+                    >
+                      By Event
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-12 sm:items-end">
               <div className="sm:col-span-6">
                 <Input
                   id="public-schedule-search"
@@ -392,7 +536,11 @@ export function PublicSchedulePage() {
                   label="Search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Post, shift ID, or volunteer name..."
+                  placeholder={
+                    rosterRedacted
+                      ? "Post or shift ID..."
+                      : "Post, shift ID, or volunteer name..."
+                  }
                   aria-label="Search public schedule"
                   leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
                 />
@@ -436,24 +584,26 @@ export function PublicSchedulePage() {
           <span className="font-semibold tabular-nums text-[var(--text-secondary)]">
             Showing {filteredShifts.length} shift{filteredShifts.length === 1 ? "" : "s"}
           </span>
-          <div className="flex flex-wrap items-center gap-3">
-            {(
-              [
-                ["present", "Present"],
-                ["late", "Late"],
-                ["absent", "Absent"],
-                ["pending", "Pending"],
-              ] as Array<[CheckinStatus, string]>
-            ).map(([status, label]) => (
-              <span key={status} className="inline-flex items-center gap-1.5">
-                <span
-                  className={`h-2 w-2 rounded-full ${checkinDotTone(status)}`}
-                  aria-hidden="true"
-                />
-                <span>{label}</span>
-              </span>
-            ))}
-          </div>
+          {!rosterRedacted && (
+            <div className="flex flex-wrap items-center gap-3">
+              {(
+                [
+                  ["present", "Present"],
+                  ["late", "Late"],
+                  ["absent", "Absent"],
+                  ["pending", "Pending"],
+                ] as Array<[CheckinStatus, string]>
+              ).map(([status, label]) => (
+                <span key={status} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full ${checkinDotTone(status)}`}
+                    aria-hidden="true"
+                  />
+                  <span>{label}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Shifts Timeline Grouped by Day */}
@@ -481,10 +631,10 @@ export function PublicSchedulePage() {
         ) : (
           <div className="space-y-6">
             {groupedShifts.map((group) => (
-              <section key={group.day} className="space-y-3">
+              <section key={group.key} className="space-y-3">
                 <div className="flex items-center gap-3">
                   <h2 className="shrink-0 font-display text-lg font-semibold text-[var(--text)]">
-                    {group.dayLabel}
+                    {group.label}
                   </h2>
                   <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
                     {group.shifts.length}
@@ -499,7 +649,7 @@ export function PublicSchedulePage() {
                       (shift.absent_count ?? 0) > 0;
                     return (
                       <Card
-                        key={shift.id}
+                        key={`${shift.event_id ?? "default"}:${shift.id}`}
                         padding="md"
                         variant="operate"
                         className="print-break-avoid"
@@ -514,6 +664,11 @@ export function PublicSchedulePage() {
                               <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs font-medium text-[var(--text-secondary)]">
                                 {shift.id} · {formatHours(shift.duration_hours)}
                               </span>
+                              {groupBy === "event" && (
+                                <span className="text-xs font-medium text-[var(--text-muted)]">
+                                  {shift.day_label}
+                                </span>
+                              )}
                             </div>
                             <div className="sm:hidden">
                               <StatusBadge status={shift.coverage_status} />
@@ -524,9 +679,18 @@ export function PublicSchedulePage() {
                           <div className="min-w-0 flex-1 space-y-3">
                             <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="min-w-0">
-                                <h3 className="text-base font-bold text-[var(--text)]">
-                                  {shift.post_name}
-                                </h3>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="text-base font-bold text-[var(--text)]">
+                                    {shift.post_name}
+                                  </h3>
+                                  {selectedEventId === ALL_EVENTS_VALUE &&
+                                    groupBy === "day" &&
+                                    (shift.event_title || shift.event_id) && (
+                                      <StatusBadge tone="neutral">
+                                        {shift.event_title || shift.event_id}
+                                      </StatusBadge>
+                                    )}
+                                </div>
                                 <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--text-muted)]">
                                   Coverage: {shift.assigned_count} / {shift.min_volunteers}–{shift.max_volunteers} volunteers ({shift.coverage_percent}%)
                                   {(shift.absent_count ?? 0) > 0 && (
@@ -576,7 +740,15 @@ export function PublicSchedulePage() {
                               />
                             </div>
 
-                            {shift.assignments.length === 0 ? (
+                            {rosterRedacted ? (
+                              <p className="text-xs font-medium text-[var(--text-muted)]">
+                                {shift.assigned_count === 0
+                                  ? "No volunteers assigned yet."
+                                  : `${shift.assigned_count} volunteer${
+                                      shift.assigned_count === 1 ? "" : "s"
+                                    } assigned — roster hidden for public visitors.`}
+                              </p>
+                            ) : shift.assignments.length === 0 ? (
                               <p className="text-xs text-[var(--text-muted)]">
                                 No volunteers assigned yet.
                               </p>
