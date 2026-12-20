@@ -89,6 +89,8 @@ _import_service = ImportService(
     CsvParser(),
     on_volunteers_imported=_v3_accounts_service.reconcile_imported_volunteers,
 )
+# V3 Events (store initialized before ScheduleViewService for cross-event lookups)
+_v3_events_store = V3EventsStore(_repo, seed_demo_staff=_demo_mode)
 # V3 W2 Trainings & Reminders (store needed before ScheduleViewService)
 _v3_trainings_store = V3TrainingsStore(_repo)
 _schedule_view = ScheduleViewService(
@@ -96,6 +98,7 @@ _schedule_view = ScheduleViewService(
     _scheduler,
     _security,
     confirmation_lookup=_v3_trainings_store,
+    event_lookup=_v3_events_store,
 )
 # M2 Organizer
 _m2_organizer_store = M2OrganizerStore(_repo)
@@ -120,7 +123,6 @@ _m2_live_service = M2LiveService(
     on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
 )
 # V3 Events
-_v3_events_store = V3EventsStore(_repo, seed_demo_staff=_demo_mode)
 _v3_events_service = V3EventsService(_v3_events_store)
 # V3 W2 Governance
 _v3_governance_store = V3GovernanceStore(_repo)
