@@ -255,6 +255,7 @@ export function QrCheckinModal({
   return (
     <Modal
       open={open}
+      operateHeading
       onClose={onClose}
       title={`QR Check-in · ${shift.id}`}
       subtitle={`${shift.post_name} (${shift.start_time}–${shift.end_time})`}
@@ -297,7 +298,7 @@ export function QrCheckinModal({
                     : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <span>{item.label}</span>
               </button>
             );
@@ -349,6 +350,7 @@ export function QrCheckinModal({
           <div className="space-y-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] p-5 text-center">
             <QrCode
               className="mx-auto h-8 w-8 text-[var(--text-muted)]"
+              strokeWidth={1.75}
               aria-hidden="true"
             />
             <div className="space-y-1">
