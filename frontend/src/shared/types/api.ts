@@ -130,6 +130,7 @@ export interface Volunteer {
   availability_source?: string;
   account_id?: string | null;
   account_link_status?: "linked" | "unlinked";
+  skills?: string[];
 }
 
 export interface VolunteerDetail extends Volunteer {
@@ -958,6 +959,7 @@ export interface PeerDossier {
   events_count: number;
   completed_shifts_count: number;
   opted_in_trainings: OptedInTrainingBadge[];
+  skills?: string[];
   scope: "peer" | "organizer";
 }
 
@@ -1326,4 +1328,21 @@ export interface EmailOutboxItem {
 export interface EmailOutboxListResponse {
   total: number;
   items: EmailOutboxItem[];
+}
+
+// --- V5 Stretch: Volunteer Skills ---
+
+export interface SkillCatalogItem {
+  key: string;
+  label: string;
+  group: string;
+}
+
+export interface SkillsCatalogResponse {
+  items: SkillCatalogItem[];
+}
+
+export interface VolunteerSkillsResponse {
+  volunteer_id: string;
+  skills: string[];
 }
