@@ -1,0 +1,272 @@
+/* ==========================================================================
+   NORDIC SPRUCE ALMANAC — DESIGN TOKENS (Single Source of Truth)
+   Drop-in portable layer: copy this file into any app root and import first.
+   Add new seasonal themes by duplicating a [data-mode="..."] block below.
+   ========================================================================== */
+
+/* 1. Mode-independent scale, typography, geometry & motion */
+:root {
+  /* Typography */
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-body: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-body);
+  --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, monospace;
+
+  /* Type scale */
+  --text-display: clamp(2.15rem, 4.4vw, 3.35rem);
+  --text-h1: clamp(1.65rem, 2.7vw, 2.2rem);
+  --text-h2: 1.375rem;
+  --text-h3: 1.0625rem;
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+  --text-label: 0.8125rem;
+  --text-micro: 0.75rem;
+
+  /* Leading & tracking (floor: -0.03em) */
+  --leading-display: 1.06;
+  --leading-heading: 1.18;
+  --leading-body: 1.55;
+  --leading-read: 1.62;
+  --tracking-display: -0.025em;
+  --tracking-heading: -0.018em;
+
+  /* Radii */
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 0.875rem;
+  --radius-pill: 9999px;
+
+  /* Fixed Masthead geometry (prevents header jumping across pages) */
+  --masthead-h-mobile: 3.5rem;  /* 56px */
+  --masthead-h-desktop: 4rem;   /* 64px */
+  --container-max: 76rem;       /* 1216px */
+
+  /* Touch target floors */
+  --tap-min: 2.75rem;     /* 44px */
+  --tap-checkin: 3.25rem; /* 52px */
+
+  /* Layering */
+  --z-sticky: 20;
+  --z-header: 30;
+  --z-dropdown: 40;
+  --z-drawer: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 160ms;
+  --duration-base: 220ms;
+}
+
+/* 2. Theme: NEW YEAR — Nordic Spruce Almanac (DEFAULT) */
+:root,
+[data-mode="newyear"] {
+  color-scheme: light;
+
+  /* Architectural Masthead (flows seamlessly into the dark spruce hero) */
+  --masthead-bg: #132620;
+  --masthead-surface: #1b342c;
+  --masthead-hover: #244339;
+  --masthead-fg: #faf6f0;
+  --masthead-muted: #b9c9c0;
+  --masthead-border: #27443a;
+  --masthead-accent: #e8b25d;
+
+  /* Showcase Hero surface (Persuade only — NEVER on /checkin*) */
+  --hero-bg: #132620;
+  --hero-surface: #1b342c;
+  --hero-surface-soft: color-mix(in srgb, #1b342c 84%, transparent);
+  --hero-fg: #faf6f0;
+  --hero-muted: #b9c9c0;
+  --hero-border: #2b4a3f;
+  --hero-beacon: #e8b25d;
+  --snow-primary: #fff9ee;
+  --snow-secondary: #c9dbd0;
+  --hero-atmosphere-opacity: 1;
+
+  /* Daylight working canvas & paper surfaces (Operate & Read) */
+  --bg: #f6f2ea;
+  --surface: #fffdf9;
+  --surface-subtle: #ede7dc;
+  --surface-hover: #f2ece1;
+
+  /* Hairlines & control borders */
+  --border: #d8d0c2;
+  --border-strong: #867e71;
+
+  /* Text hierarchy (all >= 4.5:1 on --bg and --surface) */
+  --text: #1b231f;
+  --text-secondary: #3e4842;
+  --text-muted: #525c56;
+  --text-inverse: #fffdf9;
+
+  /* Primary accent — Forest Spruce */
+  --accent: #1a5443;
+  --accent-hover: #123e31;
+  --accent-active: #0d2f25;
+  --accent-fg: #fffdf9;
+  --accent-soft: #e3ede8;
+  --accent-soft-fg: #144234;
+  --accent-border: #8cbfa4;
+
+  /* Secondary festive accent — Warm Lantern Amber */
+  --lantern: #a84a08;
+  --lantern-hover: #873a06;
+  --lantern-active: #6b2e04;
+  --lantern-fg: #fffdf9;
+  --lantern-soft: #fbf0d6;
+  --lantern-soft-fg: #7b4605;
+  --lantern-border: #dfb96e;
+
+  /* Semantic statuses */
+  --success-bg: #e2f0e8;
+  --success-fg: #185037;
+  --success-border: #8cbfa4;
+  --success-solid: #186a48;
+
+  --warning-bg: #fbf0d6;
+  --warning-fg: #7b4605;
+  --warning-border: #dfb96e;
+  --warning-solid: #a05a04;
+
+  --danger-bg: #f8e5e7;
+  --danger-fg: #882233;
+  --danger-border: #d99aa4;
+  --danger-solid: #9b2235;
+
+  --info-bg: #e4ecef;
+  --info-fg: #234b5e;
+  --info-border: #96b3c0;
+  --info-solid: #275b73;
+
+  --neutral-bg: #ede7dc;
+  --neutral-fg: #3e4842;
+  --neutral-border: #c5bcae;
+
+  /* Popovers, focus, selection & overlays */
+  --popover-bg: #132620;
+  --popover-fg: #faf6f0;
+  --focus-ring: #1a5443;
+  --focus-ring-hero: #e8b25d;
+  --selection-bg: #d5e8dd;
+  --selection-fg: #132620;
+  --backdrop: rgba(19, 38, 32, 0.48);
+
+  /* Single-elevation shadows (border OR shadow — never both) */
+  --shadow-ticket: 0 10px 28px -8px rgba(19, 38, 32, 0.14);
+  --shadow-float: 0 12px 32px -6px rgba(19, 38, 32, 0.18);
+  --shadow-modal: 0 24px 56px -12px rgba(19, 38, 32, 0.28);
+}
+
+/* Progressive OKLCH precision where supported */
+@supports (color: oklch(0.5 0.1 180)) {
+  :root,
+  [data-mode="newyear"] {
+    --masthead-bg: oklch(0.25 0.036 168);
+    --masthead-surface: oklch(0.305 0.042 168);
+    --masthead-hover: oklch(0.355 0.046 168);
+    --masthead-fg: oklch(0.972 0.011 80);
+    --masthead-muted: oklch(0.81 0.025 158);
+    --masthead-border: oklch(0.355 0.04 166);
+    --masthead-accent: oklch(0.79 0.125 80);
+
+    --hero-bg: oklch(0.25 0.036 168);
+    --hero-surface: oklch(0.305 0.042 168);
+    --hero-surface-soft: color-mix(in srgb, oklch(0.305 0.042 168) 84%, transparent);
+    --hero-fg: oklch(0.972 0.011 80);
+    --hero-muted: oklch(0.81 0.025 158);
+    --hero-border: oklch(0.385 0.044 166);
+    --hero-beacon: oklch(0.79 0.125 80);
+    --snow-primary: oklch(0.984 0.018 88);
+    --snow-secondary: oklch(0.875 0.024 156);
+
+    --bg: oklch(0.958 0.014 82);
+    --surface: oklch(0.992 0.006 85);
+    --surface-subtle: oklch(0.925 0.018 80);
+    --surface-hover: oklch(0.942 0.016 80);
+
+    --border: oklch(0.855 0.022 82);
+    --border-strong: oklch(0.595 0.022 80);
+
+    --text: oklch(0.24 0.016 160);
+    --text-secondary: oklch(0.39 0.016 158);
+    --text-muted: oklch(0.46 0.016 160);
+
+    --accent: oklch(0.39 0.072 168);
+    --accent-hover: oklch(0.32 0.06 168);
+    --accent-active: oklch(0.27 0.052 168);
+    --accent-fg: oklch(0.992 0.006 85);
+    --accent-soft: oklch(0.935 0.019 162);
+    --accent-soft-fg: oklch(0.34 0.064 166);
+    --accent-border: oklch(0.78 0.065 158);
+
+    --lantern: oklch(0.49 0.145 50);
+    --lantern-hover: oklch(0.425 0.128 50);
+    --lantern-active: oklch(0.36 0.11 50);
+    --lantern-fg: oklch(0.992 0.006 85);
+    --lantern-soft: oklch(0.955 0.045 84);
+    --lantern-soft-fg: oklch(0.43 0.105 64);
+    --lantern-border: oklch(0.81 0.105 84);
+
+    --success-bg: oklch(0.94 0.025 156);
+    --success-fg: oklch(0.38 0.075 158);
+    --success-border: oklch(0.78 0.065 158);
+    --warning-bg: oklch(0.955 0.045 84);
+    --warning-fg: oklch(0.43 0.105 64);
+    --warning-border: oklch(0.81 0.105 84);
+    --danger-bg: oklch(0.93 0.028 12);
+    --danger-fg: oklch(0.41 0.14 16);
+    --danger-border: oklch(0.76 0.075 12);
+    --info-bg: oklch(0.935 0.015 220);
+    --info-fg: oklch(0.4 0.058 228);
+    --info-border: oklch(0.76 0.042 220);
+  }
+}
+
+/* 3. Theme: STANDARD — Calm Daylight Alternate (zero snow, light masthead) */
+[data-mode="standard"] {
+  --masthead-bg: #ffffff;
+  --masthead-surface: #ecefed;
+  --masthead-hover: #dfe5e1;
+  --masthead-fg: #16241f;
+  --masthead-muted: #4e5e56;
+  --masthead-border: #d3dad5;
+  --masthead-accent: #1a5443;
+
+  --hero-bg: #edf1ee;
+  --hero-surface: #ffffff;
+  --hero-surface-soft: #ffffff;
+  --hero-fg: #16241f;
+  --hero-muted: #495851;
+  --hero-border: #cbd5cf;
+  --hero-beacon: #1a5443;
+  --snow-primary: transparent;
+  --snow-secondary: transparent;
+  --hero-atmosphere-opacity: 0;
+
+  --bg: #f5f6f4;
+  --surface: #ffffff;
+  --surface-subtle: #ecefed;
+  --surface-hover: #e5eae7;
+
+  --border: #d3dad5;
+  --border-strong: #7c8a82;
+
+  --text: #16241f;
+  --text-secondary: #3a4942;
+  --text-muted: #4e5e56;
+
+  --lantern: #1f5b78;
+  --lantern-hover: #17465d;
+  --lantern-active: #123648;
+  --lantern-fg: #ffffff;
+  --lantern-soft: #e3eef2;
+  --lantern-soft-fg: #184a63;
+  --lantern-border: #96b7c7;
+
+  --focus-ring-hero: #1a5443;
+  --popover-bg: #16241f;
+  --popover-fg: #ffffff;
+}
