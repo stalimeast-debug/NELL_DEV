@@ -1,0 +1,484 @@
+{
+  "schema_version": 1,
+  "description": "Executable behavioral contract vectors covering HTTP RBAC, PII stripping, error envelopes, response shapes, check-in hour calculation, and repository parity for NELL_DEV (main @ f91e8d3).",
+  "http_rbac_matrix": [
+    {
+      "id": "public_schedule_as_public",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "public_schedule_as_volunteer",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "public_schedule_as_coordinator",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "public_schedule_as_organizer",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "public_schedule_as_admin",
+      "role": "admin",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "volunteers_as_public",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 401,
+      "expected_error_code": "UNAUTHORIZED"
+    },
+    {
+      "id": "volunteers_as_volunteer",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "volunteers_as_coordinator",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 200
+    },
+    {
+      "id": "volunteers_as_organizer",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 200
+    },
+    {
+      "id": "volunteers_as_admin",
+      "role": "admin",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "auto_assign_as_public",
+      "role": "public",
+      "method": "POST",
+      "path": "/api/v1/shifts/auto-assign",
+      "json": { "reset_existing": false },
+      "expected_status": 401,
+      "expected_error_code": "UNAUTHORIZED"
+    },
+    {
+      "id": "auto_assign_as_volunteer",
+      "role": "volunteer",
+      "method": "POST",
+      "path": "/api/v1/shifts/auto-assign",
+      "json": { "reset_existing": false },
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "auto_assign_as_coordinator",
+      "role": "coordinator",
+      "method": "POST",
+      "path": "/api/v1/shifts/auto-assign",
+      "json": { "reset_existing": false },
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "auto_assign_as_admin",
+      "role": "admin",
+      "method": "POST",
+      "path": "/api/v1/shifts/auto-assign",
+      "json": { "reset_existing": false },
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "auto_assign_as_organizer",
+      "role": "organizer",
+      "method": "POST",
+      "path": "/api/v1/shifts/auto-assign",
+      "json": { "reset_existing": false },
+      "expected_status": 200
+    },
+    {
+      "id": "admin_accounts_as_public",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "expected_status": 401,
+      "expected_error_code": "UNAUTHORIZED"
+    },
+    {
+      "id": "admin_accounts_as_volunteer",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_accounts_as_coordinator",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_accounts_as_organizer",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_accounts_as_admin",
+      "role": "admin",
+      "method": "GET",
+      "path": "/api/v1/admin/accounts",
+      "expected_status": 200
+    },
+    {
+      "id": "admin_complaints_as_public",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/admin/complaints",
+      "expected_status": 401,
+      "expected_error_code": "UNAUTHORIZED"
+    },
+    {
+      "id": "admin_complaints_as_volunteer",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/admin/complaints",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_complaints_as_coordinator",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/admin/complaints",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_complaints_as_organizer",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/admin/complaints",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "admin_complaints_as_admin",
+      "role": "admin",
+      "method": "GET",
+      "path": "/api/v1/admin/complaints",
+      "expected_status": 200
+    },
+    {
+      "id": "my_schedule_as_public",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 401,
+      "expected_error_code": "UNAUTHORIZED"
+    },
+    {
+      "id": "my_schedule_as_volunteer",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 200
+    },
+    {
+      "id": "my_schedule_as_coordinator",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "my_schedule_as_organizer",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    },
+    {
+      "id": "my_schedule_as_admin",
+      "role": "admin",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 403,
+      "expected_error_code": "FORBIDDEN"
+    }
+  ],
+  "http_pii_invariants": [
+    {
+      "id": "public_schedule_no_pii",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "expected_status": 200,
+      "forbidden_substrings": ["\"pii\"", "+373", "@gmail.com"]
+    },
+    {
+      "id": "coordinator_volunteers_no_pii",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 200,
+      "min_items": 1,
+      "forbidden_substrings": ["\"pii\"", "+373", "@gmail.com"]
+    },
+    {
+      "id": "coordinator_volunteers_phone_search_blocked",
+      "role": "coordinator",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "params": { "search": "+373" },
+      "expected_status": 200,
+      "expected_total": 0,
+      "forbidden_substrings": ["\"pii\"", "+373", "@gmail.com"]
+    },
+    {
+      "id": "volunteer_my_schedule_no_pii",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/volunteer/my-schedule",
+      "expected_status": 200,
+      "forbidden_substrings": ["\"pii\"", "+373", "@gmail.com"]
+    },
+    {
+      "id": "volunteer_own_detail_no_pii",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/volunteers/v_001",
+      "expected_status": 200,
+      "forbidden_substrings": ["\"pii\"", "+373", "@gmail.com"]
+    },
+    {
+      "id": "organizer_volunteers_has_pii",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "expected_status": 200,
+      "min_items": 1,
+      "required_pii_keys": ["email", "phone"]
+    }
+  ],
+  "http_error_envelopes": [
+    {
+      "id": "invalid_credentials",
+      "role": "public",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "json": { "username": "organizer", "password": "wrong-password" },
+      "expected_status": 401,
+      "expected_error_code": "INVALID_CREDENTIALS"
+    },
+    {
+      "id": "shift_not_found",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/shifts/NO_SUCH_SHIFT/candidates",
+      "expected_status": 404,
+      "expected_error_code": "SHIFT_NOT_FOUND"
+    },
+    {
+      "id": "validation_negative_late_minutes",
+      "role": "coordinator",
+      "method": "PUT",
+      "path": "/api/v1/shifts/T05/assignments/v_001/checkin",
+      "json": { "checkin_status": "late", "late_minutes": -5 },
+      "expected_status": 422,
+      "expected_error_code": "VALIDATION_ERROR"
+    },
+    {
+      "id": "empty_csv_upload",
+      "role": "organizer",
+      "method": "POST",
+      "path": "/api/v1/import/shifts",
+      "file": {
+        "field": "file",
+        "filename": "empty.csv",
+        "content": "",
+        "content_type": "text/csv"
+      },
+      "expected_status": 400,
+      "expected_error_code": "INVALID_CSV"
+    }
+  ],
+  "http_response_shapes": [
+    {
+      "id": "public_schedule_shape",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/public/schedule",
+      "required_keys": ["summary", "shifts"]
+    },
+    {
+      "id": "shifts_shape",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/shifts",
+      "required_keys": ["items", "summary"]
+    },
+    {
+      "id": "volunteers_shape",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/volunteers",
+      "required_keys": ["items", "total"]
+    },
+    {
+      "id": "events_shape",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/events",
+      "required_keys": ["items", "total"]
+    },
+    {
+      "id": "notifications_shape",
+      "role": "organizer",
+      "method": "GET",
+      "path": "/api/v1/notifications",
+      "required_keys": ["items", "unread_count"]
+    },
+    {
+      "id": "trainings_shape",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/trainings",
+      "required_keys": ["items", "total"]
+    },
+    {
+      "id": "charter_shape",
+      "role": "public",
+      "method": "GET",
+      "path": "/api/v1/charter",
+      "required_keys": ["title", "content_md", "version"]
+    },
+    {
+      "id": "daily_puzzle_shape",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/community/daily-puzzle",
+      "required_keys": ["puzzle_date", "size", "waypoints", "completed"]
+    },
+    {
+      "id": "swap_requests_shape",
+      "role": "volunteer",
+      "method": "GET",
+      "path": "/api/v1/volunteer/swap-requests",
+      "required_keys": ["items", "total"]
+    }
+  ],
+  "module_checkin_hours": [
+    {
+      "id": "present_full_hours",
+      "duration_hours": 4.0,
+      "status": "present",
+      "late_minutes": null,
+      "expected": [0, 4.0]
+    },
+    {
+      "id": "late_explicit_15",
+      "duration_hours": 4.0,
+      "status": "late",
+      "late_minutes": 15,
+      "expected": [15, 3.75]
+    },
+    {
+      "id": "late_default_none",
+      "duration_hours": 4.0,
+      "status": "late",
+      "late_minutes": null,
+      "expected": [15, 3.75]
+    },
+    {
+      "id": "late_explicit_30",
+      "duration_hours": 4.0,
+      "status": "late",
+      "late_minutes": 30,
+      "expected": [30, 3.5]
+    },
+    {
+      "id": "late_clamped_zero",
+      "duration_hours": 3.0,
+      "status": "late",
+      "late_minutes": 500,
+      "expected": [500, 0.0]
+    },
+    {
+      "id": "absent_zero",
+      "duration_hours": 4.0,
+      "status": "absent",
+      "late_minutes": null,
+      "expected": [0, 0.0]
+    },
+    {
+      "id": "pending_zero",
+      "duration_hours": 4.0,
+      "status": "pending",
+      "late_minutes": 30,
+      "expected": [0, 0.0]
+    }
+  ],
+  "module_repo_parity": [
+    {
+      "id": "phone_search_hidden_without_pii",
+      "search": "+373",
+      "include_pii_in_search": false,
+      "expected_ids": []
+    },
+    {
+      "id": "ascii_name_matches_diacritic",
+      "search": "sarbu",
+      "include_pii_in_search": false,
+      "expected_ids": ["v_011"]
+    },
+    {
+      "id": "diacritic_name_matches_exact",
+      "search": "Sârbu",
+      "include_pii_in_search": false,
+      "expected_ids": ["v_011"]
+    },
+    {
+      "id": "sql_wildcard_percent_escaped",
+      "search": "%",
+      "include_pii_in_search": false,
+      "expected_ids": []
+    },
+    {
+      "id": "email_search_enabled_with_pii",
+      "search": "gheorghe.railean@gmail",
+      "include_pii_in_search": true,
+      "expected_ids": ["v_001"]
+    }
+  ]
+}
