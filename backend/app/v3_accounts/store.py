@@ -20,6 +20,7 @@ from typing import Any, Optional
 from app.config import DEMO_ACCOUNTS
 from app.domain.errors import InvalidCredentialsError
 from app.domain.models import Role, UserContext
+from app.repositories.event_scope import DEFAULT_EVENT_ID, get_active_event_id
 from app.repositories.sqlite_repo import SQLiteRepository
 from app.services.parser.normalizers import normalize_email, normalize_phone
 from app.v3_accounts.errors import AccountSuspendedError
@@ -385,25 +386,37 @@ class V3AccountsStore:
         if str(acc_row["role"]) != Role.VOLUNTEER.value:
             return None
         acc_id = str(acc_row["id"])
+        active_event_id = get_active_event_id()
         vol_cols = self._table_columns("volunteers")
-        archived_clause = " AND archived = 0" if "archived" in vol_cols else ""
+        where_parts = ["account_id = ?"]
+        params: list[Any] = [acc_id]
+        if "event_id" in vol_cols:
+            where_parts.append("event_id = ?")
+            params.append(active_event_id)
+        if "archived" in vol_cols:
+            where_parts.append("archived = 0")
 
         linked = self._conn.execute(
-            f"SELECT id FROM volunteers WHERE account_id = ?{archived_clause} ORDER BY id ASC LIMIT 1",
-            (acc_id,),
+            f"SELECT id FROM volunteers WHERE {' AND '.join(where_parts)} ORDER BY id ASC LIMIT 1",
+            params,
         ).fetchone()
         if linked is not None:
             return str(linked["id"])
 
-        # Fallback for demo volunteer account (`v_001` or first active volunteer).
-        if str(acc_row["username"]) == "volunteer":
+        # Fallback for demo volunteer account (`v_001` or first active volunteer) on evt_default only.
+        if active_event_id == DEFAULT_EVENT_ID and str(acc_row["username"]) == "volunteer":
+            archived_clause = " AND archived = 0" if "archived" in vol_cols else ""
+            event_clause = " AND event_id = ?" if "event_id" in vol_cols else ""
+            event_params: tuple[Any, ...] = (active_event_id,) if "event_id" in vol_cols else ()
             v001 = self._conn.execute(
-                f"SELECT id FROM volunteers WHERE id = 'v_001'{archived_clause} LIMIT 1"
+                f"SELECT id FROM volunteers WHERE id = 'v_001'{event_clause}{archived_clause} LIMIT 1",
+                event_params,
             ).fetchone()
             if v001 is not None:
                 return "v_001"
             first = self._conn.execute(
-                f"SELECT id FROM volunteers WHERE 1=1{archived_clause} ORDER BY id ASC LIMIT 1"
+                f"SELECT id FROM volunteers WHERE 1=1{event_clause}{archived_clause} ORDER BY id ASC LIMIT 1",
+                event_params,
             ).fetchone()
             if first is not None:
                 return str(first["id"])
@@ -466,12 +479,48 @@ class V3AccountsStore:
                 raise AccountSuspendedError(
                     "This account has been suspended. Please contact a platform administrator."
                 )
+            acc_id = str(acc_row["id"])
+            resolved_volunteer_id = user.volunteer_id
+            if user.role == Role.VOLUNTEER:
+                active_event_id = get_active_event_id()
+                vol_cols = self._table_columns("volunteers")
+                where_parts = ["account_id = ?"]
+                params: list[Any] = [acc_id]
+                if "event_id" in vol_cols:
+                    where_parts.append("event_id = ?")
+                    params.append(active_event_id)
+                if "archived" in vol_cols:
+                    where_parts.append("archived = 0")
+                linked = self._conn.execute(
+                    f"SELECT id FROM volunteers WHERE {' AND '.join(where_parts)} ORDER BY id ASC LIMIT 1",
+                    params,
+                ).fetchone()
+                if linked is not None:
+                    resolved_volunteer_id = str(linked["id"])
+                elif active_event_id == DEFAULT_EVENT_ID:
+                    resolved_volunteer_id = user.volunteer_id
+                else:
+                    if user.volunteer_id:
+                        check_parts = ["id = ?"]
+                        check_params: list[Any] = [user.volunteer_id]
+                        if "event_id" in vol_cols:
+                            check_parts.append("event_id = ?")
+                            check_params.append(active_event_id)
+                        if "archived" in vol_cols:
+                            check_parts.append("archived = 0")
+                        exists = self._conn.execute(
+                            f"SELECT 1 FROM volunteers WHERE {' AND '.join(check_parts)} LIMIT 1",
+                            check_params,
+                        ).fetchone()
+                        resolved_volunteer_id = user.volunteer_id if exists is not None else None
+                    else:
+                        resolved_volunteer_id = None
             return UserContext(
                 id=user.id,
                 display_name=user.display_name,
                 role=user.role,
-                volunteer_id=user.volunteer_id,
-                account_id=str(acc_row["id"]),
+                volunteer_id=resolved_volunteer_id,
+                account_id=acc_id,
             )
 
     def check_revoked_suspended_token(self, token: str) -> None:

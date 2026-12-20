@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-EventStatusLiteral = Literal["draft", "pending_approval", "published", "archived"]
+EventStatusLiteral = Literal["draft", "published", "archived"]
 ApproveStatusLiteral = Literal["published", "draft", "archived"]
 StaffRoleLiteral = Literal["organizer", "coordinator"]
 

@@ -474,6 +474,7 @@ export function listNotifications(params?: {
   limit?: number;
   event_id?: string;
   category?: NotificationCategory;
+  all_events?: boolean;
 }): Promise<NotificationsResponse> {
   return apiRequest<NotificationsResponse>("/notifications", {
     query: params,
@@ -481,11 +482,15 @@ export function listNotifications(params?: {
 }
 
 export function markNotificationRead(
-  notificationId: number
+  notificationId: number,
+  eventId?: string
 ): Promise<NotificationItem> {
   return apiRequest<NotificationItem>(
     `/notifications/${encodeURIComponent(String(notificationId))}/read`,
-    { method: "POST" }
+    {
+      method: "POST",
+      query: eventId ? { event_id: eventId } : undefined,
+    }
   );
 }
 

@@ -10,19 +10,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from app.domain.errors import DomainError, ForbiddenError, UnauthorizedError
+from app.domain.errors import ForbiddenError, UnauthorizedError
 from app.domain.models import Role
 from app.services.ports import SecurityServicePort
+from app.v3_accounts.errors import AccountSuspendedError
 from app.v3_events.store import V3EventsStore
 
 DEMO_ADMIN_TOKEN = "demo-admin-token"
 _ADMIN_ROLE_ENUM = getattr(Role, "ADMIN", None)
 ADMIN_ROLE_VALUE = _ADMIN_ROLE_ENUM.value if _ADMIN_ROLE_ENUM is not None else "admin"
 
-
-class AccountSuspendedError(DomainError):
-    code = "ACCOUNT_SUSPENDED"
-    http_status = 403
+__all__ = [
+    "ADMIN_ROLE_VALUE",
+    "AccountSuspendedError",
+    "CallerContext",
+    "DEMO_ADMIN_TOKEN",
+    "assert_caller_roles",
+    "resolve_caller",
+    "resolve_caller_optional",
+]
 
 
 @dataclass(frozen=True, slots=True)

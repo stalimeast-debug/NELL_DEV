@@ -1,16 +1,13 @@
-# User Flow & Use Case Document (UFD) — As-Is M2 & Target V3 Platform
+# User Flow & Use Case Document (UFD) — As-Is V3 Waves 1–2 & Target Wave 3
 
-Документ описывает пользовательские потоки и сценарии использования (Use Cases) на базе `main` (`833303e`), оставшийся шаг Phase 0 (`feat/m2-fe-upgrade`) и целевую мульти-ивент платформу **V3** с 4 ролями (`admin`, `organizer`, `coordinator`, `volunteer`). Связан с [requirements.md](./requirements.md), [backend-contracts.md](./backend-contracts.md) и [api-contract.md](./api-contract.md).
+Документ описывает пользовательские потоки и сценарии использования (Use Cases) на базе `main` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волны 1–2** + фиксы аудита стыков) и целевую **V3 Волну 3** (карты, профили персонала, P2P-замены, мини-игра/гид). Связан с [requirements.md](./requirements.md), [backend-contracts.md](./backend-contracts.md) и [api-contract.md](./api-contract.md).
 
 ---
 
 ## 1. Легенда статусов
 
-- **`[BE Ready | FE Ready]`** — работает end-to-end на `main @ 833303e`.
-- **`[BE Ready | FE M2-Upgrade]`** — эндпоинт готов и покрыт тестами на `main`, подключение UI запланировано в [03-fe-m2-upgrade.md](./contracts/03-fe-m2-upgrade.md).
-- **`[V3-W1 Planned]`** — целевой сценарий V3 Волны 1 (мульти-ивент, `admin`, `accounts`).
-- **`[V3-W2 Planned]`** — целевой сценарий V3 Волны 2 (устав, жалобы, досье, обучалки, 72ч/24ч).
-- **`[V3-W3 Planned]`** — целевой сценарий V3 Волны 3 (карты, фото персонала, P2P-замены, игра/гид).
+- **`[BE Ready | FE Ready]`** — работает end-to-end на `main`.
+- **`[V3-W3 In Flight]`** — контракты `docs/contracts/10..12` нарезаны и ожидают реализации и PR.
 
 ---
 
@@ -37,17 +34,22 @@ flowchart LR
     CHK --> MY["/my-schedule + QR Pass (Volunteer)"]
 ```
 
-### Фактический статус текущих маршрутов (`frontend/src/app/routes.tsx` @ `833303e`)
+### Фактический статус текущих маршрутов (`frontend/src/app/routes.tsx`)
 
-| Маршрут | Роли | Файл | Статус | Что работает / что добавит `feat/m2-fe-upgrade` |
+| Маршрут | Роли | Файл | Статус | Что работает |
 | --- | --- | --- | --- | --- |
-| `/login` | Public | `LoginPage.tsx` | `[BE Ready \| FE Ready]` | Логин/пароль, 3 демо-кнопки, сброс демо-данных. **Далее (M2-Upgrade):** Claimable Profile (`volunteer-login`), динамический список `demo-volunteers`, walk-in заявка. |
-| `/import` | `organizer` | `ImportPage.tsx` | `[BE Ready \| FE Ready]` | Загрузка обоих CSV (`ture.csv`, `voluntari.csv`), отчёт дедупликации и `warnings`, реестр с поиском/фильтрами и PII. **Далее (M2-Upgrade):** `Action Required`, CRUD/слияние смен и волонтёров, `< 18`, `merge` Preview→Resolve, статистика, `timesheet.csv`, сброс ивента. |
-| `/shifts` | `organizer` | `ShiftsPage.tsx` | `[BE Ready \| FE Ready]` | Фильтры (`day`, `post`, `only_uncovered`), `Auto-Assign` (`Keep`/`Reset`), список назначенных, `CandidatePickerModal`, `QuickSwapModal` (`DELETE+POST`). **Далее (M2-Upgrade):** атомарный `POST .../swap`, `active_count`/`is_understaffed_live`, заметка о заморозке чекинов. |
-| `/checkin` | `coordinator`, `organizer` | `CheckinShiftsPage.tsx` | `[BE Ready \| FE Ready]` | Фильтр по дню, прогресс чекина (`checked/total`), `Pending only`. **Далее (M2-Upgrade):** предупреждение `is_understaffed_live`. |
-| `/checkin/:shiftId` | `coordinator`, `organizer` | `CheckinDetailPage.tsx` | `[BE Ready \| FE Ready]` | Поиск, 1-tap `Present`/`Late`/`Absent` (`>= 50px`), чипы `5..60m` + свой ввод, `Reset`, 3-режимный `QrCheckinModal`. **Далее (M2-Upgrade):** PII-free Quick Swap, `active_count`, 20s polling и автоперечитка при `404`/`409`. |
-| `/schedule` | Public | `PublicSchedulePage.tsx` | `[BE Ready \| FE Ready]` | KPI, фильтры, список имён волонтёров в каждой смене, `Export CSV` (без PII), `Print`. **Далее (M2-Upgrade):** `active_count`, 20s polling, уведомления. |
-| `/my-schedule` | `volunteer` | `MySchedulePage.tsx` | `[BE Ready \| FE Ready]` | Ближайшая смена, часы, бейджи, личный QR-пропуск и скачивание PNG. **Далее (M2-Upgrade):** открытые смены, самозапись/отказ, редактор доступности, отзыв заявки, панель уведомлений. |
+| `/login` | Public | `LoginPage.tsx` | `[BE Ready \| FE Ready]` | Логин/пароль (вкл. `admin`), демо-кнопки, Claimable Profile (`volunteer-login`), динамический список `demo-volunteers`, walk-in заявка, сброс демо-данных. |
+| `/import` | `organizer` | `ImportPage.tsx` | `[BE Ready \| FE Ready]` | Загрузка обоих CSV (`ture.csv`, `voluntari.csv`), `merge` Preview→Resolve, `Action Required`, CRUD/слияние смен и волонтёров, `< 18`, статистика, `timesheet.csv`, сброс ивента, автолинк Варианта A. |
+| `/shifts` | `organizer` | `ShiftsPage.tsx` | `[BE Ready \| FE Ready]` | Фильтры, `Auto-Assign` с заморозкой чекинов, `active_count`/`is_understaffed_live`, `CandidatePickerModal`, атомарный `QuickSwapModal`, отправка напоминаний 72ч/24ч. |
+| `/checkin` | `coordinator`, `organizer` | `CheckinShiftsPage.tsx` | `[BE Ready \| FE Ready]` | Фильтр по дню, прогресс чекина (`checked/total`), `Pending only`, предупреждение `is_understaffed_live`. |
+| `/checkin/:shiftId` | `coordinator`, `organizer` | `CheckinDetailPage.tsx` | `[BE Ready \| FE Ready]` | 1-tap `Present`/`Late`/`Absent` (`>= 50px`), 3-режимный `QrCheckinModal`, PII-free Quick Swap, `active_count`, 20s polling. |
+| `/schedule` | Public | `PublicSchedulePage.tsx` | `[BE Ready \| FE Ready]` | KPI, фильтры, `active_count`, список имён волонтёров, `Export CSV` (без PII), `Print`, 20s polling. |
+| `/my-schedule` | `volunteer` | `MySchedulePage.tsx` | `[BE Ready \| FE Ready]` | Мульти-ивент расписание, открытые смены, самозапись/отказ, подтверждение 72ч, редактор доступности, отзыв заявки, QR-пропуск PNG, сертификат, уведомления (`all_events`). |
+| `/admin/accounts` | `admin` | `AdminAccountsPage.tsx` | `[BE Ready \| FE Ready]` | CRUD аккаунтов, массовый CSV-импорт `accounts`, продвижение гостевых записей (`promote-account`). |
+| `/events`, `/events/:eventId` | Public / Auth | `EventsCatalogPage.tsx`, `EventDetailPage.tsx` | `[BE Ready \| FE Ready]` | Каталог/поиск (`beginner_friendly`), создание/редактирование карточки и `missing_fields`, модерация публикации, назначение штаба, запись/отмена. |
+| `/charter`, `/complaints` | Public / Auth | `CharterPage.tsx`, `ComplaintsPage.tsx` | `[BE Ready \| FE Ready]` | Чтение/редактирование устава (`admin`), анонимные жалобы (append-only для `admin`, анти-самомодерация). |
+| `/volunteers/:id/dossier`, `/certificate` | Auth / `volunteer` | `DossierPage.tsx`, `CertificatePage.tsx` | `[BE Ready \| FE Ready]` | Кросс-ивент досье (разные виды `peer`/`organizer`) и печатный сертификат часов. |
+| `/trainings`, `/trainings/:id` | Public / Auth | `TrainingsCatalogPage.tsx`, `TrainingPlayerPage.tsx` | `[BE Ready \| FE Ready]` | Каталог, плеер карточек/квиза, создание/премодерация (`admin`), добровольное анонимное прохождение (`show_badge`). |
 
 ---
 
@@ -106,30 +108,30 @@ flowchart TD
     PLAT -->|"Google Maps iframe + Offline Address"| PUB["Public / Volunteers"]
 ```
 
-### Волна 1 — Фундаментальные миграции (Мульти-ивент + `admin` + Аккаунты)
+### Волна 1 — Фундаментальные миграции (Мульти-ивент + `admin` + Аккаунты) — `[BE Ready | FE Ready]`
 
 #### `UC-18` — Управление аккаунтами платформы и массовый импорт (`Admin`, Вариант A)
-- **Актор:** `Admin` (`[V3-W1 Planned]`, `REQ-V3-02`).
+- **Актор:** `Admin` (`[BE Ready | FE Ready]`, `REQ-V3-02`).
 - **Основной поток:** Открывает панель `Admin → Accounts` → создаёт аккаунт вручную, меняет роль (`organizer`/`coordinator`/`volunteer`/`admin`), загружает CSV для массового создания аккаунтов (`POST /api/v1/admin/accounts/import`), либо просматривает непривязанные гостевые записи из ростера ивента (`account_link_status = "unlinked"`) и в 1 клик повышает их до платформенного аккаунта (`promote-account`).
 - **Обратное действие:** Перевод аккаунта в `suspended` (с отзывом сессий) и последующая разблокировка без потери истории смен.
-- **Ошибки и инварианты:** Попытка `organizer` вызвать `/api/v1/admin/accounts*` → `403 FORBIDDEN`. Дубликат username/email при создании → `409 ACCOUNT_EXISTS`. Импорт `voluntari.csv` организатором продолжает работать строго внутри его ивента (привязывает к `accounts` либо создаёт гостевую запись `unlinked`).
+- **Ошибки и инварианты:** Попытка `organizer` вызвать `/api/v1/admin/accounts*` → `403 FORBIDDEN`. Дубликат username/email при создании → `409 ACCOUNT_EXISTS`. Импорт `voluntari.csv`, `Preview → Apply`, ручное создание и walk-in заявка автоматически связывают строки с существующими `accounts` (`account_link_status="linked"`) либо создают гостевую запись `unlinked` строго внутри активного ивента.
 
 #### `UC-19` — Создание/редактирование мероприятия и чеклист незаполненных полей
-- **Актор:** `Organizer` (свои ивенты) / `Admin` (публикация и штаб) (`[V3-W1 Planned]`, `REQ-V3-04`).
+- **Актор:** `Organizer` (свои ивенты) / `Admin` (публикация и штаб) (`[BE Ready | FE Ready]`, `REQ-V3-04`).
 - **Основной поток:** Организатор создаёт черновик ивента или редактирует карточку (`title`, описание, категория, `beginner_friendly`, даты/дни, адрес, координаты, точка сбора) → сервер возвращает `completeness_percent` и `missing_fields[]` → UI подсвечивает незаполненные пункты (например: *«Нет точки сбора на карте», «Не назначен координатор поста Info-point», «2 смены без описания»*) → `admin` назначает команду штаба (`PUT /events/{id}/staff`) и одобряет публикацию (`POST /admin/events/{id}/approve`).
 - **Обратное действие:** Снятие с публикации / перевод в `archived` (`DELETE /events/{id}` при наличии чекинов архивирует, не удаляя историю).
 - **Ошибки:** Попытка редактировать чужой ивент → `403 EVENT_ACCESS_DENIED`.
 
 #### `UC-20` — Поиск и запись волонтёра на мероприятия
-- **Актор:** `Volunteer` / `Public` (просмотр) (`[V3-W1 Planned]`, `REQ-V3-03`).
+- **Актор:** `Volunteer` / `Public` (просмотр) (`[BE Ready | FE Ready]`, `REQ-V3-03`).
 - **Основной поток:** Открывает каталог `/events` → ищет по названию, городу, дням/датам, категории или фильтру **`Для новичков (beginner_friendly)`** → открывает карточку ивента (видит описание, посты, карту, координаторов) → нажимает «Участвовать» (`POST /events/{id}/enroll`) → попадает в ростер ивента и переходит к выбору смен.
 - **Обратное действие:** Отмена участия (`DELETE /events/{id}/enroll`) — запрещена при наличии чекинов (`409 HAS_CHECKINS`).
 - **Ошибки:** Повторная запись → `409 ALREADY_ENROLLED`.
 
-### Волна 2 — Доверие, устав, досье, обучалки и 72ч/24ч уведомления
+### Волна 2 — Доверие, устав, досье, обучалки и 72ч/24ч уведомления — `[BE Ready | FE Ready]`
 
 #### `UC-21` — Устав и анонимные жалобы (вкл. жалобы организаторов на `admin`)
-- **Актор:** `Volunteer` / `Coordinator` / `Organizer` → разбор `Admin` (`[V3-W2 Planned]`, `REQ-V3-05`).
+- **Актор:** `Volunteer` / `Coordinator` / `Organizer` → разбор `Admin` (`[BE Ready | FE Ready]`, `REQ-V3-05`).
 - **Основной поток:**
   1. Любой пользователь читает актуальный Устав (`GET /api/v1/charter`, редактируется только `admin`).
   2. Волонтёр/персонал отправляет анонимную жалобу на `organizer` или `coordinator` (`POST /api/v1/complaints`) → попадает в очередь `admin` без имени/email отправителя.
@@ -138,7 +140,7 @@ flowchart TD
 - **Ошибки:** Попытка `volunteer`/`coordinator` пожаловаться на `admin` → `403 FORBIDDEN`; попытка целевого `admin` открыть жалобу на себя → `403 SELF_MODERATION_FORBIDDEN`.
 
 #### `UC-22` — Кросс-ивент досье волонтёра с защитой новичков и сертификатом
-- **Актор:** `Volunteer` / `Organizer` (`[V3-W2 Planned]`, `REQ-V3-06`).
+- **Актор:** `Volunteer` / `Organizer` (`[BE Ready | FE Ready]`, `REQ-V3-06`).
 - **Основной поток:** Открывает профиль волонтёра (`GET /volunteers/{id}/dossier`):
   - **Другой волонтёр** видит имя, аватар, нейтральный уровень (`newcomer / active / mentor`), суммарные часы и добровольно открытые бейджи обучалок (0 PII, 0 заметок, 0 оценок-звёзд).
   - **Организатор** (только для участника *своего* ивента) видит то же + историю и заметки **строго по своим мероприятиям**; при планировании смен система мягко подсказывает добавить новичка в пару к наставнику.
@@ -147,7 +149,7 @@ flowchart TD
 - **Ошибки:** Организатор запрашивает чужого волонтёра (не из своего ивента) → `403 EVENT_ACCESS_DENIED`.
 
 #### `UC-23` — Анонимные добровольные обучалки и модерация
-- **Актор:** `Admin` (публикация/модерация), `Organizer` (создание черновиков), `Volunteer` (прохождение) (`[V3-W2 Planned]`, `REQ-V3-07`).
+- **Актор:** `Admin` (публикация/модерация), `Organizer` (создание черновиков), `Volunteer` (прохождение) (`[BE Ready | FE Ready]`, `REQ-V3-07`).
 - **Основной поток:**
   1. `Admin` публикует урок сразу или `Organizer` загружает структурированный JSON/Markdown-урок (созданный вручную или по единому шаблону/скиллу для ИИ) → статус `pending_approval` → `Admin` одобряет (`published`) или отклоняет с комментарием (`rejected`).
   2. Волонтёр добровольно и анонимно проходит карточки и мини-квиз → по желанию включает бейдж `show_badge: true` в своём досье.
@@ -155,14 +157,14 @@ flowchart TD
 - **Ошибки:** Невалидная структура урока → `422 INVALID_TRAINING_SCHEMA`.
 
 #### `UC-24` — Вкладка уведомлений, 72ч Confirmation, 24ч напоминания и алерты штаба
-- **Актор:** `Organizer`, `Coordinator`, `Volunteer` (`[V3-W2 Planned]`, `REQ-V3-08`).
+- **Актор:** `Organizer`, `Coordinator`, `Volunteer` (`[BE Ready | FE Ready]`, `REQ-V3-08`).
 - **Основной поток:**
   1. Организатор запускает напоминание для смены/ивента (`POST /shifts/{id}/reminders` с типом `confirmation_72h` или `reminder_24h`), либо копирует готовый дайджест для внешней почты (`mailto:`).
-  2. Волонтёр видит релевантное уведомление во вкладке `Notifications` с двумя крупными кнопками: **«Подтверждаю» (`confirmed`) / «Не смогу» (`declined`)** (`POST /volunteer/shifts/{id}/confirm`).
+  2. Волонтёр видит релевантное уведомление во вкладке `Notifications` (с переключателем активный ивент / `all_events=true`) и двумя крупными кнопками: **«Подтверждаю» (`confirmed`) / «Не смогу» (`declined`)** (`POST /volunteer/shifts/{id}/confirm`).
   3. При `declined` или падении `active_count < min_volunteers` (или достижении `max_volunteers`) курирующие `organizer` и `coordinator` **этого** ивента получают таргетированный алерт.
 - **Обратное действие:** Изменение ответа до начала чекина (`confirmed ↔ declined`); после чекина — `409 CONFIRMATION_LOCKED`.
 
-### Волна 3 — Карты, профили персонала, P2P-замены и комьюнити
+### Волна 3 — Карты, профили персонала, P2P-замены и комьюнити — `[V3-W3 In Flight]`
 
 #### `UC-25` — Карта мероприятия и постов (`Google Maps iframe` + офлайн-fallback)
 - **Актор:** `Public` / `Volunteer` / `Coordinator` / `Organizer` (`[V3-W3 Planned]`, `REQ-V3-09`).

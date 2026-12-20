@@ -12,6 +12,7 @@ from app.domain.errors import (
     UnauthorizedError,
 )
 from app.domain.models import Role, UserContext, Volunteer
+from app.repositories.event_scope import DEFAULT_EVENT_ID, get_active_event_id
 from app.repositories.port import StoragePort
 from app.services.serialization import slot_to_dict
 
@@ -54,6 +55,13 @@ class SecurityService:
 
     def _resolve_demo_context(self, account: DemoAccount) -> UserContext:
         if account.role == Role.VOLUNTEER and account.volunteer_id is not None:
+            if get_active_event_id() != DEFAULT_EVENT_ID:
+                return UserContext(
+                    id=account.username,
+                    display_name=account.display_name,
+                    role=account.role,
+                    volunteer_id=None,
+                )
             if self._repo.get_volunteer(account.volunteer_id) is None:
                 volunteers = self._repo.list_volunteers()
                 if volunteers:

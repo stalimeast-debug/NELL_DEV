@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from app.domain.models import (
     AvailabilitySlot,
@@ -377,9 +377,11 @@ class ImportMergeService:
         self,
         store: M2OrganizerStore,
         parser: CsvParserPort,
+        on_volunteers_changed: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._store = store
         self._parser = parser
+        self._on_volunteers_changed = on_volunteers_changed
 
     # ------------------------------------------------------------------
     # Shifts Preview / Apply
@@ -1099,6 +1101,9 @@ class ImportMergeService:
                     else:
                         self._store.delete_sessions_for_volunteer(vol.id)
                         self._store.delete_volunteer(vol.id)
+
+            if self._on_volunteers_changed is not None:
+                self._on_volunteers_changed()
 
             self._store.delete_preview(preview_id)
             volunteers_count = len(self._store.list_volunteers(include_archived=False))

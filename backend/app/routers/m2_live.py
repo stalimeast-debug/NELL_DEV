@@ -106,6 +106,7 @@ async def list_notifications(
     limit: int = Query(default=50),
     event_id: Optional[str] = Query(default=None),
     category: Optional[str] = Query(default=None),
+    all_events: bool = Query(default=False),
     user: UserContext = Depends(
         require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
     ),
@@ -117,6 +118,7 @@ async def list_notifications(
         limit=limit,
         event_id=event_id,
         category=category,
+        all_events=all_events,
     )
 
 

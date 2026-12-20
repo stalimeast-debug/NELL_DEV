@@ -87,13 +87,25 @@ _schedule_view = ScheduleViewService(
 # M2 Organizer
 _m2_organizer_store = M2OrganizerStore(_repo)
 _m2_organizer_service = M2OrganizerService(
-    _m2_organizer_store, _security, _scheduler, _checkin
+    _m2_organizer_store,
+    _security,
+    _scheduler,
+    _checkin,
+    on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
 )
 _m2_export_stats = ExportStatsService(_m2_organizer_store, _scheduler)
-_m2_import_merge = ImportMergeService(_m2_organizer_store, CsvParser())
+_m2_import_merge = ImportMergeService(
+    _m2_organizer_store,
+    CsvParser(),
+    on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
+)
 # M2 Live
 _m2_live_store = M2LiveStore(_repo)
-_m2_live_service = M2LiveService(_m2_live_store, _scheduler)
+_m2_live_service = M2LiveService(
+    _m2_live_store,
+    _scheduler,
+    on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
+)
 # V3 Events
 _v3_events_store = V3EventsStore(_repo)
 _v3_events_service = V3EventsService(_v3_events_store)

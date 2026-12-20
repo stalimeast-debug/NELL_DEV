@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import secrets
 import unicodedata
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.domain.errors import (
     AlreadyAssignedError,
@@ -125,9 +125,11 @@ class M2LiveService:
         self,
         store: M2LiveStore,
         scheduler: SchedulerServicePort,
+        on_volunteers_changed: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._store = store
         self._scheduler = scheduler
+        self._on_volunteers_changed = on_volunteers_changed
 
     # ------------------------------------------------------------------
     # Workstream 1: Quick Swap & PII-free Swap Candidates
@@ -849,6 +851,9 @@ class M2LiveService:
                 summary = f"New walk-in volunteer applied: {target.full_name} ({target.id})."
                 notif_title = "New walk-in volunteer"
 
+            if self._on_volunteers_changed is not None:
+                self._on_volunteers_changed()
+
             token = secrets.token_urlsafe(24)
             user = UserContext(
                 id=f"volunteer:{target.id}",
@@ -948,6 +953,7 @@ class M2LiveService:
         limit: int = 50,
         event_id: Optional[str] = None,
         category: Optional[str] = None,
+        all_events: bool = False,
     ) -> dict[str, Any]:
         normalized_category = (category or "").strip() or None
         if (
@@ -970,6 +976,8 @@ class M2LiveService:
             limit=capped_limit,
             event_id=normalized_event_id,
             category=normalized_category,
+            actor_account_id=actor.account_id,
+            all_events=all_events,
         )
         return {"unread_count": unread_count, "items": items}
 
@@ -983,6 +991,7 @@ class M2LiveService:
                 notification_id=notification_id,
                 actor_role=actor.role.value,
                 volunteer_id=actor.volunteer_id,
+                actor_account_id=actor.account_id,
             )
             if updated is None:
                 raise NotFoundError(
@@ -996,6 +1005,7 @@ class M2LiveService:
             updated_count = self._store.mark_all_notifications_read(
                 actor_role=actor.role.value,
                 volunteer_id=actor.volunteer_id,
+                actor_account_id=actor.account_id,
             )
             return {"updated_count": updated_count}
 

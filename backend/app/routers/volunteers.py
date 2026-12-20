@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from app.dependencies import (
-    get_current_user,
     get_schedule_view_service,
     get_v3_governance_service,
     require_roles,
@@ -39,7 +38,9 @@ async def list_volunteers(
 @router.get("/{volunteer_id}")
 async def get_volunteer(
     volunteer_id: str,
-    user: UserContext = Depends(get_current_user),
+    user: UserContext = Depends(
+        require_roles(Role.ORGANIZER, Role.COORDINATOR, Role.VOLUNTEER)
+    ),
     schedule_view: ScheduleViewServicePort = Depends(get_schedule_view_service),
     governance: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> JSONResponse:

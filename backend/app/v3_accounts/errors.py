@@ -3,6 +3,14 @@
 from __future__ import annotations
 
 from app.domain.errors import DomainError
+from app.v3_events.errors import EventNotFoundError
+
+__all__ = [
+    "AccountExistsError",
+    "AccountNotFoundError",
+    "AccountSuspendedError",
+    "EventNotFoundError",
+]
 
 
 class AccountExistsError(DomainError):
@@ -18,8 +26,3 @@ class AccountNotFoundError(DomainError):
 class AccountSuspendedError(DomainError):
     code = "ACCOUNT_SUSPENDED"
     http_status = 403
-
-
-class EventNotFoundError(DomainError):
-    code = "EVENT_NOT_FOUND"
-    http_status = 404

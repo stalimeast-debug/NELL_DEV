@@ -1,17 +1,16 @@
-# Requirements — Volunteer Event Coordinator (As-Is M2 & Target V3 Platform)
+# Requirements — Volunteer Event Coordinator (As-Is V3 Waves 1–2 & Target Wave 3)
 
-Документ фиксирует текущие требования и реальный статус реализации на базе `main` (`833303e`, после мержа PR #2 `feat/m1-integration`, PR #3 `feat/m2-be-organizer`, PR #4 `feat/m2-be-live` и PR #5 `feat/frontend`), оставшийся шаг Phase 0 (`feat/m2-fe-upgrade`), а также целевую архитектуру **V3 Multi-Event Platform** (4 роли с `admin` по **Варианту A**, волны 1–3).
+Документ фиксирует текущие требования и реальный статус реализации на базе `main` (M0/M1/M2, `feat/m2-fe-upgrade`, **V3 Волна 1** и **V3 Волна 2** + фиксы аудита стыков), а также оставшуюся волну **V3 Волна 3** (контракты `10..12` в `docs/contracts/`).
 
 ---
 
 ## 1. Назначение и принцип итеративного развития
 
-- **Текущая база (As-Is @ `main` `833303e`):**
-  - Весь **M1 + M2 бэкенд** интегрирован и покрыт тестами (**`70 passed`** с реальными CSV: парсер CSV + `Disponibilitate`, MRV-распределитель, `SQLiteRepository` `backend/data/event.db`, 15 замороженных M0/M1 эндпоинтов + `POST /api/v1/dev/reset` + аддитивные маршруты `m2_organizer` и `m2_live`).
-  - **M1 Frontend MVP & Design System** (`feat/frontend`) смержены в `main`: загрузка обоих CSV, отчёт дедупликации, каталог волонтёров, ручное назначение/снятие, Quick Swap (пока `DELETE + POST` с откатом), 1-тап мобильный чекин с 3-режимным QR-сканером, публичное расписание со списком имён волонтёров + `Export CSV` + `Print`, личный QR-пропуск волонтёра (PNG) и интерактивный маскот-пчела.
-  - **Завершение Phase 0:** остаётся один контракт — `feat/m2-fe-upgrade` ([03-fe-m2-upgrade.md](./contracts/03-fe-m2-upgrade.md)), который подключает уже готовый M2-бэкенд к интерфейсу (не трогая дизайн-слой `index.css` и `shared/ui/*`), после чего фиксируется стабильный тег `v2.0-stable` и базовый Playwright-демо скрипт.
-- **Целевая эволюция (V3 — Multi-Event & 4-Role Platform):** переход к полноценной мульти-ивент платформе с ролью **`admin`**, защитой новичков, анонимными жалобами и добровольными обучалками, уведомлениями 72ч/24ч, картами Google Maps `iframe`, профилями персонала, peer-to-peer биржей замен и мини-игрой между ивентами. Сначала выполняются самые объёмные и фундаментальные миграции (Волна 1), затем продуктовое ядро (Волна 2) и визуально-комьюнити слой (Волна 3).
-- **Главное правило совместимости:** все изменения `/api/v1` выполняются **строго аддитивно** — существующие M0/M1/M2 маршруты (см. [api-contract.md](./api-contract.md)) и `70` бэкенд-тестов продолжают работать на прозрачном ивенте по умолчанию (`evt_default`) без ломки чеклиста менторов.
+- **Текущая база (As-Is @ `main`):**
+  - **M1 + M2 (BE + FE) и V3 Волны 1–2 (BE + FE)** интегрированы в `main`: парсер CSV + `Disponibilitate`, MRV-распределитель, `SQLiteRepository` (`backend/data/event.db`), мульти-ивент (`evt_default`), 4 роли с `admin` (**Вариант A**), устав и анонимные жалобы, кросс-ивент досье и сертификат, добровольные анонимные обучалки, 72ч/24ч уведомления (включая `all_events=true`).
+  - **M2 Frontend Upgrade** подключён к M2-бэкенду без правки дизайн-слоя `index.css` и `shared/ui/*`.
+- **Целевая эволюция (V3 — Волна 3):** карты Google Maps `output=embed` + офлайн-fallback (`v3_maps_profiles`), публичные профили персонала, P2P-биржа замен поверх Quick Swap и ежедневная головоломка Zip + отключаемый онбординг-гид (`v3_community`).
+- **Главное правило совместимости:** все изменения `/api/v1` выполняются **строго аддитивно** — существующие M0/M1/M2 маршруты (см. [api-contract.md](./api-contract.md)) работают на прозрачном ивенте по умолчанию (`evt_default`) без ломки чеклиста менторов.
 
 ---
 
@@ -19,15 +18,15 @@
 
 ### Technical Part — 50 баллов (проверяется менторами по фиксированному чеклисту)
 
-| Категория | Баллы | Детализация | Текущий статус (@ `833303e`) |
+| Категория | Баллы | Детализация | Текущий статус (As-Is) |
 | --- | --- | --- | --- |
-| Import and duplicates | **10** | CSV read without errors (**2**) · duplicates merged correctly (**4**) · availability turned into the right hours (**4**) | **BE Done + FE Done (M1 MVP)**; двухшаговый `merge` Preview→Resolve ждёт `feat/m2-fe-upgrade` |
-| Shift assignment | **10** | respects availability (**4**) · respects each shift's min and max (**3**) · flags uncovered shifts (**3**) | **BE Done + FE Done (M1 MVP)**; живое `active_count` и заморозка чекинов ждут `feat/m2-fe-upgrade` |
-| Check-in and hours worked | **8** | present / late / absent check-in from a phone (**4**) · hours worked calculated correctly (**4**) | **BE Done + FE Done (M1 MVP)**; 20s polling и атомарный swap ждут `feat/m2-fe-upgrade` |
-| Roles and personal data | **8** | three roles with different rights (**3**) · personal data hidden on the server too (**5**) | **BE Done + FE Done (M1 MVP)**; в V3 сохраняется строгим **Вариантом A** (`pii` на `/volunteers` — только `organizer`) |
-| Published schedule | **6** | shifts with their volunteers (**2**) · coverage of each shift (**2**) · total volunteer hours (**2**) | **BE Done + FE Done (M1 MVP)** (список имён волонтёров, покрытие, часы, Export CSV, Print) |
+| Import and duplicates | **10** | CSV read without errors (**2**) · duplicates merged correctly (**4**) · availability turned into the right hours (**4**) | **BE Done + FE Done** (включая двухшаговый `merge` Preview→Resolve) |
+| Shift assignment | **10** | respects availability (**4**) · respects each shift's min and max (**3**) · flags uncovered shifts (**3**) | **BE Done + FE Done** (включая живое `active_count` и заморозку чекинов) |
+| Check-in and hours worked | **8** | present / late / absent check-in from a phone (**4**) · hours worked calculated correctly (**4**) | **BE Done + FE Done** (включая 20s polling и атомарный Quick Swap) |
+| Roles and personal data | **8** | three roles with different rights (**3**) · personal data hidden on the server too (**5**) | **BE Done + FE Done** (в V3 расширено до 4 ролей по **Варианту A**: `pii` на `/volunteers` — только `organizer`; `admin` заблокирован на `/volunteers/{id}`) |
+| Published schedule | **6** | shifts with their volunteers (**2**) · coverage of each shift (**2**) · total volunteer hours (**2**) | **BE Done + FE Done** (список имён волонтёров, покрытие, часы, Export CSV, Print) |
 | Mobile and startup | **4** | starts with a single command from the README (**2**) · comfortable to use on a phone (**2**) | `python3 start.py` + mobile-first UI (`>= 44px`/`50px` тач-таргеты) готовы |
-| Stability and code | **4** | doesn't crash on incomplete or messy data (**2**) · readable code, clear README (**2**) | **BE Done (`70 passed` с реальными CSV)**, `tsc --noEmit` и `vite build` чисты |
+| Stability and code | **4** | doesn't crash on incomplete or messy data (**2**) · readable code, clear README (**2**) | **BE Done + FE Done** (`pytest`, `tsc --noEmit`, `vite build` чисты) |
 
 ### Jury Part — 50 баллов (субъективная оценка жюри после 5-минутного демо + 3 мин Q&A)
 
@@ -62,29 +61,27 @@
 | `REQ-M1-11` | Личное расписание волонтёра (`GET /api/v1/volunteer/my-schedule`) | **BE Done** | **FE Done** | `MySchedulePage.tsx`: ближайшая смена, часы, бейджи, QR-пропуск `volcheck:v1:<id>` и сохранение PNG. |
 | `REQ-M1-12` | Постоянное хранилище SQLite и запуск одной командой | **BE Done** | — | `backend/data/event.db`, `VOLUNTEER_DB_PATH`, WAL, `RLock`, `close()`, `python3 start.py`. |
 
-### 3.2. M2 Backend Status (Phase 0 — осталось подключить в `feat/m2-fe-upgrade`)
+### 3.2. M2 Status (BE Done + FE Done)
 
-| ID | Требование | Backend (`833303e`) | Frontend |
+| ID | Требование | Backend | Frontend |
 | --- | --- | --- | --- |
-| `REQ-M2-01` | Ручной CRUD смен (`POST/PATCH/DELETE`, конфликты `409`, `archived`) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-02` | Ручной CRUD волонтёров, ручное слияние, бейдж `< 18` (`organizer` only) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-03` | Подтверждённый сброс ивента (`POST /api/v1/event/reset`) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-04` | Статистика организатора и экспорт `timesheet.csv` / `schedule.csv` | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** *(клиентский `schedule.csv` уже есть)* |
-| `REQ-M2-05` | `Claimable Profile` (`volunteer-login`, `demo-volunteers`) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-06` | Атомарный `Quick Swap` + `swap-candidates` без PII + `event_log` | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** *(пока 2-шаговый `DELETE + POST`)* |
-| `REQ-M2-07` | Самозапись волонтёра на открытые смены (TOCTOU-safe под `RLock`) | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-08` | Отказ волонтёра от смены (запрет после чекина `409 CHECKIN_LOCKED`) | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-09` | Самостоятельное обновление доступности (защита активных слотов) | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-10` | Walk-in заявка (`POST /volunteers/apply`) с привязкой дублей и отзывом | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** |
+| `REQ-M2-01` | Ручной CRUD смен (`POST/PATCH/DELETE`, конфликты `409`, `archived`) | **BE Done** (`m2_organizer`) | **FE Done** (`ShiftCrudModal.tsx`) |
+| `REQ-M2-02` | Ручной CRUD волонтёров, ручное слияние, бейдж `< 18` (`organizer` only) | **BE Done** (`m2_organizer`) | **FE Done** (`VolunteerCrudModal.tsx`, `ManualMergeModal.tsx`) |
+| `REQ-M2-03` | Подтверждённый сброс ивента (`POST /api/v1/event/reset`) | **BE Done** (`m2_organizer`) | **FE Done** (`EventResetModal.tsx`) |
+| `REQ-M2-04` | Статистика организатора и экспорт `timesheet.csv` / `schedule.csv` | **BE Done** (`m2_organizer`) | **FE Done** (`StatsOverviewPanel.tsx`) |
+| `REQ-M2-05` | `Claimable Profile` (`volunteer-login`, `demo-volunteers`) | **BE Done** (`m2_organizer`) | **FE Done** (`LoginPage.tsx`) |
+| `REQ-M2-06` | Атомарный `Quick Swap` + `swap-candidates` без PII + `event_log` | **BE Done** (`m2_live`) | **FE Done** (`QuickSwapModal.tsx`) |
+| `REQ-M2-07` | Самозапись волонтёра на открытые смены (TOCTOU-safe под `RLock`) | **BE Done** (`m2_live`) | **FE Done** (`MySchedulePage.tsx`) |
+| `REQ-M2-08` | Отказ волонтёра от смены (запрет после чекина `409 CHECKIN_LOCKED`) | **BE Done** (`m2_live`) | **FE Done** (`MySchedulePage.tsx`) |
+| `REQ-M2-09` | Самостоятельное обновление доступности (защита активных слотов) | **BE Done** (`m2_live`) | **FE Done** (`MySchedulePage.tsx`) |
+| `REQ-M2-10` | Walk-in заявка (`POST /volunteers/apply`) с привязкой дублей и отзывом | **BE Done** (`m2_live`) | **FE Done** (`WalkInApplyModal.tsx`) |
 | `REQ-M2-11` | Офлайн QR Check-in (строго `volcheck:v1:<id>`, без PII) | — (клиентский) | **FE Done** (`QrCheckinModal.tsx`, `MySchedulePage.tsx`) |
-| `REQ-M2-12` | Офлайн In-App уведомления и `GET /api/v1/events/log` (без PII) | **BE Done** (`m2_live`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-13` | Двухшаговый импорт CSV `replace`/`merge` (`Preview → Resolve → Apply`) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-14` | Очередь «Требуют внимания» (`Action Required`) | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
-| `REQ-M2-15` | Живое покрытие (`active_count`, `is_understaffed_live`) и заморозка чекинов | **BE Done** (`m2_organizer`) | **FE Pending (M2-Upgrade)** |
+| `REQ-M2-12` | Офлайн In-App уведомления и `GET /api/v1/events/log` (без PII) | **BE Done** (`m2_live`) | **FE Done** (`NotificationsDrawer.tsx`) |
+| `REQ-M2-13` | Двухшаговый импорт CSV `replace`/`merge` (`Preview → Resolve → Apply`) | **BE Done** (`m2_organizer`) | **FE Done** (`CsvMergeModal.tsx`) |
+| `REQ-M2-14` | Очередь «Требуют внимания» (`Action Required`) | **BE Done** (`m2_organizer`) | **FE Done** (`ActionRequiredTab.tsx`) |
+| `REQ-M2-15` | Живое покрытие (`active_count`, `is_understaffed_live`) и заморозка чекинов | **BE Done** (`m2_organizer`) | **FE Done** (`ShiftsPage.tsx`, `CheckinDetailPage.tsx`) |
 
-**Фактическая база проверок (@ `833303e`):**
-- `pytest` (`backend/` с реальными CSV `ture.csv`, `voluntari.csv`): **`70 passed, 1 warning in 6.92s`** (8 сьютов).
-- `frontend/`: `npx tsc --noEmit` (`0` ошибок) и `npm run build` (`dist/assets/index-Djw1gCQP.js 457.32 kB`, `gzip: 144.47 kB`).
+> **Статус V3:** Волны 1–2 (`REQ-V3-01`..`REQ-V3-08`) — **BE Done + FE Done** на `main` (включая автопривязку Варианта A во всех 4 точках создания волонтёров, мульти-ивент резолв волонтёров и `all_events=true` для уведомлений). Волна 3 (`REQ-V3-09`..`REQ-V3-12`) — контракты `docs/contracts/10..12` нарезаны и ожидают реализации.
 
 ---
 
