@@ -1,0 +1,13 @@
+{
+  "name": "nell-demo-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node serve_dist.mjs",
+    "record": "node record_demo.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.50.0"
+  }
+}

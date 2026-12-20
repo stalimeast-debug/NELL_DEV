@@ -232,3 +232,6 @@ backend/.venv/
 backend/data/*.db
 backend/data/*.db-wal
 backend/data/*.db-shm
+
+# Demo video recording outputs
+scripts/demo/output/
