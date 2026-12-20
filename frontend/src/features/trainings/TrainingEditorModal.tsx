@@ -15,6 +15,11 @@ import {
 import { ApiError } from "../../shared/api/client";
 import { createTraining, updateTraining } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
+import {
+  formatCategoryLabel,
+  normalizeCategoryValue,
+  TRAINING_CATEGORIES,
+} from "../../shared/constants/categories";
 import type {
   TrainingCard,
   TrainingContent,
@@ -362,6 +367,16 @@ export function TrainingEditorModal({
 
   const jsonPreview = useMemo(() => parseAiJsonText(jsonInput), [jsonInput]);
   const schemaDetails = useMemo(() => formatSchemaErrorDetails(error), [error]);
+  const hasCustomCategoryOption =
+    Boolean(category.trim()) &&
+    !TRAINING_CATEGORIES.some(
+      (c) => c.value === normalizeCategoryValue(category)
+    );
+  const selectedCategoryValue = TRAINING_CATEGORIES.some(
+    (c) => c.value === normalizeCategoryValue(category)
+  )
+    ? normalizeCategoryValue(category)
+    : category;
 
   const handleClose = () => {
     if (saving) return;
@@ -608,15 +623,25 @@ export function TrainingEditorModal({
             placeholder="e.g. First-Timer Event Basics"
           />
           <div className="grid grid-cols-2 gap-2">
-            <Input
+            <Select
               id="training-category"
               label="Category *"
               required
               disabled={saving}
-              value={category}
+              value={selectedCategoryValue}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder="orientation"
-            />
+            >
+              {TRAINING_CATEGORIES.map((cat) => (
+                <option key={cat.value} value={cat.value}>
+                  {cat.label}
+                </option>
+              ))}
+              {hasCustomCategoryOption && (
+                <option value={category}>
+                  {formatCategoryLabel(category)} (custom)
+                </option>
+              )}
+            </Select>
             <Input
               id="training-duration"
               label="Minutes *"

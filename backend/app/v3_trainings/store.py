@@ -27,19 +27,46 @@ STARTER_TRAINING_CONTENT: dict[str, Any] = {
             "id": "card_1",
             "title": "Before Your Shift",
             "body_md": (
-                "Confirm your shift at least 72 hours ahead when possible, arrive 10 minutes early, "
-                "and check in with your coordinator at the assigned post."
+                "Confirm your shift at least 72 hours ahead when possible, review your assigned post "
+                "details, and plan to arrive 10 minutes before the shift start time."
             ),
-            "tip": "If plans change, release your shift early so another volunteer can step in.",
+            "tip": "If plans change, release or decline your shift early so another volunteer can step in.",
         },
         {
             "id": "card_2",
-            "title": "Privacy & Respect",
+            "title": "Arrival, Check-In & Lateness",
             "body_md": (
-                "Treat all guests and teammates with respect. Never share personal emails, phone numbers, "
-                "or ages outside authorized event operations."
+                "Head to the event assembly point and find your post coordinator. Check in using your "
+                "personal QR pass or by giving your name so hours are tracked accurately."
             ),
-            "tip": "Flag safety hazards to your coordinator immediately.",
+            "tip": "If you are running late, notify your coordinator or organizer right away instead of skipping silently.",
+        },
+        {
+            "id": "card_3",
+            "title": "Privacy & Personal Data",
+            "body_md": (
+                "Coordinators and public schedules follow a zero-PII rule. Never share volunteer emails, "
+                "phone numbers, or ages publicly or outside authorized event operations."
+            ),
+            "tip": "Refer contact requests directly to an authorized event organizer.",
+        },
+        {
+            "id": "card_4",
+            "title": "Safety & Incident Escalation",
+            "body_md": (
+                "Watch for venue hazards such as blocked exits, spills, or overcrowded queues. "
+                "Pause any unsafe activity immediately and escalate to your coordinator or organizer."
+            ),
+            "tip": "Report near-misses as well as incidents so the team can fix risks early.",
+        },
+        {
+            "id": "card_5",
+            "title": "Respect, Charter & Anonymous Feedback",
+            "body_md": (
+                "Work with guests and teammates patiently—many volunteers are first-timers. "
+                "Review the Volunteer Charter for shared expectations and use anonymous complaints if an issue needs formal review."
+            ),
+            "tip": "If you need coverage before check-in, post your shift on the Community Swap Board.",
         },
     ],
     "quiz": [
@@ -49,10 +76,66 @@ STARTER_TRAINING_CONTENT: dict[str, Any] = {
             "options": [
                 "Decline or release it early so the team can arrange coverage",
                 "Ignore it and let the coordinator guess",
+                "Wait until after the shift ends to mention it",
             ],
             "correct_index": 0,
             "explanation": "Early notice gives organizers time to assign a backup volunteer.",
-        }
+        },
+        {
+            "id": "q_2",
+            "question": "What is the best action if you realize you will arrive 15 minutes late to your shift?",
+            "options": [
+                "Skip the shift without telling anyone",
+                "Notify your post coordinator right away and check in on arrival",
+                "Ask a random guest to cover your post",
+            ],
+            "correct_index": 1,
+            "explanation": "Prompt notice lets your coordinator cover the opening minutes and record check-in properly.",
+        },
+        {
+            "id": "q_3",
+            "question": "How should you handle volunteer emails, phone numbers, and ages during an event?",
+            "options": [
+                "Post them on the public schedule so teams can coordinate faster",
+                "Read them aloud at the assembly point",
+                "Never share personal contact details outside authorized event operations",
+            ],
+            "correct_index": 2,
+            "explanation": "Public schedules and coordinators operate under a strict zero-PII rule.",
+        },
+        {
+            "id": "q_4",
+            "question": "You spot an unsafe hazard at your post (such as a blocked exit). What should you do first?",
+            "options": [
+                "Pause the unsafe activity and escalate immediately to your coordinator or organizer",
+                "Wait until the end of your shift to write a note",
+                "Leave your post unannounced without warning anyone",
+            ],
+            "correct_index": 0,
+            "explanation": "Immediate escalation protects guests and volunteers before an incident occurs.",
+        },
+        {
+            "id": "q_5",
+            "question": "Where can you review community expectations or report a concern confidentially?",
+            "options": [
+                "Post private details in a public event comment",
+                "Read the Volunteer Charter and use the anonymous complaints channel",
+                "Keep the concern to yourself permanently",
+            ],
+            "correct_index": 1,
+            "explanation": "The Volunteer Charter defines shared standards, and complaints can be filed anonymously.",
+        },
+        {
+            "id": "q_6",
+            "question": "Before check-in begins, how should you handle a shift you need someone else to take over?",
+            "options": [
+                "Tell nobody and hope another team handles it",
+                "Hand your QR pass to a friend who is not registered",
+                "Use the replacement or swap flow so coverage stays tracked in the roster",
+            ],
+            "correct_index": 2,
+            "explanation": "Tracked swaps keep attendance, coverage counts, and safety rosters accurate.",
+        },
     ],
 }
 
@@ -220,6 +303,33 @@ class V3TrainingsStore:
                         now,
                     ),
                 )
+            else:
+                starter_row = self._conn.execute(
+                    "SELECT content_json, status, author_account_id FROM trainings WHERE id = ?",
+                    (STARTER_TRAINING_ID,),
+                ).fetchone()
+                if (
+                    starter_row is not None
+                    and str(starter_row["author_account_id"]) == "acc_demo_admin"
+                    and str(starter_row["status"]) == "published"
+                ):
+                    try:
+                        existing_content = json.loads(str(starter_row["content_json"]))
+                    except (ValueError, TypeError):
+                        existing_content = None
+                    if (
+                        isinstance(existing_content, dict)
+                        and isinstance(existing_content.get("quiz"), list)
+                        and len(existing_content["quiz"]) <= 1
+                    ):
+                        self._conn.execute(
+                            "UPDATE trainings SET content_json = ?, updated_at = ? WHERE id = ?",
+                            (
+                                json.dumps(STARTER_TRAINING_CONTENT, ensure_ascii=False),
+                                now,
+                                STARTER_TRAINING_ID,
+                            ),
+                        )
 
     # ------------------------------------------------------------------
     # Trainings CRUD & Moderation

@@ -20,9 +20,9 @@ const POSE_SRC: Record<MascotPose, string> = {
 };
 
 const POSE_ALT: Record<MascotPose, string> = {
-  welcome: "Winter bumblebee mascot in a cranberry scarf holding a brass lantern",
-  empty: "Winter bumblebee mascot holding a folded schedule slip beside a spruce sprig",
-  success: "Winter bumblebee mascot lifting a festival pass stamped with a checkmark",
+  welcome: "Volunteer bee mascot waving with an event pass",
+  empty: "Volunteer bee mascot holding a blank clipboard and pencil",
+  success: "Volunteer bee mascot celebrating with a checkmark clipboard",
 };
 
 const DEFAULT_TIPS: Record<MascotPose, string[]> = {
@@ -36,8 +36,8 @@ const DEFAULT_TIPS: Record<MascotPose, string[]> = {
     "Try adjusting filters to see more results.",
   ],
   success: [
+    "Every shift is covered — great teamwork.",
     "Your shift pass is confirmed and ready for quick QR check-in.",
-    "Thanks for helping keep every post warm and covered.",
   ],
 };
 
@@ -48,8 +48,8 @@ const SIZE_CLASSES: Record<MascotSize, string> = {
 };
 
 /**
- * Risograph winter bee mascot (Nordic Spruce Almanac).
- * Uses mix-blend-multiply so the warm-cotton ground blends seamlessly onto birch/cotton surfaces.
+ * Volunteer bee mascot (Nordic Spruce Almanac).
+ * Uses mix-blend-multiply so the light background blends seamlessly onto birch/cotton surfaces.
  * NEVER render inside /checkin* routes.
  */
 export function Mascot({
@@ -104,7 +104,7 @@ export function Mascot({
       <button
         type="button"
         onClick={handleTap}
-        aria-label="Tap winter bee mascot for a quick tip"
+        aria-label="Tap volunteer bee mascot for a quick tip"
         className="group inline-flex flex-col items-center gap-1 rounded-[var(--radius-md)] p-1.5 transition-colors hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2"
       >
         <img

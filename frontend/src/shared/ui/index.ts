@@ -12,6 +12,11 @@ export {
   type CardProps,
   type CardVariant,
 } from "./Card";
+export {
+  CookieNotice,
+  STORAGE_NOTICE_ACK_KEY,
+  type CookieNoticeProps,
+} from "./CookieNotice";
 export { Drawer, type DrawerProps } from "./Drawer";
 export { Dropdown, type DropdownOption, type DropdownProps } from "./Dropdown";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
