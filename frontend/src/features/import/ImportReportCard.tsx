@@ -23,9 +23,9 @@ function WarningsBox({ warnings }: { warnings: string[] }) {
   }
 
   return (
-    <div className="rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-[var(--warning)]">
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
-        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+    <div className="rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-[var(--warning-fg)]">
+      <div className="flex items-center gap-1.5 text-xs font-semibold">
+        <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <span>Warnings ({warnings.length})</span>
       </div>
       <ul className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-[var(--text)]">
@@ -52,14 +52,15 @@ export function ImportReportCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2
-                className="h-5 w-5 text-[var(--success)]"
+                className="h-5 w-5 text-[var(--success-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <h3 className="text-base font-semibold text-[var(--text)]">
                 Shifts CSV report
               </h3>
             </div>
-            <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--success)]">
+            <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--success-fg)]">
               {shiftsReport.shifts_count} shifts detected
             </span>
           </div>
@@ -92,7 +93,8 @@ export function ImportReportCard({
               <div>
                 <div className="flex items-center gap-2">
                   <CheckCircle2
-                    className="h-5 w-5 text-[var(--success)]"
+                    className="h-5 w-5 text-[var(--success-fg)]"
+                    strokeWidth={1.75}
                     aria-hidden="true"
                   />
                   <h3 className="text-base font-semibold text-[var(--text)]">
@@ -118,7 +120,7 @@ export function ImportReportCard({
             </div>
             <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
               <p className="text-xs text-[var(--text-muted)]">Unique</p>
-              <p className="mt-0.5 text-xl font-semibold text-[var(--success)]">
+              <p className="mt-0.5 text-xl font-semibold text-[var(--success-fg)]">
                 {volunteersReport.unique_volunteers}
               </p>
             </div>
@@ -137,7 +139,7 @@ export function ImportReportCard({
           </div>
 
           <div className="space-y-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">
               Availability breakdown
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

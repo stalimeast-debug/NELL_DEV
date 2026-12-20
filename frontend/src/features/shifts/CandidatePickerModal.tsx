@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Star, UserPlus, Users } from "lucide-react";
+import { Search, UserPlus, Users } from "lucide-react";
 import { assignVolunteer, getCandidates } from "../../shared/api/endpoints";
 import type {
   CandidateVolunteer,
@@ -8,9 +8,11 @@ import type {
 import { Button } from "../../shared/ui/Button";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Modal } from "../../shared/ui/Modal";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 export interface CandidatePickerModalProps {
@@ -121,9 +123,9 @@ export function CandidatePickerModal({
         />
 
         {isFull && (
-          <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] px-3.5 py-2.5 text-sm font-medium text-[var(--info)]">
-            This shift has reached maximum capacity. Remove or swap a volunteer first.
-          </div>
+          <InlineAlert tone="info" title="Shift at maximum capacity">
+            Remove or swap a volunteer before adding another.
+          </InlineAlert>
         )}
 
         <Input
@@ -159,10 +161,7 @@ export function CandidatePickerModal({
                         {candidate.full_name}
                       </span>
                       {candidate.matches_preferred_post && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success)]">
-                          <Star className="h-3 w-3" aria-hidden="true" />
-                          <span>Preferred post</span>
-                        </span>
+                        <StatusBadge tone="ok">Preferred post</StatusBadge>
                       )}
                     </div>
                     <p className="text-xs text-[var(--text-muted)]">

@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import {
-  AlertTriangle,
   ArrowLeftRight,
   BellRing,
   CheckSquare,
@@ -14,7 +13,8 @@ import type {
   ShiftWithAssignments,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
-import { Card, type CardAccent } from "../../shared/ui/Card";
+import { Card } from "../../shared/ui/Card";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
 
@@ -35,32 +35,21 @@ const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
 
 const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
   unconfirmed:
-    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral)]",
+    "border-[var(--neutral-border)] bg-[var(--neutral-bg)] text-[var(--neutral-fg)]",
   confirmed:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]",
   declined:
-    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]",
 };
 
 function progressTone(status: CoverageStatus): string {
   switch (status) {
     case "full":
-      return "bg-[var(--info)]";
+      return "bg-[var(--info-solid)]";
     case "covered":
-      return "bg-[var(--success)]";
+      return "bg-[var(--accent)]";
     case "uncovered":
-      return "bg-[var(--danger)]";
-  }
-}
-
-function cardAccent(status: CoverageStatus): CardAccent {
-  switch (status) {
-    case "full":
-      return "info";
-    case "covered":
-      return "success";
-    case "uncovered":
-      return "danger";
+      return "bg-[var(--danger-solid)]";
   }
 }
 
@@ -95,7 +84,7 @@ export function ShiftCard({
   return (
     <Card
       padding="md"
-      accent={cardAccent(shift.coverage_status)}
+      variant="operate"
       className="space-y-4"
     >
       {/* Header */}
@@ -162,40 +151,22 @@ export function ShiftCard({
 
       {/* Live understaffed alert when absences drop active staffing below min */}
       {isUnderstaffedLive && absentCount > 0 && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--text)]"
+        <InlineAlert
+          tone="danger"
+          title={`Understaffed live: ${activeCount} active of ${shift.min_volunteers} required (${absentCount} absent)`}
         >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]"
-            aria-hidden="true"
-          />
-          <span>
-            <strong>Understaffed live:</strong> {activeCount} active of{" "}
-            {shift.min_volunteers} required ({absentCount} absent). Use Swap on an
-            absent row to replace immediately.
-          </span>
-        </div>
+          Use Swap on an absent row to replace immediately.
+        </InlineAlert>
       )}
 
       {/* Declined confirmation alert so organizer can swap immediately */}
       {declinedCount > 0 && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-xs text-[var(--text)]"
+        <InlineAlert
+          tone="warn"
+          title={`${declinedCount} volunteer${declinedCount === 1 ? "" : "s"} declined confirmation`}
         >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
-            aria-hidden="true"
-          />
-          <span>
-            <strong>
-              {declinedCount} volunteer{declinedCount === 1 ? "" : "s"} declined
-              confirmation.
-            </strong>{" "}
-            Use Swap on the highlighted row to assign a replacement.
-          </span>
-        </div>
+          Use Swap on the highlighted row to assign a replacement.
+        </InlineAlert>
       )}
 
       {/* Capacity scale with minimum threshold marker */}
@@ -213,7 +184,7 @@ export function ShiftCard({
                 <strong
                   className={
                     isUnderstaffedLive
-                      ? "text-[var(--danger)]"
+                      ? "text-[var(--danger-fg)]"
                       : "text-[var(--text)]"
                   }
                 >
@@ -238,7 +209,7 @@ export function ShiftCard({
           {minMarkerPct > 0 && minMarkerPct < 100 && (
             <span
               title={`Minimum required: ${shift.min_volunteers}`}
-              className="absolute inset-y-0 w-0.5 bg-[var(--text)]/40"
+              className="absolute inset-y-0 w-0.5 bg-[var(--text-muted)]"
               style={{ left: `${minMarkerPct}%` }}
               aria-hidden="true"
             />
@@ -248,16 +219,16 @@ export function ShiftCard({
 
       {/* Assigned volunteers list */}
       <div className="space-y-2 border-t border-[var(--border)] pt-3">
-        <p className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+        <p className="text-xs font-semibold text-[var(--text-muted)]">
           Assigned volunteers ({shift.assignments.length})
         </p>
 
         {shift.assignments.length === 0 ? (
-          <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)]/60 px-3.5 py-3 text-sm text-[var(--text-muted)]">
+          <p className="rounded-[var(--radius-sm)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)] px-3.5 py-3 text-sm text-[var(--text-muted)]">
             No volunteers assigned yet. Use Add or Auto-Assign to cover this shift.
           </p>
         ) : (
-          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
+          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)]">
             {shift.assignments.map((a) => {
               const isRemoving =
                 removingKey === `${shift.id}:${a.volunteer_id}`;
@@ -269,7 +240,7 @@ export function ShiftCard({
                   key={a.volunteer_id}
                   className={`flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
                     isDeclined
-                      ? "bg-[var(--danger-bg)]/60"
+                      ? "bg-[var(--danger-bg)]"
                       : "bg-[var(--surface)]"
                   }`}
                 >

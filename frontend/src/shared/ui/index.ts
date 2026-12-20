@@ -8,7 +8,6 @@ export {
 } from "./Button";
 export {
   Card,
-  type CardAccent,
   type CardPadding,
   type CardProps,
   type CardVariant,

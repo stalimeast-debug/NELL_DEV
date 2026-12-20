@@ -25,7 +25,9 @@ import { Input, Select } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
 import { Modal } from "../../shared/ui/Modal";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { AccountCrudModal } from "./AccountCrudModal";
 import { AccountsCsvImportModal } from "./AccountsCsvImportModal";
@@ -133,7 +135,7 @@ export function AdminAccountsPage() {
   const hasFilters = Boolean(search.trim() || roleFilter || statusFilter);
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Platform Accounts"
         subtitle="Exclusive admin governance for platform accounts, roles, suspensions, bulk CSV import, and guest promotion."
@@ -295,7 +297,7 @@ export function AdminAccountsPage() {
               <Card
                 key={acc.id}
                 padding="md"
-                accent={isSuspended ? "danger" : "success"}
+                variant="operate"
                 className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0 space-y-1">
@@ -303,22 +305,12 @@ export function AdminAccountsPage() {
                     <p className="text-base font-bold text-[var(--text)]">
                       {acc.display_name}
                     </p>
-                    <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold capitalize text-[var(--accent)]">
-                      {acc.role}
-                    </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${
-                        isSuspended
-                          ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]"
-                          : "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]"
-                      }`}
-                    >
+                    <StatusBadge tone="neutral">{acc.role}</StatusBadge>
+                    <StatusBadge tone={isSuspended ? "danger" : "ok"}>
                       {acc.status}
-                    </span>
+                    </StatusBadge>
                     {acc.is_super_admin && (
-                      <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--info)]">
-                        Super Admin
-                      </span>
+                      <StatusBadge tone="info">Super Admin</StatusBadge>
                     )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
@@ -426,6 +418,6 @@ export function AdminAccountsPage() {
             : "Suspending immediately revokes all active sessions for this account and blocks sign-in until reactivated."}
         </p>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }
