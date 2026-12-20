@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.v3_trainings.errors import InvalidTrainingSchemaError
 
@@ -201,3 +201,5 @@ class ShiftReminderRequest(BaseModel):
 
 class ShiftConfirmRequest(BaseModel):
     status: Literal["confirmed", "declined"]
+    reason: Optional[str] = Field(default=None, max_length=500)
+    release_slot: bool = False

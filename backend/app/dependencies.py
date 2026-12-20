@@ -82,17 +82,23 @@ _security = SecurityService(
     account_lookup=_v3_accounts_store,
     allow_demo_accounts=_demo_mode,
 )
-_scheduler = SchedulerService(_repo)
+# V3 Events (store initialized before ScheduleViewService for cross-event lookups)
+_v3_events_store = V3EventsStore(_repo, seed_demo_staff=_demo_mode)
+# V3 W2 Trainings & Reminders (store needed before Scheduler & ScheduleViewService)
+_v3_trainings_store = V3TrainingsStore(_repo)
+# M2 Live (store needed before SchedulerService for invitation/removal notifications)
+_m2_live_store = M2LiveStore(_repo)
+_scheduler = SchedulerService(
+    _repo,
+    confirmation_store=_v3_trainings_store,
+    live_store=_m2_live_store,
+)
 _checkin = CheckinService(_repo)
 _import_service = ImportService(
     _repo,
     CsvParser(),
     on_volunteers_imported=_v3_accounts_service.reconcile_imported_volunteers,
 )
-# V3 Events (store initialized before ScheduleViewService for cross-event lookups)
-_v3_events_store = V3EventsStore(_repo, seed_demo_staff=_demo_mode)
-# V3 W2 Trainings & Reminders (store needed before ScheduleViewService)
-_v3_trainings_store = V3TrainingsStore(_repo)
 _schedule_view = ScheduleViewService(
     _repo,
     _scheduler,
@@ -116,11 +122,12 @@ _m2_import_merge = ImportMergeService(
     on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
 )
 # M2 Live
-_m2_live_store = M2LiveStore(_repo)
 _m2_live_service = M2LiveService(
     _m2_live_store,
     _scheduler,
     on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
+    confirmation_store=_v3_trainings_store,
+    events_store=_v3_events_store,
 )
 # V3 Events
 _v3_events_service = V3EventsService(_v3_events_store)
@@ -128,7 +135,11 @@ _v3_events_service = V3EventsService(_v3_events_store)
 _v3_governance_store = V3GovernanceStore(_repo)
 _v3_governance_service = V3GovernanceService(_v3_governance_store)
 # V3 W2 Trainings & Reminders
-_v3_trainings_service = V3TrainingsService(_v3_trainings_store, _m2_live_store)
+_v3_trainings_service = V3TrainingsService(
+    _v3_trainings_store,
+    _m2_live_store,
+    events_store=_v3_events_store,
+)
 # V3 W3 Maps & Profiles
 _v3_maps_profiles_store = V3MapsProfilesStore(_repo)
 _v3_maps_profiles_service = V3MapsProfilesService(_v3_maps_profiles_store)
