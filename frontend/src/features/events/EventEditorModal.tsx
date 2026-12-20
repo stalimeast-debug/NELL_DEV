@@ -31,7 +31,7 @@ function isSafeCoverUrl(raw: string): boolean {
   if (trimmed.includes("..")) return false;
   if (
     trimmed.startsWith("/events/covers/") ||
-    trimmed.startsWith("/uploads/event-covers/")
+    /^\/api\/v1\/events\/[A-Za-z0-9_-]+\/cover(?:\?v=[0-9]+)?$/.test(trimmed)
   ) {
     return true;
   }
