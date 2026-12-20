@@ -6,12 +6,35 @@ Zero FastAPI/Starlette imports; raises existing DomainError subclasses only.
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote_plus, urlparse
 
 from app.domain.errors import ValidationDomainError
+from app.v3_accounts.errors import AccountNotFoundError
+from app.v3_events.auth_compat import CallerContext
+from app.v3_events.errors import EventAccessDeniedError, EventNotFoundError
+from app.v3_maps_profiles.schemas import PostLocationUpdateRequest
+from app.v3_maps_profiles.store import V3MapsProfilesStore
 
 MAX_AVATAR_URL_LEN = 512
+MAX_POST_KEY_LEN = 64
+MAX_POST_NAME_LEN = 120
+MAX_DESCRIPTION_LEN = 1000
+MAX_LOCATION_FIELD_LEN = 255
+
+
+def _validate_max_len(
+    value: Optional[str],
+    field: str,
+    max_len: int,
+) -> Optional[str]:
+    cleaned = _clean_optional_str(value)
+    if cleaned is not None and len(cleaned) > max_len:
+        raise ValidationDomainError(
+            f"{field} must not exceed {max_len} characters.",
+            {"field": field, "max_length": max_len},
+        )
+    return cleaned
 
 
 def _clean_optional_str(value: Optional[str]) -> Optional[str]:
@@ -120,3 +143,208 @@ def validate_avatar_url(raw: Optional[str]) -> Optional[str]:
             {"field": "avatar_url", "scheme": scheme or None},
         )
     return cleaned
+
+
+class V3MapsProfilesService:
+    """Service layer for V3 Wave 3 Venue & Post Maps (REQ-V3-09) and Staff Profiles (REQ-V3-10)."""
+
+    def __init__(self, store: V3MapsProfilesStore) -> None:
+        self._store = store
+
+    def get_event_map(self, event_id: str) -> dict[str, Any]:
+        event = self._store.get_event_map_row(event_id)
+        if event is None:
+            raise EventNotFoundError(
+                f"Event '{event_id}' was not found.",
+                {"event_id": event_id},
+            )
+
+        location_name = _clean_optional_str(event["location_name"])
+        address = _clean_optional_str(event["address"])
+        assembly_point = _clean_optional_str(event["assembly_point"])
+        maps_query = _clean_optional_str(event["maps_query"])
+        lat = event["lat"]
+        lng = event["lng"]
+        venue_embed_url, venue_open_url = build_map_urls(
+            maps_query,
+            lat,
+            lng,
+            address=address,
+            location_name=location_name,
+        )
+        venue = {
+            "location_name": location_name,
+            "address": address,
+            "assembly_point": assembly_point,
+            "lat": lat,
+            "lng": lng,
+            "maps_query": maps_query,
+            "embed_url": venue_embed_url,
+            "open_url": venue_open_url,
+        }
+
+        shift_posts = dict(self._store.list_shift_posts(event_id))
+        saved_posts = {p["post_key"]: p for p in self._store.list_event_posts(event_id)}
+        all_post_keys = sorted(set(shift_posts.keys()) | set(saved_posts.keys()))
+
+        coord_ids = [
+            str(p["coordinator_account_id"])
+            for p in saved_posts.values()
+            if p.get("coordinator_account_id")
+        ]
+        coord_names = self._store.get_display_names_by_ids(coord_ids)
+
+        posts_out: list[dict[str, Any]] = []
+        for post_key in all_post_keys:
+            saved = saved_posts.get(post_key)
+            if saved is not None:
+                p_name = saved["post_name"]
+                p_desc = saved["description"]
+                p_assembly = saved["assembly_point"]
+                p_lat = saved["lat"]
+                p_lng = saved["lng"]
+                p_query = saved["maps_query"]
+                p_coord_id = saved["coordinator_account_id"]
+            else:
+                p_name = shift_posts[post_key]
+                p_desc = None
+                p_assembly = None
+                p_lat = None
+                p_lng = None
+                p_query = None
+                p_coord_id = None
+
+            p_embed, p_open = build_map_urls(
+                p_query,
+                p_lat,
+                p_lng,
+                address=p_assembly,
+            )
+            posts_out.append(
+                {
+                    "post_key": post_key,
+                    "post_name": p_name,
+                    "description": p_desc,
+                    "assembly_point": p_assembly,
+                    "lat": p_lat,
+                    "lng": p_lng,
+                    "maps_query": p_query,
+                    "embed_url": p_embed,
+                    "open_url": p_open,
+                    "coordinator_account_id": p_coord_id,
+                    "coordinator_display_name": (
+                        coord_names.get(p_coord_id) if p_coord_id else None
+                    ),
+                }
+            )
+
+        return {
+            "event_id": event_id,
+            "venue": venue,
+            "posts": posts_out,
+        }
+
+    def upsert_post_location(
+        self,
+        event_id: str,
+        post_key: str,
+        payload: PostLocationUpdateRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        event = self._store.get_event_map_row(event_id)
+        if event is None:
+            raise EventNotFoundError(
+                f"Event '{event_id}' was not found.",
+                {"event_id": event_id},
+            )
+
+        if not caller.is_admin:
+            if not (
+                caller.is_organizer
+                and self._store.is_event_organizer(
+                    event_id, caller.staff_candidate_ids()
+                )
+            ):
+                raise EventAccessDeniedError(
+                    f"You do not have organizer access to event '{event_id}'.",
+                    {"event_id": event_id},
+                )
+
+        cleaned_post_key = post_key.strip()
+        if not cleaned_post_key or len(cleaned_post_key) > MAX_POST_KEY_LEN:
+            raise ValidationDomainError(
+                f"post_key must be between 1 and {MAX_POST_KEY_LEN} characters.",
+                {"field": "post_key"},
+            )
+
+        lat, lng = validate_coordinates(payload.lat, payload.lng)
+        requested_post_name = _validate_max_len(
+            payload.post_name, "post_name", MAX_POST_NAME_LEN
+        )
+        description = _validate_max_len(
+            payload.description, "description", MAX_DESCRIPTION_LEN
+        )
+        assembly_point = _validate_max_len(
+            payload.assembly_point, "assembly_point", MAX_LOCATION_FIELD_LEN
+        )
+        maps_query = _validate_max_len(
+            payload.maps_query, "maps_query", MAX_LOCATION_FIELD_LEN
+        )
+        coordinator_account_id = _clean_optional_str(payload.coordinator_account_id)
+
+        if coordinator_account_id is not None:
+            coord_acc = self._store.get_account_role_and_name(coordinator_account_id)
+            if coord_acc is None:
+                raise AccountNotFoundError(
+                    f"Account '{coordinator_account_id}' was not found.",
+                    {"account_id": coordinator_account_id},
+                )
+            if coord_acc["role"] not in ("coordinator", "organizer"):
+                raise ValidationDomainError(
+                    "coordinator_account_id must reference a coordinator or organizer account.",
+                    {
+                        "field": "coordinator_account_id",
+                        "role": coord_acc["role"],
+                    },
+                )
+
+        with self._store.transaction():
+            existing = self._store.get_event_post(event_id, cleaned_post_key)
+            shift_posts = dict(self._store.list_shift_posts(event_id))
+            resolved_post_name = (
+                requested_post_name
+                or (existing["post_name"] if existing is not None else None)
+                or shift_posts.get(cleaned_post_key)
+                or cleaned_post_key
+            )
+            saved = self._store.upsert_event_post(
+                event_id=event_id,
+                post_key=cleaned_post_key,
+                post_name=resolved_post_name,
+                description=description,
+                assembly_point=assembly_point,
+                lat=lat,
+                lng=lng,
+                maps_query=maps_query,
+                coordinator_account_id=coordinator_account_id,
+            )
+
+        embed_url, open_url = build_map_urls(
+            saved["maps_query"],
+            saved["lat"],
+            saved["lng"],
+            address=saved["assembly_point"],
+        )
+        return {
+            "event_id": saved["event_id"],
+            "post_key": saved["post_key"],
+            "post_name": saved["post_name"],
+            "description": saved["description"],
+            "assembly_point": saved["assembly_point"],
+            "lat": saved["lat"],
+            "lng": saved["lng"],
+            "maps_query": saved["maps_query"],
+            "embed_url": embed_url,
+            "open_url": open_url,
+            "coordinator_account_id": saved["coordinator_account_id"],
+        }
