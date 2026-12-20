@@ -15,10 +15,10 @@ export interface MetricCardProps {
 
 const VALUE_TONE: Record<MetricTone, string> = {
   neutral: "text-[var(--text)]",
-  success: "text-[var(--success)]",
-  warning: "text-[var(--warning)]",
-  danger: "text-[var(--danger)]",
-  info: "text-[var(--info)]",
+  success: "text-[var(--success-fg)]",
+  warning: "text-[var(--warning-fg)]",
+  danger: "text-[var(--danger-fg)]",
+  info: "text-[var(--info-fg)]",
 };
 
 export function MetricCard({
@@ -33,11 +33,11 @@ export function MetricCard({
   return (
     <Card padding="sm" className={`min-w-0 ${className}`}>
       <div className="flex items-center justify-between gap-1.5">
-        <p className="truncate text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+        <p className="truncate text-xs font-medium text-[var(--text-muted)]">
           {label}
         </p>
         {icon && (
-          <span className="shrink-0 text-[var(--text-subtle)]" aria-hidden="true">
+          <span className="shrink-0 text-[var(--text-muted)]" aria-hidden="true">
             {icon}
           </span>
         )}
