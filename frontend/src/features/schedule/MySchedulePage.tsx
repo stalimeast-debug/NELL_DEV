@@ -29,9 +29,11 @@ import {
   getEvent,
   getMySchedule,
   getVolunteer,
+  getVolunteerDossier,
   listOpenShifts,
   signupForShift,
   updateMyAvailability,
+  updateMySocialLinks,
   withdrawMyApplication,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
@@ -44,6 +46,7 @@ import type {
   MyScheduleResponse,
   MyScheduleShift,
   OpenShiftItem,
+  SocialLinks,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
@@ -57,6 +60,11 @@ import { MetricCard } from "../../shared/ui/MetricCard";
 import { Modal } from "../../shared/ui/Modal";
 import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import {
+  SocialLinksEditor,
+  normalizeSocialLinksPayload,
+  validateSocialLinksMap,
+} from "../../shared/ui/SocialLinksRow";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 import {
@@ -182,6 +190,11 @@ export function MySchedulePage() {
   const [availError, setAvailError] = useState<unknown>(null);
   const [availConflictIds, setAvailConflictIds] = useState<string[]>([]);
 
+  // Private social links editor
+  const [socialLinks, setSocialLinks] = useState<SocialLinks>({});
+  const [savingSocial, setSavingSocial] = useState(false);
+  const [socialError, setSocialError] = useState<unknown>(null);
+
   // Withdraw application modal
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawConfirmed, setWithdrawConfirmed] = useState(false);
@@ -208,6 +221,15 @@ export function MySchedulePage() {
         setAvailabilityStatus(detail.availability_status);
       } catch {
         // Availability preview falls back cleanly if unavailable.
+      }
+
+      try {
+        const myDossier = await getVolunteerDossier("me");
+        if (myDossier.social_links) {
+          setSocialLinks(myDossier.social_links);
+        }
+      } catch {
+        // Social links editor falls back cleanly when volunteer is unlinked.
       }
     } catch (err) {
       setError(err);
@@ -598,6 +620,28 @@ export function MySchedulePage() {
       toast.error(extractErrorMessage(err));
     } finally {
       setSavingAvail(false);
+    }
+  };
+
+  const handleSaveSocialLinks = async () => {
+    setSocialError(null);
+    const validationMsg = validateSocialLinksMap(socialLinks);
+    if (validationMsg) {
+      setSocialError(validationMsg);
+      return;
+    }
+    setSavingSocial(true);
+    try {
+      const res = await updateMySocialLinks(
+        normalizeSocialLinksPayload(socialLinks)
+      );
+      setSocialLinks(res.social_links);
+      toast.success("Your private social links were saved.");
+    } catch (err) {
+      setSocialError(err);
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSavingSocial(false);
     }
   };
 
@@ -1288,6 +1332,40 @@ export function MySchedulePage() {
         )}
       </Card>
       </div>
+
+      {/* Private Volunteer Social Links Card */}
+      <Card padding="md" className="space-y-3">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-[var(--text)]">
+            My Social Links
+          </h2>
+          <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              Visible only to you, your event organizers, and platform admins —
+              never shown on the public schedule or to other volunteers.
+            </span>
+          </p>
+        </div>
+        <ErrorBanner error={socialError} onDismiss={() => setSocialError(null)} />
+        <SocialLinksEditor
+          idPrefix="my-social"
+          value={socialLinks}
+          onChange={setSocialLinks}
+          disabled={savingSocial}
+          helperText="Optional https:// links only. Leave blank to remove a link."
+        />
+        <div className="flex justify-end">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={savingSocial}
+            onClick={() => void handleSaveSocialLinks()}
+          >
+            Save Social Links
+          </Button>
+        </div>
+      </Card>
 
       {/* Withdraw Application Footer Card */}
       <Card padding="md" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -66,6 +66,8 @@ import type {
   Role,
   ShiftConfirmRequest,
   ShiftConfirmResponse,
+  SocialLinks,
+  VolunteerSocialLinksResponse,
   ShiftCreateRequest,
   ShiftReminderRequest,
   ShiftReminderResponse,
@@ -994,5 +996,19 @@ export function resendEmailOutbox(emailId: number): Promise<EmailOutboxItem> {
   return apiRequest<EmailOutboxItem>(
     `/admin/email-outbox/${encodeURIComponent(String(emailId))}/resend`,
     { method: "POST" }
+  );
+}
+
+// --- V5 Stretch: Private Volunteer Social Links ---
+
+export function updateMySocialLinks(
+  social_links: SocialLinks
+): Promise<VolunteerSocialLinksResponse> {
+  return apiRequest<VolunteerSocialLinksResponse>(
+    "/volunteer/me/social-links",
+    {
+      method: "PUT",
+      json: { social_links },
+    }
   );
 }

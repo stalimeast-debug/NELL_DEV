@@ -5,11 +5,17 @@ import type {
   AccountStatus,
   PlatformAccount,
   Role,
+  SocialLinks,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { Input, Select } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
+import {
+  SocialLinksEditor,
+  normalizeSocialLinksPayload,
+  validateSocialLinksMap,
+} from "../../shared/ui/SocialLinksRow";
 import { useToast } from "../../shared/ui/ToastProvider";
 
 export interface AccountCrudModalProps {
@@ -37,6 +43,7 @@ export function AccountCrudModal({
   const [phone, setPhone] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
+  const [socialLinks, setSocialLinks] = useState<SocialLinks>({});
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -57,6 +64,7 @@ export function AccountCrudModal({
       setPhone(account.phone ?? account.phone_norm ?? "");
       setBio(account.bio ?? "");
       setAvatarUrl(account.avatar_url ?? "");
+      setSocialLinks(account.social_links ?? {});
       setIsSuperAdmin(Boolean(account.is_super_admin));
     } else {
       setUsername("");
@@ -67,6 +75,7 @@ export function AccountCrudModal({
       setPhone("");
       setBio("");
       setAvatarUrl("");
+      setSocialLinks({});
       setIsSuperAdmin(false);
     }
   }, [open, account]);
@@ -100,15 +109,23 @@ export function AccountCrudModal({
       }
     }
 
+    const socialError = validateSocialLinksMap(socialLinks);
+    if (socialError) {
+      setError(socialError);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const isStaffRole = role !== "volunteer";
+      const normalizedSocial = normalizeSocialLinksPayload(socialLinks);
       if (isEdit && account) {
         await updateAccount(account.id, {
           role,
           display_name: trimmedDisplay,
           email: email.trim() || null,
           phone: phone.trim() || null,
+          social_links: normalizedSocial,
           ...(isStaffRole
             ? {
                 bio: bio.trim() || null,
@@ -128,6 +145,7 @@ export function AccountCrudModal({
           bio: isStaffRole ? bio.trim() || null : null,
           avatar_url: isStaffRole ? avatarUrl.trim() || null : null,
           is_super_admin: role === "admin" ? isSuperAdmin : false,
+          social_links: normalizedSocial,
         });
         toast.success(`Created account "${username.trim()}".`);
       }
@@ -366,6 +384,21 @@ export function AccountCrudModal({
               </div>
             </>
           )}
+
+          <details className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
+            <summary className="cursor-pointer select-none text-sm font-semibold text-[var(--text)]">
+              Social links (optional)
+            </summary>
+            <div className="pt-3">
+              <SocialLinksEditor
+                idPrefix="account-social"
+                value={socialLinks}
+                onChange={setSocialLinks}
+                disabled={busy}
+                helperText="Optional https:// links for any role (volunteer links stay private)."
+              />
+            </div>
+          </details>
 
           {!isEdit && role === "admin" && (
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text)]">

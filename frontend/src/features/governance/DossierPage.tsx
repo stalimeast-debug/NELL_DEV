@@ -25,6 +25,10 @@ import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
 import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import {
+  SocialLinksRow,
+  countSafeSocialLinks,
+} from "../../shared/ui/SocialLinksRow";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
 
@@ -196,6 +200,22 @@ export function DossierPage() {
               </div>
             )}
           </Card>
+
+          {dossier.social_links &&
+            countSafeSocialLinks(dossier.social_links) > 0 && (
+              <Card padding="md" className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="h-4 w-4 text-[var(--accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-base font-bold text-[var(--text)]">
+                    Social Links (Private)
+                  </h2>
+                </div>
+                <SocialLinksRow links={dossier.social_links} />
+              </Card>
+            )}
 
           <section
             aria-label="Verified experience summary"
