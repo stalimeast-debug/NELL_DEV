@@ -49,9 +49,11 @@ class SecurityService:
         self,
         repo: StoragePort,
         account_lookup: Optional[AccountAuthPort] = None,
+        allow_demo_accounts: bool = True,
     ) -> None:
         self._repo = repo
         self._account_lookup = account_lookup
+        self._allow_demo_accounts = allow_demo_accounts
 
     def _resolve_demo_context(self, account: DemoAccount) -> UserContext:
         if account.role == Role.VOLUNTEER and account.volunteer_id is not None:
@@ -90,6 +92,11 @@ class SecurityService:
                     self._account_lookup.bind_session_account(token, db_user.account_id)
                 return token, db_user
 
+        if not self._allow_demo_accounts:
+            raise InvalidCredentialsError(
+                "Invalid username or password. Please check your credentials and try again."
+            )
+
         account = ACCOUNTS_BY_USERNAME.get(username)
         if account is None or account.password != password:
             raise InvalidCredentialsError(
@@ -108,12 +115,13 @@ class SecurityService:
             if self._account_lookup is not None:
                 return self._account_lookup.resolve_active_account(user, token=token)
             return user
-        static_account = STATIC_TOKENS.get(token)
-        if static_account is not None:
-            ctx = self._resolve_demo_context(static_account)
-            if self._account_lookup is not None:
-                return self._account_lookup.resolve_active_account(ctx)
-            return ctx
+        if self._allow_demo_accounts:
+            static_account = STATIC_TOKENS.get(token)
+            if static_account is not None:
+                ctx = self._resolve_demo_context(static_account)
+                if self._account_lookup is not None:
+                    return self._account_lookup.resolve_active_account(ctx)
+                return ctx
         if self._account_lookup is not None:
             self._account_lookup.check_revoked_suspended_token(token)
         raise UnauthorizedError(

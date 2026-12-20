@@ -227,3 +227,18 @@ backend/app/
 | **V3 Волна 2** | `422` | `INVALID_TRAINING_SCHEMA` | Нарушена JSON/Markdown-схема урока |
 | **V3 Волна 3** | `404` | `SWAP_REQUEST_NOT_FOUND` | Заявка P2P-замены не найдена |
 | **V3 Волна 3** | `409` | `SWAP_REQUEST_EXISTS` / `SWAP_REQUEST_CLOSED` | Повторная / уже закрытая заявка в бирже замен |
+
+---
+
+## 5. Runtime Mode Separation (`APP_MODE=demo|clean`) и Offline Seed CLI
+
+- **Единый источник истины:** `backend/app/config.py` определяет константы `APP_MODE_DEMO = "demo"`, `APP_MODE_CLEAN = "clean"` и функции `get_app_mode()` / `is_demo_mode()`. Любое значение, отличное от `"clean"` (без учёта регистра и пробелов), безопасно нормализуется к `"demo"`.
+- **Поведение по умолчанию (`APP_MODE=demo`):** сохраняет 100% обратную совместимость (`seed_fixtures_if_empty=True`, `seed_demo_accounts=True`, `seed_demo_staff=True`, `allow_demo_accounts=True`).
+- **Чистый режим (`APP_MODE=clean` / `python3 start.py --mode clean`):**
+  - `SQLiteRepository(..., seed_fixtures_if_empty=False)` не заливает демо-фикстуры.
+  - `V3AccountsStore(..., seed_demo_accounts=False)` вместо демо-аккаунтов вызывает `_seed_bootstrap_admin()`: если в таблице `accounts` нет ни одного `role='admin'`, создаёт единственного супер-админа `acc_bootstrap_admin` (`username="admin"`, пароль из `BOOTSTRAP_ADMIN_PASSWORD` либо дефолт `"admin123"`, никогда не логируется).
+  - `V3EventsStore(..., seed_demo_staff=False)` создаёт `evt_default` без строк `_DEFAULT_STAFF_SEED`.
+  - `SecurityService(..., allow_demo_accounts=False)` отключает `STATIC_TOKENS` и fallback на `ACCOUNTS_BY_USERNAME`.
+  - `POST /api/v1/dev/reset` и `GET /api/v1/auth/demo-volunteers` возвращают `403 FORBIDDEN`.
+- **Публичный эндпоинт режима:** `backend/app/routers/system.py` (`GET /api/v1/system/mode`) возвращает `{ mode, demo_enabled, db_kind }` (без импортов `app.repositories` и `sqlite3`, без секретов и путей на диске).
+- **Детерминированный офлайн seed CLI:** `backend/scripts/seed_demo.py` (`--db`, `--shifts-csv`, `--volunteers-csv`, `--auto-assign`, `--reset`) открывает SQLite через `with SQLiteRepository(..., seed_fixtures_if_empty=False) as repo:` (гарантированное закрытие соединения на Windows), не перезаписывает непустую БД без `--reset` (`status: "skipped_non_empty"`), импортирует CSV или фикстуры через реальные `ImportService` / `SchedulerService` и печатает JSON-сводку без PII.
