@@ -73,6 +73,27 @@
           "role": {
             "$ref": "#/components/schemas/Role"
           },
+          "social_links": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Links"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -169,6 +190,27 @@
                 "type": "null"
               }
             ]
+          },
+          "social_links": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Links"
           },
           "status": {
             "anyOf": [
@@ -809,6 +851,27 @@
             ],
             "title": "Slug"
           },
+          "social_links": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Links"
+          },
           "start_date": {
             "anyOf": [
               {
@@ -1051,6 +1114,27 @@
               }
             ],
             "title": "Maps Query"
+          },
+          "social_links": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Links"
           },
           "start_date": {
             "anyOf": [
@@ -1513,6 +1597,27 @@
               }
             ],
             "title": "Display Name"
+          },
+          "social_links": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Social Links"
           }
         },
         "title": "StaffProfileUpdateRequest",
@@ -1947,6 +2052,29 @@
           }
         },
         "title": "VolunteerPIIInput",
+        "type": "object"
+      },
+      "VolunteerSocialLinksUpdateRequest": {
+        "properties": {
+          "social_links": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Social Links",
+            "type": "object"
+          }
+        },
+        "required": [
+          "social_links"
+        ],
+        "title": "VolunteerSocialLinksUpdateRequest",
         "type": "object"
       },
       "VolunteerUpdateRequest": {
@@ -5746,6 +5874,49 @@
           }
         },
         "summary": "Get My Certificate",
+        "tags": [
+          "v3-governance"
+        ]
+      }
+    },
+    "/api/v1/volunteer/me/social-links": {
+      "put": {
+        "operationId": "update_my_social_links_api_v1_volunteer_me_social_links_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolunteerSocialLinksUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update My Social Links Api V1 Volunteer Me Social Links Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update My Social Links",
         "tags": [
           "v3-governance"
         ]
