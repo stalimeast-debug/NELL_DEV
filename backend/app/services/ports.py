@@ -91,7 +91,13 @@ class ScheduleViewServicePort(Protocol):
         only_uncovered: bool = False,
     ) -> dict[str, Any]: ...
 
-    def get_public_schedule(self) -> dict[str, Any]: ...
+    def get_public_schedule(
+        self,
+        *,
+        include_roster: bool = False,
+        event_id: Optional[str] = None,
+        all_events: bool = False,
+    ) -> dict[str, Any]: ...
 
     def get_volunteer_schedule(self, volunteer_id: Optional[str]) -> dict[str, Any]: ...
 
