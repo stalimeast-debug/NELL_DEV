@@ -18,6 +18,7 @@ from app.domain.errors import (
     VolunteerNotFoundError,
 )
 from app.domain.models import Role
+from app.repositories.event_scope import get_active_event_id
 from app.services.parser.normalizers import (
     clean_spaces,
     make_key,
@@ -486,6 +487,17 @@ class V3AccountsService:
         }
 
     def reconcile_imported_volunteers(self) -> dict[str, int]:
-        """Variant A post-import hook: link matching roster rows without creating accounts."""
+        """Variant A post-import hook: link matching roster rows in the active event without creating accounts."""
         with self._store.transaction():
-            return self._store.link_volunteers_to_accounts_in_tx(reset_unmatched=True)
+            return self._store.link_volunteers_to_accounts_in_tx(
+                event_id=get_active_event_id(),
+                reset_unmatched=True,
+            )
+
+    def reconcile_active_event_volunteers(self) -> dict[str, int]:
+        """Variant A post-change hook: link matching roster rows in the active event without clearing existing links."""
+        with self._store.transaction():
+            return self._store.link_volunteers_to_accounts_in_tx(
+                event_id=get_active_event_id(),
+                reset_unmatched=False,
+            )

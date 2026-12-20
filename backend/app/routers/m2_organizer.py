@@ -10,6 +10,7 @@ from app.dependencies import (
     get_m2_export_stats_service,
     get_m2_import_merge_service,
     get_m2_organizer_service,
+    get_v3_governance_service,
     require_roles,
 )
 from app.domain.errors import InvalidCsvError
@@ -28,6 +29,7 @@ from app.m2_organizer.schemas import (
     VolunteerUpdateRequest,
 )
 from app.m2_organizer.service import M2OrganizerService
+from app.v3_governance.service import V3GovernanceService
 
 router = APIRouter(tags=["m2-organizer"])
 
@@ -74,8 +76,10 @@ async def create_volunteer(
     allow_duplicate: bool = Query(default=False),
     _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
     service: M2OrganizerService = Depends(get_m2_organizer_service),
+    governance: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> dict[str, Any]:
-    return service.create_volunteer(payload, allow_duplicate=allow_duplicate)
+    created = service.create_volunteer(payload, allow_duplicate=allow_duplicate)
+    return governance.enrich_volunteer_detail(created)
 
 
 @router.post("/volunteers/merge")
@@ -94,12 +98,14 @@ async def update_volunteer(
     force_unassign_conflicting: bool = Query(default=False),
     _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
     service: M2OrganizerService = Depends(get_m2_organizer_service),
+    governance: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> dict[str, Any]:
-    return service.update_volunteer(
+    updated = service.update_volunteer(
         volunteer_id,
         payload,
         force_unassign_conflicting=force_unassign_conflicting,
     )
+    return governance.enrich_volunteer_detail(updated)
 
 
 @router.delete("/volunteers/{volunteer_id}")

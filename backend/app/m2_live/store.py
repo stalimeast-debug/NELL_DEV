@@ -835,18 +835,107 @@ class M2LiveStore:
         return int(cursor.lastrowid or 0)
 
     @staticmethod
+    def _resolve_staff_candidate_ids(
+        actor_role: str,
+        actor_account_id: Optional[str],
+    ) -> list[str]:
+        candidates: list[str] = []
+        if actor_account_id:
+            candidates.append(actor_account_id)
+        if actor_role == "organizer":
+            for alias in ("acc_demo_organizer", "organizer"):
+                if alias in candidates or not actor_account_id:
+                    if alias not in candidates:
+                        candidates.append(alias)
+        elif actor_role == "coordinator":
+            for alias in ("acc_demo_coordinator", "coordinator"):
+                if alias in candidates or not actor_account_id:
+                    if alias not in candidates:
+                        candidates.append(alias)
+        return candidates
+
+    def _table_exists(self, table_name: str) -> bool:
+        row = self._conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table_name,),
+        ).fetchone()
+        return row is not None
+
+    def _list_staff_event_ids_for_role(
+        self,
+        staff_role: str,
+        candidate_ids: list[str],
+    ) -> list[str]:
+        if not self._table_exists("event_staff"):
+            return [DEFAULT_EVENT_ID]
+        if not candidate_ids:
+            return []
+        placeholders = ",".join("?" for _ in candidate_ids)
+        rows = self._conn.execute(
+            f"SELECT DISTINCT event_id FROM event_staff "
+            f"WHERE staff_role = ? AND account_id IN ({placeholders})",
+            [staff_role, *candidate_ids],
+        ).fetchall()
+        return [str(r["event_id"]) for r in rows]
+
+    def _list_volunteer_ids_for_account(
+        self,
+        volunteer_id: Optional[str],
+        account_id: Optional[str],
+    ) -> list[str]:
+        ids: list[str] = []
+        if volunteer_id:
+            ids.append(volunteer_id)
+        if account_id:
+            vol_cols = self._table_columns("volunteers")
+            if "account_id" in vol_cols:
+                rows = self._conn.execute(
+                    "SELECT id FROM volunteers WHERE account_id = ?",
+                    (account_id,),
+                ).fetchall()
+                for r in rows:
+                    vid = str(r["id"])
+                    if vid not in ids:
+                        ids.append(vid)
+        return ids
+
+    @staticmethod
     def _notification_scope_clause(
         actor_role: str,
         volunteer_id: Optional[str],
         event_id: str,
+        *,
+        actor_account_id: Optional[str] = None,
     ) -> tuple[str, list[Any]]:
         if actor_role == "volunteer":
             scoped_vol = scope_entity_id(volunteer_id, event_id) if volunteer_id else ""
+            if scoped_vol and actor_account_id:
+                return (
+                    "event_id = ? AND recipient_role = ? "
+                    "AND (recipient_volunteer_id = ? OR recipient_account_id = ?)",
+                    [event_id, "volunteer", scoped_vol, actor_account_id],
+                )
+            if scoped_vol:
+                return (
+                    "event_id = ? AND recipient_role = ? AND recipient_volunteer_id = ?",
+                    [event_id, "volunteer", scoped_vol],
+                )
+            if actor_account_id:
+                return (
+                    "event_id = ? AND recipient_role = ? AND recipient_account_id = ?",
+                    [event_id, "volunteer", actor_account_id],
+                )
+            return ("1 = 0", [])
+        if actor_account_id:
             return (
-                "event_id = ? AND recipient_role = ? AND recipient_volunteer_id = ?",
-                [event_id, "volunteer", scoped_vol],
+                "event_id = ? AND recipient_role = ? "
+                "AND (recipient_account_id IS NULL OR recipient_account_id = ?)",
+                [event_id, actor_role, actor_account_id],
             )
-        return ("event_id = ? AND recipient_role = ?", [event_id, actor_role])
+        return (
+            "event_id = ? AND recipient_role = ? AND recipient_account_id IS NULL",
+            [event_id, actor_role],
+        )
 
     def list_notifications(
         self,
@@ -857,18 +946,68 @@ class M2LiveStore:
         limit: int,
         event_id: Optional[str] = None,
         category: Optional[str] = None,
+        actor_account_id: Optional[str] = None,
+        all_events: bool = False,
     ) -> tuple[int, list[dict[str, Any]]]:
-        target_event_id = (event_id or "").strip() or get_active_event_id()
-        scope_sql, scope_params = self._notification_scope_clause(
-            actor_role, volunteer_id, target_event_id
-        )
-        filter_sql = scope_sql
-        filter_params = list(scope_params)
-        if category:
-            filter_sql += " AND category = ?"
-            filter_params.append(category)
-
         with self.lock:
+            if all_events:
+                if actor_role == "volunteer":
+                    vol_ids = self._list_volunteer_ids_for_account(
+                        volunteer_id, actor_account_id
+                    )
+                    if vol_ids and actor_account_id:
+                        ph = ",".join("?" for _ in vol_ids)
+                        scope_sql = (
+                            f"recipient_role = ? AND (recipient_volunteer_id IN ({ph}) "
+                            "OR recipient_account_id = ?)"
+                        )
+                        scope_params: list[Any] = ["volunteer", *vol_ids, actor_account_id]
+                    elif vol_ids:
+                        ph = ",".join("?" for _ in vol_ids)
+                        scope_sql = f"recipient_role = ? AND recipient_volunteer_id IN ({ph})"
+                        scope_params = ["volunteer", *vol_ids]
+                    elif actor_account_id:
+                        scope_sql = "recipient_role = ? AND recipient_account_id = ?"
+                        scope_params = ["volunteer", actor_account_id]
+                    else:
+                        return 0, []
+                else:
+                    candidates = self._resolve_staff_candidate_ids(
+                        actor_role, actor_account_id
+                    )
+                    event_ids = self._list_staff_event_ids_for_role(
+                        actor_role, candidates
+                    )
+                    if not event_ids:
+                        return 0, []
+                    ev_ph = ",".join("?" for _ in event_ids)
+                    if actor_account_id:
+                        scope_sql = (
+                            f"event_id IN ({ev_ph}) AND recipient_role = ? "
+                            "AND (recipient_account_id IS NULL OR recipient_account_id = ?)"
+                        )
+                        scope_params = [*event_ids, actor_role, actor_account_id]
+                    else:
+                        scope_sql = (
+                            f"event_id IN ({ev_ph}) AND recipient_role = ? "
+                            "AND recipient_account_id IS NULL"
+                        )
+                        scope_params = [*event_ids, actor_role]
+            else:
+                target_event_id = (event_id or "").strip() or get_active_event_id()
+                scope_sql, scope_params = self._notification_scope_clause(
+                    actor_role,
+                    volunteer_id,
+                    target_event_id,
+                    actor_account_id=actor_account_id,
+                )
+
+            filter_sql = scope_sql
+            filter_params = list(scope_params)
+            if category:
+                filter_sql += " AND category = ?"
+                filter_params.append(category)
+
             unread_count = int(
                 self._conn.execute(
                     f"SELECT COUNT(*) FROM notifications WHERE {filter_sql} AND is_read = 0",
@@ -893,10 +1032,14 @@ class M2LiveStore:
         notification_id: int,
         actor_role: str,
         volunteer_id: Optional[str],
+        actor_account_id: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         event_id = get_active_event_id()
         scope_sql, scope_params = self._notification_scope_clause(
-            actor_role, volunteer_id, event_id
+            actor_role,
+            volunteer_id,
+            event_id,
+            actor_account_id=actor_account_id,
         )
         cursor = self._conn.execute(
             f"UPDATE notifications SET is_read = 1 WHERE id = ? AND {scope_sql}",
@@ -915,10 +1058,14 @@ class M2LiveStore:
         *,
         actor_role: str,
         volunteer_id: Optional[str],
+        actor_account_id: Optional[str] = None,
     ) -> int:
         event_id = get_active_event_id()
         scope_sql, scope_params = self._notification_scope_clause(
-            actor_role, volunteer_id, event_id
+            actor_role,
+            volunteer_id,
+            event_id,
+            actor_account_id=actor_account_id,
         )
         cursor = self._conn.execute(
             f"UPDATE notifications SET is_read = 1 WHERE {scope_sql} AND is_read = 0",

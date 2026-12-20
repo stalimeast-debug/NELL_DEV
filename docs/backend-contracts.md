@@ -100,34 +100,37 @@ backend/app/
 | **V3 Волна 2** | `v3_governance` (`routers/v3_governance.py`) | Устав (`charter_documents`), анонимные жалобы (`complaints`, append-only для `target_role='admin'`), кросс-ивент досье волонтёра и сертификат часов |
 | **V3 Волна 2** | `v3_trainings` (`routers/v3_trainings.py`) | Анонимные добровольные обучалки (`trainings`, `training_completions`), валидатор единого JSON/Markdown-формата (для ИИ-генерации), модерация `admin` |
 | **V3 Волна 2** | Расширение `m2_live` (или `v3_reminders`) | 72ч confirmation (`unconfirmed/confirmed/declined`), 24ч напоминания, алерты недобора/перебора, фильтрация уведомлений по `event_id` и `category` |
-| **V3 Волна 3** | `v3_community` (`routers/v3_community.py`) | Карты Google Maps `iframe` (`event_posts`), публичные профили штаба (`organizer`/`coordinator`), P2P-биржа замен (`swap_requests`), ежедневная головоломка Zip (`puzzle_completions`) |
+| **V3 Волна 3** | `v3_maps_profiles` (`routers/v3_maps_profiles.py`) | Карты Google Maps `output=embed` (`event_posts`) и публичные профили штаба (`organizer`/`coordinator`) |
+| **V3 Волна 3** | `v3_community` (`routers/v3_community.py`) | P2P-биржа замен (`swap_requests`) и ежедневная головоломка Zip (`puzzle_completions`) |
 
-### 2.2. Ключевые межмодульные протоколы (`Protocol`)
+### 2.2. Ключевые межмодульные контракты и фактические точки стыка
 
-1. **`EventContextPort` (`v3_events`):**
+1. **`EventContextPort` (`v3_events.service.V3EventsService`):**
    - `resolve_event_id(event_id: Optional[str]) -> str` — возвращает `event_id` или прозрачно `DEFAULT_EVENT_ID = "evt_default"`, проверяя существование (`404 EVENT_NOT_FOUND`).
-   - `require_event_access(user: UserContext, event_id: str, *, allow_coordinator: bool = False) -> None` — гарантирует, что `organizer` (и `coordinator`) имеют доступ **только** к ивентам, привязанным в `event_staff` (`403 EVENT_ACCESS_DENIED`).
-   - `require_organizer_pii_scope(user: UserContext, event_id: str) -> bool` — возвращает `True` **исключительно** для `role == "organizer"`, закреплённого за `event_id`. Для `admin`, `coordinator`, `volunteer`, `public` возвращает `False` (сохраняет 8 б. хакатона).
+   - `require_event_access(caller: CallerContext, event_id: str, *, allow_coordinator: bool = False) -> None` — гарантирует доступ `organizer` (и `coordinator`) **только** к ивентам в `event_staff` (`403 EVENT_ACCESS_DENIED`).
+   - `require_organizer_pii_scope(caller: CallerContext, event_id: str) -> bool` — возвращает `True` **исключительно** для `role == "organizer"`, закреплённого за `event_id`.
+   - Примечание: `EventScopeMiddleware` и `V3GovernanceService` обращаются напрямую к методам хранилищ `V3EventsStore.is_event_staff(...)` и `V3GovernanceStore.is_event_organizer(...)`.
 
-2. **`AccountPort` (`v3_accounts`, Вариант A):**
-   - **Мутации (`create_account`, `update_account`, `import_accounts_csv`, `promote_volunteer_to_account`)** — вызываются строго после `assert_role(user, Role.ADMIN)`.
-   - **Чтение для автопривязки (`find_unique_account_by_contact(email_norm, phone_norm) -> Optional[str]`):** используется `ImportService` / `M2OrganizerService` / `M2LiveService` при загрузке ростера ивента (`POST /api/v1/import/volunteers`, `POST /api/v1/volunteers/apply`).
-     - Найдено уникальное совпадение → `volunteers.account_id = acc.id`, `account_link_status = "linked"`.
-     - Совпадения нет → запись создаётся **только в ростере этого ивента** (`account_id = NULL`, `account_link_status = "unlinked"`), **платформенный аккаунт не создаётся**.
-   - `assert_account_active(account_id: str) -> None` — вызывается при проверке Bearer-токена (`403 ACCOUNT_SUSPENDED`).
+2. **`AccountAuthPort` & Variant A Linking (`v3_accounts`):**
+   - **Мутации (`create_account`, `update_account`, `import_accounts_csv`, `promote_volunteer_to_account`)** — строго `Role.ADMIN`.
+   - **Автопривязка (`V3AccountsStore.find_unique_account_by_contact` / `link_volunteers_to_accounts_in_tx`):** вызывается через хуки в `dependencies.py` во всех 4 точках создания/обновления волонтёров в границах `get_active_event_id()`:
+     - `ImportService` (`POST /api/v1/import/volunteers`) → `reconcile_imported_volunteers()` (`reset_unmatched=True`, строго для активного `event_id`);
+     - `ImportMergeService` (`POST /api/v1/import/volunteers/apply`), `M2OrganizerService` (`POST /api/v1/volunteers`, `PATCH /api/v1/volunteers/{id}` при изменении `pii`) и `M2LiveService` (`POST /api/v1/volunteers/apply`) → `reconcile_active_event_volunteers()` (`reset_unmatched=False`, строго для активного `event_id`).
+   - **Активность и мульти-ивент резолв волонтёра (`AccountAuthPort` в `services/security.py`):** `V3AccountsStore.authenticate`, `bind_session_account`, `resolve_active_account(user, token)` (проверяет `status != 'suspended'` и резолвит `volunteer_id` строго для активного `event_id` по `account_id`) и `check_revoked_suspended_token(token)` (через `revoked_account_sessions`).
 
-3. **`NotificationEmitterPort` (общий поверх `m2_live`):**
-   - `emit(event_id, event_type, category, title, message, *, recipient_role, recipient_volunteer_id=None, recipient_account_id=None, shift_id=None, actor=None, metadata=None)`
+3. **Уведомления (`M2LiveStore`):**
+   - `insert_notification(recipient_role, recipient_volunteer_id, event_log_id, title, message, category="shift", shift_id=None, recipient_account_id=None)` — читает `event_id` из `ContextVar`.
+   - `list_notifications(..., event_id=None, category=None, actor_account_id=None, all_events=False)` — по умолчанию фильтрует по активному `event_id`; при `all_events=True` возвращает уведомления по всем разрешённым ивентам (`event_staff` для штаба, свои `volunteer_id`/`account_id` для волонтёров).
    - **Инвариант:** никогда не принимает и не записывает `email`, `phone`, `age`, `is_minor` или личность отправителя жалобы.
    - Категории (`category`): `"shift" | "confirmation" | "staffing_alert" | "swap" | "training" | "governance" | "system"`.
 
-4. **`DossierReadPort` (`v3_governance`):**
-   - Строит 2 строго раздельные проекции для `volunteer_id` / `account_id`:
-     - `build_peer_dossier(...)` — без PII, без заметок организаторов, без оценок-рейтингов (только `experience_tier`, суммарные часы, опциональные бейджи обучалок с `show_badge = 1`).
-     - `build_organizer_dossier(event_id, volunteer_id, ...)` — дополняет историей/заметками и (при наличии `require_organizer_pii_scope`) PII **строго в границах `event_id`**.
+4. **Досье (`V3GovernanceService.get_volunteer_dossier`):**
+   - Единый метод `get_volunteer_dossier(volunteer_id, caller: CallerContext, *, event_id: Optional[str] = None)` возвращает 2 строго раздельные проекции:
+     - `scope: "peer"` (для `volunteer`, `coordinator`, `admin`) — без PII, без заметок организаторов, без оценок-рейтингов (только `experience_tier`, суммарные часы, опциональные бейджи обучалок с `show_badge = 1`).
+     - `scope: "organizer"` (только закреплённый за `event_id` `organizer`) — добавляет `organizer_event_context` с историей, заметками и PII **строго в границах `event_id`**.
 
-5. **`SwapBoardPort` (`v3_community`):**
-   - При принятии P2P-заявки (`POST /volunteer/swap-requests/{id}/accept`) внутри **одной** SQLite-транзакции под `RLock` проверяет `status == "open"`, блокирует гонку (`409 SWAP_REQUEST_CLOSED`), делегирует саму замену существующей атомарной логике `M2LiveService` (`Quick Swap`), переводит заявку в `accepted` и эмитит уведомления через `NotificationEmitterPort`.
+5. **P2P Swap Board (`v3_community`, Волна 3):**
+   - При принятии P2P-заявки (`POST /volunteer/swap-requests/{id}/accept`) внутри **одной** SQLite-транзакции под `RLock` проверяет `status == "open"`, блокирует гонку (`409 SWAP_REQUEST_CLOSED`), делегирует саму замену `M2LiveService.swap_volunteer(..., actor: UserContext)` (переводя `CallerContext` в `UserContext`), дополнительно эмитит уведомление `coordinator` (так как `M2LiveService.swap_volunteer` уведомляет только `organizer`, `out_volunteer_id` и `in_volunteer_id`) и переводит заявку в `accepted`.
 
 ### 2.3. Межмодульные правила интеграции (уроки V3 Волны 1)
 
@@ -162,6 +165,7 @@ backend/app/
 | `events` | Новая | `id PK`, `slug UNIQUE`, `title`, `description`, `category`, `location_name`, `address`, `lat`, `lng`, `maps_query`, `assembly_point`, `start_date`, `end_date`, `beginner_friendly INTEGER DEFAULT 1`, `status` (`draft \| published \| archived`), `created_by_account_id`, `created_at`, `updated_at` (сидируется `evt_default`) |
 | `accounts` | Новая | `id PK`, `username UNIQUE`, `password_hash`, `role` (`admin \| organizer \| coordinator \| volunteer`), `is_super_admin INTEGER DEFAULT 0`, `status` (`active \| suspended`), `display_name`, `email_norm`, `phone_norm`, `avatar_url`, `bio`, `experience_tier` (`newcomer \| active \| mentor`), `created_at`, `updated_at` |
 | `event_staff` | Новая | `event_id FK -> events(id) ON DELETE CASCADE`, `account_id FK -> accounts(id) ON DELETE CASCADE`, `staff_role` (`organizer \| coordinator`), `post_key NULL`, `PRIMARY KEY (event_id, account_id, staff_role)` |
+| `revoked_account_sessions` | Новая | `token_hash PK`, `account_id NOT NULL`, `revoked_at NOT NULL` *(для возврата `403 ACCOUNT_SUSPENDED` по отозванным токенам заблокированных аккаунтов)* |
 | `shifts`, `volunteers`, `assignments`, `import_previews`, `event_log`, `notifications` | `ALTER TABLE` | `event_id TEXT NOT NULL DEFAULT 'evt_default'` (+ индекс по `event_id`) |
 | `volunteers` | `ALTER TABLE` | `account_id TEXT NULL REFERENCES accounts(id) ON DELETE SET NULL`, `account_link_status TEXT NOT NULL DEFAULT 'unlinked'` (`linked \| unlinked`) |
 | `sessions` | `ALTER TABLE` | `account_id TEXT NULL REFERENCES accounts(id) ON DELETE CASCADE` |

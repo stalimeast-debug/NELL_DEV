@@ -6,7 +6,7 @@ Pure Python + domain/services/store (zero fastapi/starlette imports).
 from __future__ import annotations
 
 import secrets
-from typing import Any, Literal, Optional
+from typing import Any, Callable, Literal, Optional
 
 from app.domain.errors import (
     InvalidCredentialsError,
@@ -202,11 +202,13 @@ class M2OrganizerService:
         security: SecurityServicePort,
         scheduler: SchedulerServicePort,
         checkin: CheckinServicePort,
+        on_volunteers_changed: Optional[Callable[[], Any]] = None,
     ) -> None:
         self._store = store
         self._security = security
         self._scheduler = scheduler
         self._checkin = checkin
+        self._on_volunteers_changed = on_volunteers_changed
 
     def _serialize_shift(
         self,
@@ -608,8 +610,11 @@ class M2OrganizerService:
                 availability_source="manual",
                 archived=0,
             )
+            if self._on_volunteers_changed is not None:
+                self._on_volunteers_changed()
 
         data = self._security.serialize_volunteer(volunteer, Role.ORGANIZER, [], 0.0)
+        data["assignments"] = []
         data["source"] = "manual"
         data["availability_source"] = "manual"
         return data
@@ -711,6 +716,8 @@ class M2OrganizerService:
                 )
 
             self._store.update_volunteer(vol, availability_source=availability_source)
+            if "pii" in fields_set and self._on_volunteers_changed is not None:
+                self._on_volunteers_changed()
 
             active_shift_ids = {s.id for s in self._store.list_shifts(include_archived=False)}
             all_vol_assignments = self._store.list_assignments(volunteer_id=volunteer_id)

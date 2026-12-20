@@ -94,7 +94,7 @@ export function NotificationsDrawerButton() {
   const [categoryFilter, setCategoryFilter] = useState<
     NotificationCategory | ""
   >("");
-  const [activeEventOnly, setActiveEventOnly] = useState(false);
+  const [activeEventOnly, setActiveEventOnly] = useState(true);
 
   const [eventLog, setEventLog] = useState<EventLogItem[]>([]);
   const [eventTypeFilter, setEventTypeFilter] = useState("");
@@ -110,6 +110,7 @@ export function NotificationsDrawerButton() {
           limit: 50,
           category: categoryFilter || undefined,
           event_id: activeEventOnly ? activeEventId : undefined,
+          all_events: activeEventOnly ? undefined : true,
         });
         setNotifications(res.items);
         setUnreadCount(res.unread_count);
@@ -185,7 +186,7 @@ export function NotificationsDrawerButton() {
     setBusyId(item.id);
     setError(null);
     try {
-      const updated = await markNotificationRead(item.id);
+      const updated = await markNotificationRead(item.id, item.event_id);
       setNotifications((prev) =>
         prev.map((n) => (n.id === item.id ? updated : n))
       );
