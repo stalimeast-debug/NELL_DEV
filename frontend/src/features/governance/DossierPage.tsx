@@ -177,6 +177,24 @@ export function DossierPage() {
               </div>
             </div>
 
+            {dossier.skills && dossier.skills.length > 0 && (
+              <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                <p className="text-xs font-semibold text-[var(--text-muted)]">
+                  Declared Skills
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {dossier.skills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {isOwnVolunteerDossier && (
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
                 <Link

@@ -22,6 +22,7 @@ async def list_volunteers(
     search: Optional[str] = Query(default=None),
     availability_status: Optional[AvailabilityStatus] = Query(default=None),
     day: Optional[DayCode] = Query(default=None),
+    skill: Optional[str] = Query(default=None),
     user: UserContext = Depends(require_roles(Role.ORGANIZER, Role.COORDINATOR)),
     schedule_view: ScheduleViewServicePort = Depends(get_schedule_view_service),
     governance: V3GovernanceService = Depends(get_v3_governance_service),
@@ -32,7 +33,9 @@ async def list_volunteers(
         availability_status=availability_status,
         day=day,
     )
-    return JSONResponse(content=governance.enrich_volunteers_payload(payload))
+    return JSONResponse(
+        content=governance.enrich_volunteers_payload(payload, skill_filter=skill)
+    )
 
 
 @router.get("/{volunteer_id}")
