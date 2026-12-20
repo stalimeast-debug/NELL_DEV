@@ -1,6 +1,14 @@
 // Shared API types mirroring docs/api-contract.md and backend/app/domain/models.py.
 // Frozen after M0 — avoid editing in feature branches.
 
+export type AppMode = "demo" | "clean";
+
+export interface SystemModeResponse {
+  mode: AppMode;
+  demo_enabled: boolean;
+  db_kind: "sqlite_file" | "sqlite_memory";
+}
+
 export type Role = "admin" | "organizer" | "coordinator" | "volunteer";
 
 export type DayCode = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";

@@ -1,5 +1,6 @@
-"""Runtime configuration and predefined demo accounts for the M0 mock API."""
+"""Runtime configuration, APP_MODE settings, and demo seed accounts."""
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 
@@ -10,6 +11,20 @@ BACKEND_PORT = 8000
 FRONTEND_PORT = 5173
 DEFAULT_LATE_MINUTES = 15
 API_PREFIX = "/api/v1"
+
+APP_MODE_DEMO = "demo"
+APP_MODE_CLEAN = "clean"
+
+
+def get_app_mode() -> str:
+    """Return normalized runtime mode: 'clean' if exact match, else 'demo'."""
+    raw = os.environ.get("APP_MODE", APP_MODE_DEMO).strip().lower()
+    return APP_MODE_CLEAN if raw == APP_MODE_CLEAN else APP_MODE_DEMO
+
+
+def is_demo_mode() -> bool:
+    """Return True when runtime APP_MODE is 'demo' (the default)."""
+    return get_app_mode() == APP_MODE_DEMO
 
 
 @dataclass(frozen=True)

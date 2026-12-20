@@ -1,4 +1,4 @@
-"""M0 development helper to reset in-memory fixtures."""
+"""Development/demo helper to reset persisted SQLite demo fixtures."""
 
 from fastapi import APIRouter
 
