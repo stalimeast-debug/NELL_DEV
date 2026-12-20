@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from app.domain.errors import ForbiddenError, VolunteerNotFoundError
 from app.domain.models import (
@@ -16,6 +16,7 @@ from app.domain.models import (
     UserContext,
     day_order,
 )
+from app.repositories.event_scope import get_active_event_id
 from app.repositories.port import StoragePort
 from app.services.ports import SchedulerServicePort, SecurityServicePort
 from app.services.serialization import (
@@ -23,6 +24,15 @@ from app.services.serialization import (
     coverage_to_dict,
     shift_to_dict,
 )
+
+
+class ConfirmationLookupPort(Protocol):
+    """Optional confirmation metadata lookup implemented by V3TrainingsStore."""
+
+    def get_confirmations_map(
+        self,
+        event_id: str,
+    ) -> dict[tuple[str, str], tuple[str, Optional[str]]]: ...
 
 
 class ScheduleViewService:
@@ -33,10 +43,17 @@ class ScheduleViewService:
         repo: StoragePort,
         scheduler: SchedulerServicePort,
         security: SecurityServicePort,
+        confirmation_lookup: Optional[ConfirmationLookupPort] = None,
     ) -> None:
         self._repo = repo
         self._scheduler = scheduler
         self._security = security
+        self._confirmation_lookup = confirmation_lookup
+
+    def _confirmations_map(self) -> dict[tuple[str, str], tuple[str, Optional[str]]]:
+        if self._confirmation_lookup is None:
+            return {}
+        return self._confirmation_lookup.get_confirmations_map(get_active_event_id())
 
     def _volunteer_names(self) -> dict[str, str]:
         return {v.id: v.full_name for v in self._repo.list_volunteers()}
@@ -46,6 +63,7 @@ class ScheduleViewService:
         shift: Shift,
         assignments_by_shift: dict[str, list[Assignment]],
         volunteer_names: dict[str, str],
+        confirmations: Optional[dict[tuple[str, str], tuple[str, Optional[str]]]] = None,
     ) -> dict[str, Any]:
         shift_assignments = assignments_by_shift.get(shift.id, [])
         coverage = self._scheduler.compute_coverage(shift, len(shift_assignments))
@@ -56,10 +74,18 @@ class ScheduleViewService:
         data["absent_count"] = absent_count
         data["active_count"] = active_count
         data["is_understaffed_live"] = active_count < shift.min_volunteers
-        data["assignments"] = [
-            assignment_to_dict(a, volunteer_names.get(a.volunteer_id, a.volunteer_id))
-            for a in shift_assignments
-        ]
+        conf_map = confirmations if confirmations is not None else {}
+        enriched_assignments: list[dict[str, Any]] = []
+        for a in shift_assignments:
+            item = assignment_to_dict(a, volunteer_names.get(a.volunteer_id, a.volunteer_id))
+            conf_status, conf_at = conf_map.get(
+                (a.shift_id, a.volunteer_id),
+                ("unconfirmed", None),
+            )
+            item["confirmation_status"] = conf_status
+            item["confirmed_at"] = conf_at
+            enriched_assignments.append(item)
+        data["assignments"] = enriched_assignments
         return data
 
     def list_volunteers(
@@ -144,10 +170,13 @@ class ScheduleViewService:
         for assignment in all_assignments:
             assignments_by_shift.setdefault(assignment.shift_id, []).append(assignment)
         names = self._volunteer_names()
+        confirmations = self._confirmations_map()
 
         items: list[dict[str, Any]] = []
         for shift in shifts:
-            built = self._build_shift_with_assignments(shift, assignments_by_shift, names)
+            built = self._build_shift_with_assignments(
+                shift, assignments_by_shift, names, confirmations
+            )
             if only_uncovered and not built["is_uncovered"]:
                 continue
             items.append(built)
@@ -170,9 +199,12 @@ class ScheduleViewService:
         for assignment in all_assignments:
             assignments_by_shift.setdefault(assignment.shift_id, []).append(assignment)
         names = self._volunteer_names()
+        confirmations = self._confirmations_map()
 
         built_shifts = [
-            self._build_shift_with_assignments(shift, assignments_by_shift, names)
+            self._build_shift_with_assignments(
+                shift, assignments_by_shift, names, confirmations
+            )
             for shift in shifts
         ]
         uncovered_count = sum(1 for s in built_shifts if s["is_uncovered"])
@@ -217,11 +249,16 @@ class ScheduleViewService:
         ]
         paired.sort(key=lambda pair: (day_order(pair[0].day), pair[0].start_time, pair[0].id))
 
+        confirmations = self._confirmations_map()
         planned = 0.0
         worked = round(sum(a.worked_hours for a in vol_assignments), 2)
         my_shifts: list[dict[str, Any]] = []
         for shift, assignment in paired:
             planned += shift.duration_hours
+            conf_status, conf_at = confirmations.get(
+                (assignment.shift_id, assignment.volunteer_id),
+                ("unconfirmed", None),
+            )
             entry = shift_to_dict(shift)
             entry.update(
                 {
@@ -233,6 +270,8 @@ class ScheduleViewService:
                         if assignment.checked_in_at is not None
                         else None
                     ),
+                    "confirmation_status": conf_status,
+                    "confirmed_at": conf_at,
                 }
             )
             my_shifts.append(entry)
