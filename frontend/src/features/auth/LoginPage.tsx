@@ -247,7 +247,7 @@ export function LoginPage() {
       <div className="mx-auto max-w-4xl space-y-8">
         <div className="flex flex-col items-center gap-4 border-b border-[var(--border)] pb-6 text-center sm:flex-row sm:justify-between sm:text-left">
           <div className="max-w-lg space-y-2">
-            <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
+            <h1 className="font-display text-[length:var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
               Sign in to Volunteer Coordinator
             </h1>
             <p className="text-base text-[var(--text-muted)]">
