@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AdminAccountsPage } from "../features/admin";
 import { LoginPage } from "../features/auth";
 import { CheckinDetailPage, CheckinShiftsPage } from "../features/checkin";
+import { CommunityPage } from "../features/community";
 import { EventDetailPage, EventsCatalogPage } from "../features/events";
 import {
   CertificatePage,
@@ -12,6 +13,7 @@ import {
 import { ImportPage } from "../features/import";
 import { MySchedulePage, PublicSchedulePage } from "../features/schedule";
 import { ShiftsPage } from "../features/shifts";
+import { StaffProfilePage } from "../features/staff";
 import {
   TrainingPlayerPage,
   TrainingsCatalogPage,
@@ -28,6 +30,15 @@ export function AppRoutes() {
         <Route path="/events" element={<EventsCatalogPage />} />
         <Route path="/events/:eventId" element={<EventDetailPage />} />
         <Route path="/charter" element={<CharterPage />} />
+        <Route path="/staff/:accountId" element={<StaffProfilePage />} />
+        <Route
+          path="/community"
+          element={
+            <RequireRole roles={["volunteer"]}>
+              <CommunityPage />
+            </RequireRole>
+          }
+        />
         <Route path="/trainings" element={<TrainingsCatalogPage />} />
         <Route path="/trainings/:trainingId" element={<TrainingPlayerPage />} />
         <Route path="/schedule" element={<PublicSchedulePage />} />
