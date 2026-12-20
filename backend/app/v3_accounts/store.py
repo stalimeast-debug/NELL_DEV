@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sqlite3
 import threading
@@ -104,11 +105,19 @@ def _row_to_account_dict(row: sqlite3.Row) -> dict[str, Any]:
 class V3AccountsStore:
     """Persistent store for global platform `accounts` and Variant A roster linking."""
 
-    def __init__(self, repo: SQLiteRepository) -> None:
+    def __init__(
+        self,
+        repo: SQLiteRepository,
+        *,
+        seed_demo_accounts: bool = True,
+    ) -> None:
         self._repo = repo
         with self.lock:
             self._init_schema()
-            self._seed_demo_accounts()
+            if seed_demo_accounts:
+                self._seed_demo_accounts()
+            else:
+                self._seed_bootstrap_admin()
 
     @property
     def lock(self) -> threading.RLock:
@@ -187,6 +196,33 @@ class V3AccountsStore:
                 "TEXT NOT NULL DEFAULT 'unlinked'",
             )
             self._ensure_column("sessions", "account_id", "TEXT NULL")
+
+    def _seed_bootstrap_admin(self) -> None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self.transaction():
+            exists = self._conn.execute(
+                "SELECT 1 FROM accounts WHERE role = 'admin' LIMIT 1"
+            ).fetchone()
+            if exists is not None:
+                return
+            password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD") or "admin123"
+            self._conn.execute(
+                """
+                INSERT OR IGNORE INTO accounts (
+                    id, username, password_hash, role, is_super_admin,
+                    status, display_name, email_norm, phone_norm,
+                    avatar_url, bio, experience_tier, created_at, updated_at
+                ) VALUES (?, ?, ?, 'admin', 1, 'active', ?, NULL, NULL, NULL, NULL, 'newcomer', ?, ?)
+                """,
+                (
+                    "acc_bootstrap_admin",
+                    "admin",
+                    hash_password(password),
+                    "Platform Admin",
+                    now,
+                    now,
+                ),
+            )
 
     def _seed_demo_accounts(self) -> None:
         now = datetime.now(timezone.utc).isoformat()

@@ -16,7 +16,11 @@ Static dev tokens are also accepted for automated checks/reloads:
 | `coordinator` | `coordinator123` | `coordinator` | `Shift Coordinator` | `null` | `demo-coordinator-token` |
 | `volunteer` | `volunteer123` | `volunteer` | `Gheorghe Railean` | `"v_001"` | `demo-volunteer-token` |
 
-Active sessions survive `POST /api/v1/dev/reset` (reset restores data fixtures only).
+Active sessions survive `POST /api/v1/dev/reset` (reset restores persisted SQLite demo fixtures only).
+
+**Runtime mode (`APP_MODE=demo|clean`):**
+- `APP_MODE=demo` (default): enables demo seed accounts, static dev tokens, `GET /api/v1/auth/demo-volunteers`, and `POST /api/v1/dev/reset`.
+- `APP_MODE=clean`: disables demo static tokens, hardcoded demo account login fallbacks, demo fixture auto-seeding, and demo `event_staff` seeding; creates only a single bootstrap super-admin (`admin`, password from `BOOTSTRAP_ADMIN_PASSWORD`) when no `admin` exists in SQLite. Both `POST /api/v1/dev/reset` and `GET /api/v1/auth/demo-volunteers` return `403 FORBIDDEN`.
 
 ## Security Invariant: Server-Side PII Stripping
 
@@ -203,9 +207,15 @@ Planned and worked hour totals are rounded to 2 decimals.
 - `200`: `{ volunteer_id, full_name, total_planned_hours, total_worked_hours, shifts: Array<Shift & { checkin_status, late_minutes, worked_hours, checked_in_at }> }` (never contains PII).
 - Errors: `401`, `403`, `404 VOLUNTEER_NOT_FOUND`
 
-### 16. `POST /api/v1/dev/reset` (Public dev helper)
-- Resets in-memory fixtures (shifts, volunteers, assignments) to initial state while preserving active auth sessions.
+### 16. `POST /api/v1/dev/reset` (Demo dev helper)
+- Resets persisted SQLite demo fixtures (shifts, volunteers, assignments) to initial state while preserving active auth sessions.
+- Disabled when `APP_MODE=clean` (`403 FORBIDDEN`).
 - `200`: `{ reset: true }`
+- Errors: `403 FORBIDDEN` (when `APP_MODE=clean`)
+
+### 17. `GET /api/v1/system/mode` (Public)
+- Reports the active backend runtime mode without exposing secrets or file paths.
+- `200`: `{ mode: "demo" | "clean", demo_enabled: bool, db_kind: "sqlite_file" | "sqlite_memory" }`
 
 ## M2 Organizer Endpoints
 
@@ -249,7 +259,7 @@ Additive endpoints and fields introduced by `feat/m2-be-organizer`. All existing
 
 #### Claimable Profile Authentication (Public)
 - `POST /api/v1/auth/volunteer-login` (`200`): body `{ identifier: string }` (matches normalized `email`, `all_emails`, or `phone`). Returns `{ token, user }`. Returns identical `401 INVALID_CREDENTIALS` when not found or ambiguous (shared phone).
-- `GET /api/v1/auth/demo-volunteers` (`200`): returns `{ items: Array<{ id, full_name }> }` capped at `25` non-archived volunteers with zero PII fields.
+- `GET /api/v1/auth/demo-volunteers` (`200`): returns `{ items: Array<{ id, full_name }> }` capped at `25` non-archived volunteers with zero PII fields. Disabled when `APP_MODE=clean` (`403 FORBIDDEN`).
 
 #### Statistics & CSV Exports
 - `GET /api/v1/stats/overview` (`organizer`, `200`): returns `{ total_shifts, covered_shifts, uncovered_shifts, understaffed_live_shifts, total_volunteers, action_required_volunteers, unassigned_volunteers, overloaded_volunteers, attendance_breakdown, total_planned_hours, total_worked_hours, coverage_by_post }`.

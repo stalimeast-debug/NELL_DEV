@@ -73,9 +73,14 @@ def _row_to_event(row: sqlite3.Row) -> dict[str, Any]:
 class V3EventsStore:
     """SQLite store for `events` and `event_staff` sharing SQLiteRepository's connection."""
 
-    def __init__(self, repo: SQLiteRepository) -> None:
+    def __init__(
+        self,
+        repo: SQLiteRepository,
+        *,
+        seed_demo_staff: bool = True,
+    ) -> None:
         self._repo = repo
-        self._init_schema()
+        self._init_schema(seed_demo_staff=seed_demo_staff)
 
     @property
     def lock(self) -> threading.RLock:
@@ -101,7 +106,7 @@ class V3EventsStore:
         rows = self._conn.execute(f"PRAGMA table_info({table})").fetchall()
         return {str(r["name"]) for r in rows}
 
-    def _init_schema(self) -> None:
+    def _init_schema(self, *, seed_demo_staff: bool = True) -> None:
         with self.transaction():
             self._conn.execute(
                 """
@@ -181,14 +186,15 @@ class V3EventsStore:
                     now,
                 ),
             )
-            self._conn.executemany(
-                """
-                INSERT OR IGNORE INTO event_staff (
-                    event_id, account_id, staff_role, post_key
-                ) VALUES (?, ?, ?, ?)
-                """,
-                _DEFAULT_STAFF_SEED,
-            )
+            if seed_demo_staff:
+                self._conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO event_staff (
+                        event_id, account_id, staff_role, post_key
+                    ) VALUES (?, ?, ?, ?)
+                    """,
+                    _DEFAULT_STAFF_SEED,
+                )
 
     # ------------------------------------------------------------------
     # Events CRUD

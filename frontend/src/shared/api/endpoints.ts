@@ -1,4 +1,4 @@
-// Typed wrappers for all 15 /api/v1 contract endpoints plus devReset().
+// Typed wrappers for /api/v1 contract endpoints.
 
 import type {
   AccountCreateRequest,
@@ -85,6 +85,7 @@ import type {
   SwapRequestCreateResponse,
   SwapRequestsListResponse,
   SwapResponse,
+  SystemModeResponse,
   TrainingCompleteRequest,
   TrainingCompleteResponse,
   TrainingCreateRequest,
@@ -920,6 +921,10 @@ export function acceptSwapRequest(
     `/volunteer/swap-requests/${encodeURIComponent(String(requestId))}/accept`,
     { method: "POST" }
   );
+}
+
+export function getSystemMode(): Promise<SystemModeResponse> {
+  return apiRequest<SystemModeResponse>("/system/mode");
 }
 
 export function getDailyPuzzle(): Promise<DailyPuzzleResponse> {
