@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="Community gathering cover illustration">
+  <defs>
+    <linearGradient id="comm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3ece0"/>
+      <stop offset="100%" stop-color="#e7decb"/>
+    </linearGradient>
+    <linearGradient id="comm-arch" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1f473a"/>
+      <stop offset="100%" stop-color="#16352b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#comm-bg)"/>
+  <!-- Subtle paper grid -->
+  <g stroke="#1f473a" stroke-opacity="0.08" stroke-width="1">
+    <line x1="0" y1="135" x2="1200" y2="135"/><line x1="0" y1="270" x2="1200" y2="270"/>
+    <line x1="0" y1="405" x2="1200" y2="405"/><line x1="0" y1="540" x2="1200" y2="540"/>
+    <line x1="200" y1="0" x2="200" y2="675"/><line x1="400" y1="0" x2="400" y2="675"/>
+    <line x1="600" y1="0" x2="600" y2="675"/><line x1="800" y1="0" x2="800" y2="675"/>
+    <line x1="1000" y1="0" x2="1000" y2="675"/>
+  </g>
+  <!-- Concentric warm lantern arcs -->
+  <circle cx="600" cy="400" r="310" fill="none" stroke="#d99b43" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="10 10"/>
+  <circle cx="600" cy="400" r="245" fill="#d99b43" fill-opacity="0.16"/>
+  <circle cx="600" cy="400" r="185" fill="#d99b43" fill-opacity="0.24"/>
+  <!-- Overlapping almanac arches -->
+  <path d="M120 675 L120 430 A180 180 0 0 1 480 430 L480 675 Z" fill="#2f6150" fill-opacity="0.9"/>
+  <path d="M720 675 L720 430 A180 180 0 0 1 1080 430 L1080 675 Z" fill="#2f6150" fill-opacity="0.9"/>
+  <path d="M360 675 L360 365 A240 240 0 0 1 840 365 L840 675 Z" fill="url(#comm-arch)"/>
+  <!-- Inner warm lantern circle -->
+  <circle cx="600" cy="365" r="88" fill="#d99b43"/>
+  <circle cx="600" cy="365" r="56" fill="#f3ece0" fill-opacity="0.92"/>
+  <path d="M565 370 Q600 326 635 370 Q600 412 565 370 Z" fill="#1f473a"/>
+  <!-- Stylized spruce branches flanking -->
+  <g stroke="#16352b" stroke-width="4" stroke-linecap="round" fill="none" stroke-opacity="0.7">
+    <path d="M150 220 Q230 190 290 120"/>
+    <path d="M180 208 L188 176"/><path d="M216 188 L224 156"/><path d="M250 162 L258 130"/>
+    <path d="M1050 220 Q970 190 910 120"/>
+    <path d="M1020 208 L1012 176"/><path d="M984 188 L976 156"/><path d="M950 162 L942 130"/>
+  </g>
+  <!-- Bottom horizon band -->
+  <rect x="0" y="590" width="1200" height="85" fill="#16352b"/>
+  <path d="M0 590 Q300 545 600 590 T1200 590 L1200 675 L0 675 Z" fill="#1f473a"/>
+  <line x1="72" y1="632" x2="1128" y2="632" stroke="#d99b43" stroke-opacity="0.65" stroke-width="2"/>
+</svg>
