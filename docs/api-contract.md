@@ -452,3 +452,37 @@ Constraints: `cards` has `1..30` items; optional `quiz` has `0..20` items, `opti
 #### Between-Event Daily Route Puzzle (LinkedIn Zip-style)
 - `GET /api/v1/community/daily-puzzle` (`volunteer`, `200`): returns `{ puzzle_date: string, size: int, waypoints: Array<{ order: int, row: int, col: int, label: string }>, completed: bool, best_moves: int | null, best_duration_sec: int | null }`.
 - `POST /api/v1/community/daily-puzzle/complete` (`volunteer`, `200`): body `{ puzzle_date: string, moves_count: int, duration_sec: int }`. Idempotent daily completion record. Returns `{ puzzle_date: string, completed: true, moves_count: int, duration_sec: int, completed_at: string }`. Errors: `422 VALIDATION_ERROR`.
+
+### V4 — Backend Hardening, Public Privacy, Opt-In Shifts, Event Covers & Email Outbox (`feat/v4-backend-hardening`)
+
+#### Demo Volunteer Picker (`LoginRequest` update)
+- `POST /api/v1/auth/login` now accepts optional `volunteer_id?: string | null` in `LoginRequest`. When `APP_MODE=demo`, `username == "volunteer"`, and `volunteer_id` is provided, issues a session bound directly to that volunteer (`display_name = full_name`, `volunteer_id = vol.id`; `404 VOLUNTEER_NOT_FOUND` if missing). When `APP_MODE=clean`, `volunteer_id` never bypasses credentials or exposes demo volunteers (`401 INVALID_CREDENTIALS`).
+
+#### Public Schedule Redaction & Cross-Event Aggregation
+- `GET /api/v1/public/schedule` now accepts optional query params `event_id?: string` and `all_events?: bool = false`:
+  - Top-level response adds `roster_redacted: bool`.
+  - Every shift object includes `event_id: string` and `event_title: string`.
+  - **Anonymous callers** (`no Authorization` header): `roster_redacted: true` and `assignments: []` on every shift (zero volunteer names, initials, IDs, individual check-in statuses, or individual worked hours). Coverage counts and event `summary` stay intact.
+  - **Authenticated callers** (any role): `roster_redacted: false` with teammate names and non-PII assignment fields (still zero `email`, `phone`, `age`, `pii`).
+  - `all_events=true` aggregates shifts across all published events sorted by event title, day order, start time, and shift ID. `event_id` scopes to one event (`404 EVENT_NOT_FOUND` if missing).
+
+#### Opt-In `invited` Assignments, Decline Slot Release & Removal Safeguards
+- Canonical `confirmation_status` values: `"invited" | "confirmed" | "declined" | "unconfirmed"`.
+  - Organizer manual `POST /api/v1/shifts/{shift_id}/assignments` and `POST /api/v1/shifts/auto-assign` set `"invited"` for newly created assignments (preserving `"confirmed"` for checked-in assignments during `auto_assign(reset_existing=true)`), emit in-app notification (`category="shift_invitation"`), and queue an email via `EmailService`.
+  - Volunteer self-signup `POST /api/v1/volunteer/shifts/{shift_id}/signup` sets `"confirmed"` with non-null `confirmed_at`.
+  - Seeded/reset demo fixtures set `"confirmed"` (non-null `confirmed_at`) for non-pending assignments (e.g., `v_001` on `T05`) and `"invited"` for pending assignments (e.g., `v_001` on `T08`).
+- `POST /api/v1/volunteer/shifts/{shift_id}/confirm` body adds optional `reason?: string | null` (max 500) and `release_slot?: bool = false`. Response adds `slot_released: bool`. When `status == "declined"` and `release_slot == true`, deletes the assignment atomically to reopen capacity, records `event_log`, and notifies `organizer`/`coordinator` (`staffing_alert`). Both confirm and `drop_shift` return `409` (`CONFIRMATION_LOCKED` / `CHECKIN_LOCKED`) if the assignment is already checked in or the event `end_date` is strictly earlier than today (UTC).
+- `DELETE /api/v1/shifts/{shift_id}/assignments/{volunteer_id}` accepts optional query param `reason?: string` (max 500; when provided, stripped length must be `>= 5` else `422 VALIDATION_ERROR`). Blocks removal with `409 CHECKIN_LOCKED` when `checkin_status` is `"present"` or `"late"`. Records `event_log` (`shift_unassign`), emits volunteer notification (`category="shift_removed"`), queues email, and returns `{ shift_id: string, volunteer_id: string, reason: string | null, shift_coverage: CoverageInfo }`.
+- `GET /api/v1/notifications?category=...` now accepts additive categories `"shift_invitation"` and `"shift_removed"`.
+
+#### Event Post Filter & Optional Event Covers
+- `GET /api/v1/events` accepts optional query param `post?: string` (case- and diacritic-insensitive substring match against event shifts' `post_name` / `post_key`).
+- Event payloads expose optional `cover_image_url: string` (excluded from `missing_fields`). Allowed URL forms: `""`, `https://...`, `/events/covers/<safe_name>.svg`, or `/api/v1/events/<event_id>/cover(?v=<digits>)`. `javascript:`, `data:`, `http://`, and `..` are rejected with `422 VALIDATION_ERROR`.
+- `POST /api/v1/events/{event_id}/cover` (`admin`, assigned `organizer`, `200`): `multipart/form-data` with field `file` (`<= 2 MB`, magic bytes validated for JPEG, PNG, or WebP; rejects spoofed/oversized files with `400 INVALID_INPUT`). Stores under `<uploads_dir>/events/` (beside active DB, or temp dir for `:memory:`), updates `cover_image_url`, and returns `EventDetail`. Errors: `400 INVALID_INPUT`, `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
+- `GET /api/v1/events/{event_id}/cover` (Public, `200`): streams uploaded image bytes with exact `Content-Type` and `Cache-Control: public, max-age=300`. Errors: `404 EVENT_NOT_FOUND`, `404 NOT_FOUND`.
+- `DELETE /api/v1/events/{event_id}/cover` (`admin`, assigned `organizer`, `200`): removes cover file on disk if present, clears `cover_image_url = ""`, and returns `EventDetail`. Errors: `403 EVENT_ACCESS_DENIED`, `404 EVENT_NOT_FOUND`.
+
+#### Admin Email Outbox & Optional Stdlib SMTP (`EMAIL_MODE=outbox|smtp`)
+- Canonical `EmailOutboxItem`: `{ id: int, event_id: string | null, recipient_email: string, recipient_name: string, category: string, subject: string, body: string, status: "outbox" | "queued" | "sent" | "failed", error_message: string | null, created_at: string, sent_at: string | null }`.
+- `GET /api/v1/admin/email-outbox` (`admin`, `200`): optional query params `status?: string`, `category?: string`, `event_id?: string`, `limit?: int = 50` (`1..200`). Returns `{ total: int, items: EmailOutboxItem[] }`. Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`.
+- `POST /api/v1/admin/email-outbox/{email_id}/resend` (`admin`, `200`): retries delivery (`outbox` updates timestamp; `smtp` executes stdlib SMTP attempt and returns `sent` or `failed` without throwing 500). Returns `EmailOutboxItem`. Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
