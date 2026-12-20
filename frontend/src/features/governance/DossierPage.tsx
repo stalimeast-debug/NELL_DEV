@@ -25,6 +25,10 @@ import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
 import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import {
+  SocialLinksRow,
+  countSafeSocialLinks,
+} from "../../shared/ui/SocialLinksRow";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
 
@@ -177,6 +181,24 @@ export function DossierPage() {
               </div>
             </div>
 
+            {dossier.skills && dossier.skills.length > 0 && (
+              <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                <p className="text-xs font-semibold text-[var(--text-muted)]">
+                  Declared Skills
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {dossier.skills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {isOwnVolunteerDossier && (
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
                 <Link
@@ -196,6 +218,22 @@ export function DossierPage() {
               </div>
             )}
           </Card>
+
+          {dossier.social_links &&
+            countSafeSocialLinks(dossier.social_links) > 0 && (
+              <Card padding="md" className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck
+                    className="h-4 w-4 text-[var(--accent)]"
+                    aria-hidden="true"
+                  />
+                  <h2 className="text-base font-bold text-[var(--text)]">
+                    Social Links (Private)
+                  </h2>
+                </div>
+                <SocialLinksRow links={dossier.social_links} />
+              </Card>
+            )}
 
           <section
             aria-label="Verified experience summary"

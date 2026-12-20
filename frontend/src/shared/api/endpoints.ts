@@ -66,6 +66,8 @@ import type {
   Role,
   ShiftConfirmRequest,
   ShiftConfirmResponse,
+  SocialLinks,
+  VolunteerSocialLinksResponse,
   ShiftCreateRequest,
   ShiftReminderRequest,
   ShiftReminderResponse,
@@ -76,6 +78,7 @@ import type {
   ShiftUpdateRequest,
   ShiftUpdateResponse,
   ShiftWithAssignments,
+  SkillsCatalogResponse,
   StaffProfile,
   StaffProfileUpdateRequest,
   StatsOverviewResponse,
@@ -107,6 +110,7 @@ import type {
   VolunteerLoginRequest,
   VolunteerMergeRequest,
   VolunteerMergeResponse,
+  VolunteerSkillsResponse,
   VolunteersApplyRequest,
   VolunteersApplyResponse,
   VolunteersPreviewResponse,
@@ -156,6 +160,7 @@ export interface ListVolunteersParams {
   search?: string;
   availability_status?: AvailabilityStatus;
   day?: DayCode;
+  skill?: string;
 }
 
 export function listVolunteers(
@@ -995,4 +1000,33 @@ export function resendEmailOutbox(emailId: number): Promise<EmailOutboxItem> {
     `/admin/email-outbox/${encodeURIComponent(String(emailId))}/resend`,
     { method: "POST" }
   );
+}
+
+// --- V5 Stretch: Private Volunteer Social Links ---
+
+export function updateMySocialLinks(
+  social_links: SocialLinks
+): Promise<VolunteerSocialLinksResponse> {
+  return apiRequest<VolunteerSocialLinksResponse>(
+    "/volunteer/me/social-links",
+    {
+      method: "PUT",
+      json: { social_links },
+    }
+  );
+}
+
+// --- V5 Stretch: Volunteer Skills ---
+
+export function getSkillsCatalog(): Promise<SkillsCatalogResponse> {
+  return apiRequest<SkillsCatalogResponse>("/skills/catalog");
+}
+
+export function updateMySkills(
+  skills: string[]
+): Promise<VolunteerSkillsResponse> {
+  return apiRequest<VolunteerSkillsResponse>("/volunteer/me/skills", {
+    method: "PUT",
+    json: { skills },
+  });
 }

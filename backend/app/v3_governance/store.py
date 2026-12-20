@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from app.repositories.sqlite_repo import SQLiteRepository
+from app.v3_maps_profiles.social_links import parse_social_links_json
 
 DEFAULT_CHARTER_ID = "default"
 DEFAULT_CHARTER_TITLE = "Volunteer Platform Code of Conduct"
@@ -195,6 +196,30 @@ class V3GovernanceStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_complaints_target_role "
                 "ON complaints(target_role)"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS volunteer_social_links (
+                    volunteer_id TEXT PRIMARY KEY,
+                    social_links_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS volunteer_skills (
+                    volunteer_id TEXT NOT NULL,
+                    skill_key TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (volunteer_id, skill_key)
+                )
+                """
+            )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_volunteer_skills_key "
+                "ON volunteer_skills(skill_key)"
             )
 
     # ------------------------------------------------------------------
@@ -910,3 +935,111 @@ class V3GovernanceStore:
                 }
                 for r in rows
             ]
+
+    # ------------------------------------------------------------------
+    # Volunteer Private Social Links
+    # ------------------------------------------------------------------
+
+    def get_volunteer_social_links(
+        self, volunteer_id: str
+    ) -> Optional[dict[str, str]]:
+        with self.lock:
+            row = self._conn.execute(
+                "SELECT social_links_json FROM volunteer_social_links "
+                "WHERE volunteer_id = ?",
+                (volunteer_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return parse_social_links_json(row["social_links_json"])
+
+    def upsert_volunteer_social_links_in_tx(
+        self, volunteer_id: str, social_links_json: str
+    ) -> dict[str, str]:
+        now = _utc_now_iso()
+        self._conn.execute(
+            """
+            INSERT INTO volunteer_social_links (volunteer_id, social_links_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(volunteer_id) DO UPDATE SET
+                social_links_json = excluded.social_links_json,
+                updated_at = excluded.updated_at
+            """,
+            (volunteer_id, social_links_json, now),
+        )
+        return parse_social_links_json(social_links_json)
+
+    def get_account_social_links(self, account_id: str) -> dict[str, str]:
+        with self.lock:
+            if not self._table_exists("accounts"):
+                return {}
+            cols = self._table_columns("accounts")
+            if "social_links_json" not in cols:
+                return {}
+            row = self._conn.execute(
+                "SELECT social_links_json FROM accounts WHERE id = ?",
+                (account_id,),
+            ).fetchone()
+        if row is None:
+            return {}
+        return parse_social_links_json(row["social_links_json"])
+
+    # ------------------------------------------------------------------
+    # Volunteer Skills (V5 Stretch)
+    # ------------------------------------------------------------------
+
+    def replace_volunteer_skills_in_tx(
+        self,
+        volunteer_id: str,
+        skills: list[tuple[str, str]],
+        updated_at: str,
+    ) -> None:
+        self._conn.execute(
+            "DELETE FROM volunteer_skills WHERE volunteer_id = ?",
+            (volunteer_id,),
+        )
+        if skills:
+            self._conn.executemany(
+                """
+                INSERT INTO volunteer_skills (volunteer_id, skill_key, label, updated_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                [
+                    (volunteer_id, skill_key, label, updated_at)
+                    for skill_key, label in skills
+                ],
+            )
+
+    def get_volunteer_skills_map(
+        self,
+        volunteer_ids: list[str],
+    ) -> dict[str, list[str]]:
+        unique_ids = [vid for vid in dict.fromkeys(volunteer_ids) if vid]
+        if not unique_ids:
+            return {}
+        with self.lock:
+            if not self._table_exists("volunteer_skills"):
+                return {}
+            placeholders = ",".join("?" for _ in unique_ids)
+            rows = self._conn.execute(
+                f"SELECT volunteer_id, label FROM volunteer_skills "
+                f"WHERE volunteer_id IN ({placeholders}) "
+                f"ORDER BY label COLLATE NOCASE ASC, label ASC, skill_key ASC",
+                unique_ids,
+            ).fetchall()
+            grouped: dict[str, list[str]] = {}
+            seen_per_vol: dict[str, set[str]] = {}
+            for r in rows:
+                vid = str(r["volunteer_id"])
+                label = str(r["label"])
+                seen = seen_per_vol.setdefault(vid, set())
+                if label in seen:
+                    continue
+                seen.add(label)
+                grouped.setdefault(vid, []).append(label)
+            return grouped
+
+    def get_volunteer_skills(self, volunteer_id: str) -> list[str]:
+        if not volunteer_id:
+            return []
+        return self.get_volunteer_skills_map([volunteer_id]).get(volunteer_id, [])

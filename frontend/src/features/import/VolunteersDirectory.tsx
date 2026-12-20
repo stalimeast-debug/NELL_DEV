@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FileBadge2,
@@ -10,10 +10,15 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import { getVolunteer } from "../../shared/api/endpoints";
+import {
+  getSkillsCatalog,
+  getVolunteer,
+  listVolunteers,
+} from "../../shared/api/endpoints";
 import type {
   AvailabilityStatus,
   DayCode,
+  SkillCatalogItem,
   Volunteer,
   VolunteerDetail,
 } from "../../shared/types/api";
@@ -82,7 +87,92 @@ export function VolunteersDirectory({
   const [detail, setDetail] = useState<VolunteerDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const hasFilters = Boolean(search.trim() || availabilityStatus || selectedDay);
+  // V5 Stretch: Operational skill filter (self-contained so ImportPage stays untouched)
+  const [skillsCatalog, setSkillsCatalog] = useState<SkillCatalogItem[]>([]);
+  const [selectedSkill, setSelectedSkill] = useState("");
+  const [customSkill, setCustomSkill] = useState("");
+  const [debouncedCustomSkill, setDebouncedCustomSkill] = useState("");
+  const [skillResult, setSkillResult] = useState<{
+    items: Volunteer[];
+    total: number;
+  } | null>(null);
+  const [loadingSkill, setLoadingSkill] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void getSkillsCatalog()
+      .then((res) => {
+        if (active) setSkillsCatalog(res.items);
+      })
+      .catch(() => {
+        if (active) setSkillsCatalog([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedCustomSkill(customSkill.trim());
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [customSkill]);
+
+  const effectiveSkill =
+    selectedSkill === "__custom__" ? debouncedCustomSkill : selectedSkill;
+
+  useEffect(() => {
+    if (!effectiveSkill) {
+      setSkillResult(null);
+      setLoadingSkill(false);
+      return;
+    }
+    let active = true;
+    setLoadingSkill(true);
+    void listVolunteers({
+      search: search.trim() || undefined,
+      availability_status: availabilityStatus || undefined,
+      day: selectedDay || undefined,
+      skill: effectiveSkill,
+    })
+      .then((res) => {
+        if (active) {
+          setSkillResult({ items: res.items, total: res.total });
+        }
+      })
+      .catch((err) => {
+        if (active) onError(err);
+      })
+      .finally(() => {
+        if (active) setLoadingSkill(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [effectiveSkill, search, availabilityStatus, selectedDay, volunteers, onError]);
+
+  const displayedVolunteers = effectiveSkill
+    ? skillResult?.items ?? []
+    : volunteers;
+  const displayedTotal = effectiveSkill ? skillResult?.total ?? 0 : total;
+  const isLoadingList = loading || (Boolean(effectiveSkill) && loadingSkill);
+
+  const hasFilters = Boolean(
+    search.trim() ||
+      availabilityStatus ||
+      selectedDay ||
+      selectedSkill ||
+      customSkill.trim()
+  );
+
+  const handleClearAllFilters = () => {
+    setSelectedSkill("");
+    setCustomSkill("");
+    setDebouncedCustomSkill("");
+    setSkillResult(null);
+    onResetFilters();
+  };
 
   const openProfile = async (volunteer: Volunteer) => {
     setSelectedId(volunteer.id);
@@ -109,7 +199,7 @@ export function VolunteersDirectory({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold text-[var(--text)]">
-            Volunteers directory ({total})
+            Volunteers directory ({displayedTotal})
           </h2>
           <p className="text-sm text-[var(--text-muted)]">
             Search by name or contact details and tap any volunteer to inspect, edit, or merge profiles.
@@ -117,7 +207,7 @@ export function VolunteersDirectory({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {hasFilters && (
-            <Button variant="ghost" size="sm" onClick={onResetFilters}>
+            <Button variant="ghost" size="sm" onClick={handleClearAllFilters}>
               Clear filters
             </Button>
           )}
@@ -144,61 +234,100 @@ export function VolunteersDirectory({
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-12">
-        <div className="md:col-span-6">
-          <Input
-            id="volunteers-search"
-            type="search"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search name, email, or phone..."
-            aria-label="Search volunteers"
-            leftIcon={<Search className="h-4 w-4" />}
-          />
+      <div className="space-y-3">
+        <div className="grid gap-3 md:grid-cols-12">
+          <div className="md:col-span-4">
+            <Input
+              id="volunteers-search"
+              type="search"
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Search name, email, or phone..."
+              aria-label="Search volunteers"
+              leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
+            />
+          </div>
+          <div className="md:col-span-3">
+            <Select
+              id="volunteers-skill-filter"
+              aria-label="Filter by skill"
+              value={selectedSkill}
+              onChange={(e) => {
+                const next = e.target.value;
+                setSelectedSkill(next);
+                if (next !== "__custom__") {
+                  setCustomSkill("");
+                  setDebouncedCustomSkill("");
+                }
+              }}
+            >
+              <option value="">All skills</option>
+              {skillsCatalog.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+              <option value="__custom__">Custom skill...</option>
+            </Select>
+          </div>
+          <div className="md:col-span-3">
+            <Select
+              id="volunteers-status-filter"
+              aria-label="Filter by availability status"
+              value={availabilityStatus}
+              onChange={(e) =>
+                onStatusChange(e.target.value as AvailabilityStatus | "")
+              }
+            >
+              {AVAILABILITY_OPTIONS.map((opt) => (
+                <option key={opt.label} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="md:col-span-2">
+            <Select
+              id="volunteers-day-filter"
+              aria-label="Filter by available day"
+              value={selectedDay}
+              onChange={(e) => onDayChange(e.target.value as DayCode | "")}
+            >
+              <option value="">All days</option>
+              {ALL_DAY_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {formatDayShort(code)}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
-        <div className="md:col-span-3">
-          <Select
-            id="volunteers-status-filter"
-            aria-label="Filter by availability status"
-            value={availabilityStatus}
-            onChange={(e) =>
-              onStatusChange(e.target.value as AvailabilityStatus | "")
-            }
-          >
-            {AVAILABILITY_OPTIONS.map((opt) => (
-              <option key={opt.label} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="md:col-span-3">
-          <Select
-            id="volunteers-day-filter"
-            aria-label="Filter by available day"
-            value={selectedDay}
-            onChange={(e) => onDayChange(e.target.value as DayCode | "")}
-          >
-            <option value="">All days</option>
-            {ALL_DAY_CODES.map((code) => (
-              <option key={code} value={code}>
-                Available on {formatDayShort(code)}
-              </option>
-            ))}
-          </Select>
-        </div>
+
+        {selectedSkill === "__custom__" && (
+          <div className="max-w-sm">
+            <Input
+              id="volunteers-custom-skill"
+              type="search"
+              label="Custom skill"
+              value={customSkill}
+              onChange={(e) => setCustomSkill(e.target.value)}
+              placeholder="Type custom skill tag..."
+              aria-label="Filter by custom skill"
+            />
+          </div>
+        )}
       </div>
 
-      {loading ? (
+      {isLoadingList ? (
         <LoadingState label="Loading volunteers..." />
-      ) : volunteers.length === 0 ? (
+      ) : displayedVolunteers.length === 0 ? (
         <EmptyState
-          icon={<Users className="h-5 w-5" />}
+          icon={<Users className="h-5 w-5" strokeWidth={1.75} />}
           title="No volunteers found"
-          description="Try adjusting your search query, availability status, or day filter."
+          description="Try adjusting your search query, skill filter, availability status, or day filter."
           action={
             hasFilters ? (
-              <Button variant="secondary" onClick={onResetFilters}>
+              <Button variant="secondary" onClick={handleClearAllFilters}>
                 Reset filters
               </Button>
             ) : undefined
@@ -206,7 +335,11 @@ export function VolunteersDirectory({
         />
       ) : (
         <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
-          {volunteers.map((v) => (
+          {displayedVolunteers.map((v) => {
+            const volSkills = v.skills ?? [];
+            const visibleSkills = volSkills.slice(0, 4);
+            const overflowSkills = Math.max(0, volSkills.length - 4);
+            return (
             <div
               key={v.id}
               className="flex min-h-[64px] w-full flex-col gap-2 bg-[var(--surface)] p-3.5 transition-colors hover:bg-[var(--surface-subtle)] sm:flex-row sm:items-start sm:justify-between sm:p-4"
@@ -280,6 +413,19 @@ export function VolunteersDirectory({
                       Pref: {v.preferred_post}
                     </span>
                   )}
+                  {visibleSkills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--accent-soft-fg)]"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                  {overflowSkills > 0 && (
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs text-[var(--text-muted)]">
+                      +{overflowSkills}
+                    </span>
+                  )}
                   {v.availability_slots.map((slot, idx) => (
                     <span
                       key={idx}
@@ -310,7 +456,8 @@ export function VolunteersDirectory({
                 </Link>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -388,6 +535,22 @@ export function VolunteersDirectory({
                 Total worked: {formatHours(detail.total_worked_hours)}
               </span>
             </div>
+
+            {detail.skills && detail.skills.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                  Skills:
+                </span>
+                {detail.skills.map((skill) => (
+                  <span
+                    key={skill}
+                    className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-medium text-[var(--accent-soft-fg)]"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {detail.pii && (
               <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] p-3.5 text-sm">
