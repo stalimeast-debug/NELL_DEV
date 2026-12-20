@@ -263,3 +263,23 @@ backend/app/
 - Идемпотентная миграция `ALTER TABLE events ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''` в `V3EventsStore._init_schema()`.
 - Разрешение директории загрузок (`V3EventsStore.resolve_uploads_dir()`): `<db_dir>/uploads/events/` для файловой SQLite БД (игнорируется через `.gitignore`: `backend/data/uploads/`), либо изолированная временная папка (`tempfile.mkdtemp(prefix="nell_uploads_")`) при `db_path == ":memory:"`.
 - Ошибка `InvalidInputError` (`400 INVALID_INPUT`) в `backend/app/v3_events/service.py` (наследник `DomainError`) для пустых/неподдерживаемых/>2MB файлов обложек.
+
+---
+
+## 7. V5 Stretch — Volunteer Operational Skills (`feat/v5-volunteer-skills`, branch-isolated)
+
+- **Таблица `volunteer_skills` в `V3GovernanceStore._init_schema()`** (без изменений `StoragePort`, `InMemoryRepository` и `SQLiteRepository`):
+  - Колонки: `volunteer_id TEXT NOT NULL`, `skill_key TEXT NOT NULL`, `label TEXT NOT NULL`, `updated_at TEXT NOT NULL`, `PRIMARY KEY (volunteer_id, skill_key)`.
+  - Индекс: `idx_volunteer_skills_key ON volunteer_skills(skill_key)`.
+  - Методы `V3GovernanceStore`: `replace_volunteer_skills_in_tx(volunteer_id, skills, updated_at)`, `get_volunteer_skills_map(volunteer_ids)`, `get_volunteer_skills(volunteer_id)`.
+- **Канонический каталог и нормализация в `backend/app/v3_governance/service.py`:**
+  - `SKILLS_CATALOG` — 10 записей (`first_aid`, `translation`, `it_support`, `photography`, `logistics`, `hospitality`, `driving`, `accessibility_support`, `crowd_guidance`, `sound_stage`).
+  - `normalize_skill_key(raw)` — `strip`, `lower`, транслитерация румынских букв (`ș/ş→s`, `ț/ţ→t`, `ă/â→a`, `î→i`), `NFKD` + удаление комбинирующих диакритик, замена `[^a-z0-9]+` на `_`, обрезка краевых `_`.
+  - Валидация `_validate_and_normalize_skills`: до `10` уникальных навыков, длина `2..40`, без управляющих символов и пустых нормализованных ключей (`422 VALIDATION_ERROR`).
+- **Обновлённые сигнатуры `V3GovernanceService`:**
+  - `get_skills_catalog(self) -> dict[str, Any]`
+  - `update_my_skills(self, payload: VolunteerSkillsUpdateRequest, caller: CallerContext) -> dict[str, Any]`
+  - `enrich_volunteers_payload(self, payload: dict[str, Any], *, skill_filter: Optional[str] = None) -> dict[str, Any]`
+  - `enrich_volunteer_detail(self, payload: dict[str, Any]) -> dict[str, Any]`
+  - `get_volunteer_dossier(...)` — агрегирует `skills` по всем связанным `volunteer_id` во всех скоупах без добавления PII.
+- **Схема `backend/app/v3_governance/schemas.py`:** `VolunteerSkillsUpdateRequest(BaseModel)` (`skills: list[str]`).
