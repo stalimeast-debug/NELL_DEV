@@ -102,12 +102,19 @@ export function AccountCrudModal({
 
     setSubmitting(true);
     try {
+      const isStaffRole = role !== "volunteer";
       if (isEdit && account) {
         await updateAccount(account.id, {
           role,
           display_name: trimmedDisplay,
-          bio: bio.trim() || null,
-          avatar_url: avatarUrl.trim() || null,
+          email: email.trim() || null,
+          phone: phone.trim() || null,
+          ...(isStaffRole
+            ? {
+                bio: bio.trim() || null,
+                avatar_url: avatarUrl.trim() || null,
+              }
+            : {}),
         });
         toast.success(`Updated account "${account.username}".`);
       } else {
@@ -118,8 +125,8 @@ export function AccountCrudModal({
           display_name: trimmedDisplay,
           email: email.trim() || null,
           phone: phone.trim() || null,
-          bio: bio.trim() || null,
-          avatar_url: avatarUrl.trim() || null,
+          bio: isStaffRole ? bio.trim() || null : null,
+          avatar_url: isStaffRole ? avatarUrl.trim() || null : null,
           is_super_admin: role === "admin" ? isSuperAdmin : false,
         });
         toast.success(`Created account "${username.trim()}".`);
@@ -181,9 +188,9 @@ export function AccountCrudModal({
                 disabled={busy}
                 leftIcon={
                   isSuspended ? (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   ) : (
-                    <Ban className="h-4 w-4" aria-hidden="true" />
+                    <Ban className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   )
                 }
                 onClick={() => setConfirmToggleOpen(true)}
@@ -204,9 +211,9 @@ export function AccountCrudModal({
               disabled={togglingStatus}
               leftIcon={
                 isEdit ? (
-                  <Save className="h-4 w-4" aria-hidden="true" />
+                  <Save className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 ) : (
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
+                  <UserPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 )
               }
             >
@@ -227,6 +234,7 @@ export function AccountCrudModal({
             <p className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
               <AlertTriangle
                 className="h-4 w-4 shrink-0 text-[var(--warning-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <span>
@@ -311,51 +319,53 @@ export function AccountCrudModal({
             placeholder="e.g. Ana Popa"
           />
 
-          {!isEdit && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Input
-                id="account-email"
-                label="Email (optional)"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="ana@example.com"
-              />
-              <Input
-                id="account-phone"
-                label="Phone (optional)"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+373..."
-              />
-            </div>
-          )}
-
-          <Input
-            id="account-avatar-url"
-            label="Avatar URL (optional)"
-            value={avatarUrl}
-            onChange={(e) => setAvatarUrl(e.target.value)}
-            placeholder="https://..."
-          />
-
-          <div className="w-full">
-            <label
-              htmlFor="account-bio"
-              className="mb-1.5 block text-sm font-medium text-[var(--text)]"
-            >
-              Bio (optional)
-            </label>
-            <textarea
-              id="account-bio"
-              rows={2}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="Short role bio shown on staff profiles..."
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              id="account-email"
+              label="Email (optional)"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="ana@example.com"
+            />
+            <Input
+              id="account-phone"
+              label="Phone (optional)"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+373..."
             />
           </div>
+
+          {role !== "volunteer" && (
+            <>
+              <Input
+                id="account-avatar-url"
+                label="Avatar URL (optional)"
+                value={avatarUrl}
+                onChange={(e) => setAvatarUrl(e.target.value)}
+                placeholder="https://..."
+              />
+
+              <div className="w-full">
+                <label
+                  htmlFor="account-bio"
+                  className="mb-1.5 block text-sm font-medium text-[var(--text)]"
+                >
+                  Bio (optional)
+                </label>
+                <textarea
+                  id="account-bio"
+                  rows={2}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Short role bio shown on staff profiles..."
+                  className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
+                />
+              </div>
+            </>
+          )}
 
           {!isEdit && role === "admin" && (
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm text-[var(--text)]">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Ban,
   CheckCircle2,
+  Mail,
   Pencil,
   Plus,
   RefreshCw,
@@ -31,11 +32,15 @@ import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { AccountCrudModal } from "./AccountCrudModal";
 import { AccountsCsvImportModal } from "./AccountsCsvImportModal";
+import { EmailOutboxPanel } from "./EmailOutboxPanel";
 import { PromoteGuestModal } from "./PromoteGuestModal";
 
 export function AdminAccountsPage() {
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState<"accounts" | "email_outbox">(
+    "accounts"
+  );
   const [accounts, setAccounts] = useState<PlatformAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -138,49 +143,94 @@ export function AdminAccountsPage() {
     <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Platform Accounts"
-        subtitle="Exclusive admin governance for platform accounts, roles, suspensions, bulk CSV import, and guest promotion."
+        subtitle={
+          activeTab === "accounts"
+            ? "Exclusive admin governance for platform accounts, roles, suspensions, bulk CSV import, and guest promotion."
+            : "Inspect outbound notification emails, preview message bodies, and retry failed deliveries."
+        }
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void load(true)}
-            >
-              Refresh
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<UserCheck className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setPromoteOpen(true)}
-            >
-              Promote Guest
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Upload className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setCsvOpen(true)}
-            >
-              Import CSV
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => {
-                setEditingAccount(null);
-                setCrudOpen(true);
-              }}
-            >
-              Create Account
-            </Button>
-          </>
+          activeTab === "accounts" ? (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={refreshing}
+                leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => void load(true)}
+              >
+                Refresh
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<UserCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => setPromoteOpen(true)}
+              >
+                Promote Guest
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => setCsvOpen(true)}
+              >
+                Import CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                onClick={() => {
+                  setEditingAccount(null);
+                  setCrudOpen(true);
+                }}
+              >
+                Create Account
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
+      <div
+        role="tablist"
+        aria-label="Admin accounts sections"
+        className="grid grid-cols-2 gap-2 sm:max-w-md"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "accounts"}
+          onClick={() => setActiveTab("accounts")}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-sm)] border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+            activeTab === "accounts"
+              ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>Accounts</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "email_outbox"}
+          onClick={() => setActiveTab("email_outbox")}
+          className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-sm)] border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+            activeTab === "email_outbox"
+              ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+          }`}
+        >
+          <Mail className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>Email Outbox</span>
+        </button>
+      </div>
+
+      {activeTab === "email_outbox" ? (
+        <EmailOutboxPanel />
+      ) : (
+      <>
       <ErrorBanner
         error={error}
         onDismiss={() => setError(null)}
@@ -357,6 +407,8 @@ export function AdminAccountsPage() {
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       <AccountCrudModal
