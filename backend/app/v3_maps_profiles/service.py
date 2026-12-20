@@ -5,6 +5,7 @@ Zero FastAPI/Starlette imports; raises existing DomainError subclasses only.
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -18,6 +19,7 @@ from app.v3_maps_profiles.schemas import (
     PostLocationUpdateRequest,
     StaffProfileUpdateRequest,
 )
+from app.v3_maps_profiles.social_links import validate_social_links
 from app.v3_maps_profiles.store import V3MapsProfilesStore
 
 MAX_AVATAR_URL_LEN = 512
@@ -38,6 +40,8 @@ def _staff_alias_ids(account_id: str) -> tuple[str, ...]:
         return (account_id, "organizer")
     if account_id == "acc_demo_coordinator":
         return (account_id, "coordinator")
+    if account_id in ("acc_demo_admin", "acc_bootstrap_admin"):
+        return (account_id, "admin")
     return (account_id,)
 
 
@@ -384,6 +388,7 @@ class V3MapsProfilesService:
             "role": account["role"],
             "avatar_url": account["avatar_url"],
             "bio": account["bio"],
+            "social_links": dict(account.get("social_links") or {}),
             "curated_events": curated_events,
             "curated_posts": sorted(post_keys),
         }
@@ -402,9 +407,9 @@ class V3MapsProfilesService:
         payload: StaffProfileUpdateRequest,
         caller: CallerContext,
     ) -> dict[str, Any]:
-        if caller.role not in ("organizer", "coordinator"):
+        if caller.role not in ("admin", "organizer", "coordinator"):
             raise ForbiddenError(
-                "Only organizers and coordinators can update a staff profile.",
+                "Only admins, organizers, and coordinators can update a staff profile.",
                 {"role": caller.role},
             )
 
@@ -444,6 +449,11 @@ class V3MapsProfilesService:
 
         if "bio" in fields_set:
             updates["bio"] = _validate_max_len(payload.bio, "bio", MAX_BIO_LEN)
+
+        if "social_links" in fields_set:
+            updates["social_links_json"] = json.dumps(
+                validate_social_links(payload.social_links), sort_keys=True
+            )
 
         if not updates:
             return self._build_staff_profile(account)

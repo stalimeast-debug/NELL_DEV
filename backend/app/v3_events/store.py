@@ -19,6 +19,7 @@ from typing import Any, Iterable, Optional
 
 from app.repositories.event_scope import DEFAULT_EVENT_ID, scope_entity_id
 from app.repositories.sqlite_repo import SQLiteRepository
+from app.v3_maps_profiles.social_links import parse_social_links_json
 
 _DEFAULT_STAFF_SEED: tuple[tuple[str, str, str, Optional[str]], ...] = (
     (DEFAULT_EVENT_ID, "organizer", "organizer", None),
@@ -68,6 +69,11 @@ def _row_to_event(row: sqlite3.Row) -> dict[str, Any]:
             str(row["cover_image_url"] or "")
             if "cover_image_url" in row.keys()
             else ""
+        ),
+        "social_links": (
+            parse_social_links_json(row["social_links_json"])
+            if "social_links_json" in row.keys()
+            else {}
         ),
         "created_by_account_id": (
             str(row["created_by_account_id"])
@@ -152,6 +158,7 @@ class V3EventsStore:
                     beginner_friendly INTEGER NOT NULL DEFAULT 1,
                     status TEXT NOT NULL DEFAULT 'draft',
                     cover_image_url TEXT NOT NULL DEFAULT '',
+                    social_links_json TEXT NOT NULL DEFAULT '{}',
                     created_by_account_id TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
@@ -159,6 +166,7 @@ class V3EventsStore:
                 """
             )
             self._ensure_column("events", "cover_image_url", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column("events", "social_links_json", "TEXT NOT NULL DEFAULT '{}'")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_events_status ON events(status)"
             )
@@ -275,9 +283,9 @@ class V3EventsStore:
             INSERT INTO events (
                 id, slug, title, description, category, location_name, address,
                 lat, lng, maps_query, assembly_point, start_date, end_date,
-                beginner_friendly, status, cover_image_url, created_by_account_id,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                beginner_friendly, status, cover_image_url, social_links_json,
+                created_by_account_id, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 event["id"],
@@ -296,6 +304,7 @@ class V3EventsStore:
                 1 if event.get("beginner_friendly", True) else 0,
                 event["status"],
                 event.get("cover_image_url", ""),
+                event.get("social_links_json", "{}"),
                 event.get("created_by_account_id"),
                 event["created_at"],
                 event["updated_at"],

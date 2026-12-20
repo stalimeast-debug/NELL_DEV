@@ -40,7 +40,9 @@ async def upsert_post_location(
 @router.patch("/staff/me/profile")
 async def update_my_staff_profile(
     payload: StaffProfileUpdateRequest,
-    caller: CallerContext = Depends(require_v3_roles("organizer", "coordinator")),
+    caller: CallerContext = Depends(
+        require_v3_roles(ADMIN_ROLE_VALUE, "organizer", "coordinator")
+    ),
     service: V3MapsProfilesService = Depends(get_v3_maps_profiles_service),
 ) -> dict[str, Any]:
     return service.update_my_staff_profile(payload, caller)
