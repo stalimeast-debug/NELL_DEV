@@ -173,7 +173,7 @@ export function EventStaffModal({
           <Button
             variant="primary"
             loading={saving}
-            leftIcon={<Save className="h-4 w-4" aria-hidden="true" />}
+            leftIcon={<Save className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
             onClick={() => void handleSave()}
           >
             Save Staff
@@ -181,13 +181,14 @@ export function EventStaffModal({
         </>
       }
     >
-      <div className="space-y-4">
-        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+      <div className="flex flex-col gap-4">
+        <div className="shrink-0 space-y-4">
+          <ErrorBanner error={error} onDismiss={() => setError(null)} />
 
-        {loadingAccounts ? (
-          <LoadingState label="Loading organizer & coordinator accounts..." variant="inline" />
-        ) : (
-          <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
+          {loadingAccounts ? (
+            <LoadingState label="Loading organizer & coordinator accounts..." variant="inline" />
+          ) : (
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
             <p className="text-sm font-semibold text-[var(--text)]">
               Add staff member
             </p>
@@ -252,13 +253,14 @@ export function EventStaffModal({
               variant="secondary"
               size="sm"
               disabled={saving}
-              leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
+              leftIcon={<Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={handleAddRow}
             >
               Add to List
             </Button>
           </div>
         )}
+        </div>
 
         <div className="space-y-2">
           <p className="text-xs font-semibold text-[var(--text-muted)]">
@@ -267,11 +269,11 @@ export function EventStaffModal({
 
           {rows.length === 0 ? (
             <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] p-3.5 text-sm text-[var(--text-muted)]">
-              <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <Users className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>No staff members assigned yet.</span>
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]">
+            <div className="max-h-[38vh] divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
               {rows.map((row, idx) => (
                 <div
                   key={`${row.account_id}-${row.staff_role}`}
@@ -295,7 +297,7 @@ export function EventStaffModal({
                     aria-label={`Remove ${row.account_id}`}
                     onClick={() => handleRemoveRow(idx)}
                   >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                 </div>
               ))}

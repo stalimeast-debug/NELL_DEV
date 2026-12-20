@@ -16,6 +16,7 @@ import {
   devReset,
   getSystemMode,
   listDemoVolunteers,
+  login as apiLogin,
   volunteerLogin,
 } from "../../shared/api/endpoints";
 import { homePathForRole, useAuth } from "../../shared/auth/AuthContext";
@@ -178,13 +179,29 @@ export function LoginPage() {
     navigate(target, { replace: true });
   };
 
-  const signInWith = async (userCred: string, passCred: string, key: string) => {
+  const signInWith = async (
+    userCred: string,
+    passCred: string,
+    key: string,
+    volunteerId?: string
+  ) => {
     setError(null);
     setSubmittingRole(key);
     try {
-      const authenticated = await login(userCred, passCred);
-      toast.success(`Signed in as ${authenticated.display_name}.`);
-      navigateAfterLogin(authenticated.role);
+      if (volunteerId) {
+        const res = await apiLogin({
+          username: userCred,
+          password: passCred,
+          volunteer_id: volunteerId,
+        });
+        applySession(res.token, res.user);
+        toast.success(`Signed in as ${res.user.display_name}.`);
+        navigateAfterLogin(res.user.role);
+      } else {
+        const authenticated = await login(userCred, passCred);
+        toast.success(`Signed in as ${authenticated.display_name}.`);
+        navigateAfterLogin(authenticated.role);
+      }
     } catch (err) {
       setError(err);
     } finally {
@@ -302,7 +319,10 @@ export function LoginPage() {
                       void signInWith(
                         role.username,
                         role.password,
-                        role.username
+                        role.username,
+                        role.username === "volunteer"
+                          ? selectedDemoVolunteerId || undefined
+                          : undefined
                       )
                     }
                     className="flex flex-col justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-55"
@@ -327,10 +347,15 @@ export function LoginPage() {
                           : role.description}
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)]">
-                      <span>Enter as {role.title}</span>
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-semibold text-[var(--accent)]">
+                      <span className="truncate">
+                        Enter as{" "}
+                        {role.username === "volunteer" && selectedVolunteer
+                          ? selectedVolunteer.full_name
+                          : role.title}
+                      </span>
                       <ArrowRight
-                        className="h-3.5 w-3.5"
+                        className="h-3.5 w-3.5 shrink-0"
                         strokeWidth={1.75}
                         aria-hidden="true"
                       />
@@ -355,10 +380,7 @@ export function LoginPage() {
                   ))}
                 </Select>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Demo volunteer sign-in opens the first active volunteer profile.
-                  {selectedVolunteer
-                    ? ` To open ${selectedVolunteer.full_name} specifically, use the Volunteer Contact tab.`
-                    : ""}
+                  Selecting a volunteer above signs you directly into their profile when you click the Volunteer card.
                 </p>
               </Card>
             )}
