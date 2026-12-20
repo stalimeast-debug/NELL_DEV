@@ -16,8 +16,6 @@ interface ThemeContextValue {
   themeMode: ThemeMode;
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
-  snowPaused: boolean;
-  setSnowPaused: (paused: boolean) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -33,14 +31,8 @@ function readInitialMode(): ThemeMode {
   return "newyear";
 }
 
-function readReducedMotion(): boolean {
-  if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [themeMode, setThemeModeState] = useState<ThemeMode>(readInitialMode);
-  const [snowPaused, setSnowPaused] = useState<boolean>(readReducedMotion);
 
   useEffect(() => {
     document.documentElement.dataset.mode = themeMode;
@@ -51,22 +43,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [themeMode]);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = (event: MediaQueryListEvent) => {
-      if (event.matches) setSnowPaused(true);
-    };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-
   const setThemeMode = useCallback((mode: ThemeMode) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.mode = mode;
+    }
     setThemeModeState(mode);
   }, []);
 
   const toggleThemeMode = useCallback(() => {
-    setThemeModeState((prev) => (prev === "newyear" ? "standard" : "newyear"));
+    setThemeModeState((prev) => {
+      const next: ThemeMode = prev === "newyear" ? "standard" : "newyear";
+      if (typeof document !== "undefined") {
+        document.documentElement.dataset.mode = next;
+      }
+      return next;
+    });
   }, []);
 
   const value = useMemo<ThemeContextValue>(
@@ -74,10 +65,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       themeMode,
       setThemeMode,
       toggleThemeMode,
-      snowPaused,
-      setSnowPaused,
     }),
-    [themeMode, setThemeMode, toggleThemeMode, snowPaused]
+    [themeMode, setThemeMode, toggleThemeMode]
   );
 
   return (
