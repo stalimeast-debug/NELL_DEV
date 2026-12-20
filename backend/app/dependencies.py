@@ -5,10 +5,12 @@ from __future__ import annotations
 import atexit
 import os
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from fastapi import Depends, Request
 
+from app.config import get_app_mode, is_demo_mode
+from app.domain.errors import ForbiddenError
 from app.domain.models import Role, UserContext
 from app.repositories.port import StoragePort
 from app.repositories.sqlite_repo import SQLiteRepository
@@ -67,14 +69,19 @@ def _resolve_db_path() -> str | Path:
     return Path(__file__).resolve().parents[1] / "data" / "event.db"
 
 
+_demo_mode = is_demo_mode()
 _repo: SQLiteRepository = SQLiteRepository(
     db_path=_resolve_db_path(),
-    seed_fixtures_if_empty=True,
+    seed_fixtures_if_empty=_demo_mode,
 )
 # V3 Accounts
-_v3_accounts_store = V3AccountsStore(_repo)
+_v3_accounts_store = V3AccountsStore(_repo, seed_demo_accounts=_demo_mode)
 _v3_accounts_service = V3AccountsService(_v3_accounts_store)
-_security = SecurityService(_repo, account_lookup=_v3_accounts_store)
+_security = SecurityService(
+    _repo,
+    account_lookup=_v3_accounts_store,
+    allow_demo_accounts=_demo_mode,
+)
 _scheduler = SchedulerService(_repo)
 _checkin = CheckinService(_repo)
 _import_service = ImportService(
@@ -113,7 +120,7 @@ _m2_live_service = M2LiveService(
     on_volunteers_changed=_v3_accounts_service.reconcile_active_event_volunteers,
 )
 # V3 Events
-_v3_events_store = V3EventsStore(_repo)
+_v3_events_store = V3EventsStore(_repo, seed_demo_staff=_demo_mode)
 _v3_events_service = V3EventsService(_v3_events_store)
 # V3 W2 Governance
 _v3_governance_store = V3GovernanceStore(_repo)
@@ -209,8 +216,21 @@ def get_v3_community_service() -> V3CommunityService:
     return _v3_community_service
 
 
+def get_system_mode_info() -> dict[str, Any]:
+    """Return runtime mode metadata without exposing secrets or file paths."""
+    return {
+        "mode": get_app_mode(),
+        "demo_enabled": is_demo_mode(),
+        "db_kind": (
+            "sqlite_memory" if str(_resolve_db_path()) == ":memory:" else "sqlite_file"
+        ),
+    }
+
+
 def reset_state() -> None:
     """Reset persisted fixtures while preserving active sessions."""
+    if not is_demo_mode():
+        raise ForbiddenError("Demo fixture reset is disabled when APP_MODE=clean.")
     _repo.reset_to_fixtures()
 
 

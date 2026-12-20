@@ -6,6 +6,7 @@ from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile
 
+from app.config import is_demo_mode
 from app.dependencies import (
     get_m2_export_stats_service,
     get_m2_import_merge_service,
@@ -13,7 +14,7 @@ from app.dependencies import (
     get_v3_governance_service,
     require_roles,
 )
-from app.domain.errors import InvalidCsvError
+from app.domain.errors import ForbiddenError, InvalidCsvError
 from app.domain.models import Role, UserContext
 from app.m2_organizer.export_stats import ExportStatsService
 from app.m2_organizer.import_merge import ImportMergeService
@@ -142,6 +143,10 @@ async def volunteer_login(
 async def list_demo_volunteers(
     service: M2OrganizerService = Depends(get_m2_organizer_service),
 ) -> dict[str, Any]:
+    if not is_demo_mode():
+        raise ForbiddenError(
+            "Demo volunteer listing is disabled when APP_MODE=clean."
+        )
     return service.list_demo_volunteers(limit=25)
 
 

@@ -1,11 +1,11 @@
-"""FastAPI entry point for the M0 in-memory mock backend."""
+"""FastAPI entry point for the Volunteer Event Coordinator API."""
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import API_PREFIX
 from app.errors import register_exception_handlers
-from app.routers import auth, checkin, dev, imports, schedule, shifts, volunteers
+from app.routers import auth, checkin, dev, imports, schedule, shifts, system, volunteers
 # M2 Organizer
 from app.routers import m2_organizer
 # M2 Live
@@ -26,9 +26,9 @@ from app.routers import v3_maps_profiles
 from app.routers import v3_community
 
 app = FastAPI(
-    title="Volunteer Event Coordinator API (M0 Mock)",
-    version="0.1.0",
-    description="In-memory mock backend implementing the frozen /api/v1 contract.",
+    title="Volunteer Event Coordinator API",
+    version="3.0.0",
+    description="Persistent SQLite backend implementing the /api/v1 contract.",
 )
 
 app.add_middleware(
@@ -54,6 +54,7 @@ app.include_router(shifts.router, prefix=API_PREFIX)
 app.include_router(checkin.router, prefix=API_PREFIX)
 app.include_router(schedule.router, prefix=API_PREFIX)
 app.include_router(dev.router, prefix=API_PREFIX)
+app.include_router(system.router, prefix=API_PREFIX)
 # M2 Organizer
 app.include_router(m2_organizer.router, prefix=API_PREFIX)
 # M2 Live
