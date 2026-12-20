@@ -78,6 +78,7 @@ import type {
   ShiftUpdateRequest,
   ShiftUpdateResponse,
   ShiftWithAssignments,
+  SkillsCatalogResponse,
   StaffProfile,
   StaffProfileUpdateRequest,
   StatsOverviewResponse,
@@ -109,6 +110,7 @@ import type {
   VolunteerLoginRequest,
   VolunteerMergeRequest,
   VolunteerMergeResponse,
+  VolunteerSkillsResponse,
   VolunteersApplyRequest,
   VolunteersApplyResponse,
   VolunteersPreviewResponse,
@@ -158,6 +160,7 @@ export interface ListVolunteersParams {
   search?: string;
   availability_status?: AvailabilityStatus;
   day?: DayCode;
+  skill?: string;
 }
 
 export function listVolunteers(
@@ -1011,4 +1014,19 @@ export function updateMySocialLinks(
       json: { social_links },
     }
   );
+}
+
+// --- V5 Stretch: Volunteer Skills ---
+
+export function getSkillsCatalog(): Promise<SkillsCatalogResponse> {
+  return apiRequest<SkillsCatalogResponse>("/skills/catalog");
+}
+
+export function updateMySkills(
+  skills: string[]
+): Promise<VolunteerSkillsResponse> {
+  return apiRequest<VolunteerSkillsResponse>("/volunteer/me/skills", {
+    method: "PUT",
+    json: { skills },
+  });
 }

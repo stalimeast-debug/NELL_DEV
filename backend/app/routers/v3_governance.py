@@ -17,6 +17,7 @@ from app.v3_governance.schemas import (
     ComplaintCreateRequest,
     ComplaintUpdateRequest,
     VolunteerSocialLinksUpdateRequest,
+    VolunteerSkillsUpdateRequest,
 )
 from app.v3_governance.service import V3GovernanceService
 
@@ -110,3 +111,22 @@ async def update_my_social_links(
     service: V3GovernanceService = Depends(get_v3_governance_service),
 ) -> dict[str, Any]:
     return service.update_my_social_links(payload, caller)
+# ---------------------------------------------------------------------------
+# Volunteer Skills (V5 Stretch)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/skills/catalog")
+async def get_skills_catalog(
+    service: V3GovernanceService = Depends(get_v3_governance_service),
+) -> dict[str, Any]:
+    return service.get_skills_catalog()
+
+
+@router.put("/volunteer/me/skills")
+async def update_my_skills(
+    payload: VolunteerSkillsUpdateRequest,
+    caller: CallerContext = Depends(require_v3_roles("volunteer")),
+    service: V3GovernanceService = Depends(get_v3_governance_service),
+) -> dict[str, Any]:
+    return service.update_my_skills(payload, caller)

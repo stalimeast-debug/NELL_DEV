@@ -38,3 +38,7 @@ class VolunteerSocialLinksUpdateRequest(BaseModel):
     @classmethod
     def _validate_links(cls, value: dict[str, Optional[str]]) -> dict[str, str]:
         return validate_social_links(value)
+
+
+class VolunteerSkillsUpdateRequest(BaseModel):
+    skills: list[str]

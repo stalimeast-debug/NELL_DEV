@@ -274,3 +274,21 @@ backend/app/
   - `accounts.social_links_json TEXT NOT NULL DEFAULT '{}'` (идемпотентная миграция в `V3AccountsStore._init_schema()` и защитная проверка в `V3MapsProfilesStore._init_schema()`).
   - Новая таблица `volunteer_social_links(volunteer_id TEXT PRIMARY KEY, social_links_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL)` в `V3GovernanceStore._init_schema()`.
 - **Правила доступа:** `GET /api/v1/staff/{account_id}/profile` и `PATCH /api/v1/staff/me/profile` расширены на `role IN ('admin', 'organizer', 'coordinator')` (волонтёры строго исключены); `PUT /api/v1/volunteer/me/social-links` доступен только `volunteer`; `get_volunteer_dossier` добавляет ключ `social_links` только для `self`, `organizer` и `admin`, полностью опуская его для `peer` и `coordinator`.
+
+## 7. V5 Stretch — Volunteer Operational Skills (`feat/v5-volunteer-skills`, branch-isolated)
+
+- **Таблица `volunteer_skills` в `V3GovernanceStore._init_schema()`** (без изменений `StoragePort`, `InMemoryRepository` и `SQLiteRepository`):
+  - Колонки: `volunteer_id TEXT NOT NULL`, `skill_key TEXT NOT NULL`, `label TEXT NOT NULL`, `updated_at TEXT NOT NULL`, `PRIMARY KEY (volunteer_id, skill_key)`.
+  - Индекс: `idx_volunteer_skills_key ON volunteer_skills(skill_key)`.
+  - Методы `V3GovernanceStore`: `replace_volunteer_skills_in_tx(volunteer_id, skills, updated_at)`, `get_volunteer_skills_map(volunteer_ids)`, `get_volunteer_skills(volunteer_id)`.
+- **Канонический каталог и нормализация в `backend/app/v3_governance/service.py`:**
+  - `SKILLS_CATALOG` — 10 записей (`first_aid`, `translation`, `it_support`, `photography`, `logistics`, `hospitality`, `driving`, `accessibility_support`, `crowd_guidance`, `sound_stage`).
+  - `normalize_skill_key(raw)` — `strip`, `lower`, транслитерация румынских букв (`ș/ş→s`, `ț/ţ→t`, `ă/â→a`, `î→i`), `NFKD` + удаление комбинирующих диакритик, замена `[^a-z0-9]+` на `_`, обрезка краевых `_`.
+  - Валидация `_validate_and_normalize_skills`: до `10` уникальных навыков, длина `2..40`, без управляющих символов и пустых нормализованных ключей (`422 VALIDATION_ERROR`).
+- **Обновлённые сигнатуры `V3GovernanceService`:**
+  - `get_skills_catalog(self) -> dict[str, Any]`
+  - `update_my_skills(self, payload: VolunteerSkillsUpdateRequest, caller: CallerContext) -> dict[str, Any]`
+  - `enrich_volunteers_payload(self, payload: dict[str, Any], *, skill_filter: Optional[str] = None) -> dict[str, Any]`
+  - `enrich_volunteer_detail(self, payload: dict[str, Any]) -> dict[str, Any]`
+  - `get_volunteer_dossier(...)` — агрегирует `skills` по всем связанным `volunteer_id` во всех скоупах без добавления PII.
+- **Схема `backend/app/v3_governance/schemas.py`:** `VolunteerSkillsUpdateRequest(BaseModel)` (`skills: list[str]`).

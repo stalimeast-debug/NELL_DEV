@@ -239,7 +239,20 @@ flowchart TD
 - **Основной поток:** В `EventEditorModal` пользователь может выбрать один из 4 оффлайн-пресетов (`Festival`, `Community`, `Outdoors`, `Conference`), загрузить файл (`JPG/PNG/WebP <= 2 MB`), вставить `https://` URL или удалить обложку. На `/events` и `/events/:eventId` обложка рендерится в `aspect-[16/9]` и тихо скрывается при `onError`; если обложка не задана, карточка остаётся чистой типографической.
 - **Ошибки и инварианты:** `javascript:`, `data:`, `http://`, пути с `..`, файлы `> 2 MB` или с неверными magic bytes отклоняются (`400`/`422`). Незаданная обложка не попадает в `missing_fields`.
 
-### `UC-33` — Социальные ссылки мероприятий, штаба, админов и волонтёров (`feat/v5-social-links`, branch-local)
+#### `UC-33` — Навыки волонтёров и фильтр организатора по навыку (`FR-V5-SKILLS-01`, `FR-V5-SKILLS-02`, `NFR-V5-SKILLS-01`)
+- **Актор:** `Volunteer` / `Organizer` / `Coordinator` (`[Stretch: feat/v5-volunteer-skills]`).
+- **Основной поток:**
+  1. Волонтёр на `/my-schedule` в карточке **`My Skills`** выбирает теги из каталога (`GET /api/v1/skills/catalog`) и/или добавляет свой тег (`2..40` символов, счётчик `X / 10`), затем нажимает **`Save Skills`** (`PUT /api/v1/volunteer/me/skills`). Навыки нормализуются (включая румынские диакритики), дедуплицируются и сохраняются в SQLite-таблице `volunteer_skills`.
+  2. Организатор или координатор в каталоге волонтёров (`VolunteersDirectory`) выбирает навык из выпадающего списка или вводит пользовательский тег (`Custom skill...`), что вызывает `GET /api/v1/volunteers?skill=...` и отображает до 4 бейджей навыков (`+N` для остальных) без оценок и звёзд.
+  3. В досье волонтёра (`/dossier/:volunteerId`) навыки отображаются нейтральными бейджами `Declared Skills` во всех разрешённых скоупах (`self`, `peer`, `organizer`, `admin`).
+- **Ошибки и крайние ветки:**
+  - Неавторизованный `PUT /api/v1/volunteer/me/skills` → `401 UNAUTHORIZED`; `organizer`/`coordinator`/`admin` → `403 FORBIDDEN`.
+  - Профиль волонтёра отсутствует в активном мероприятии → `404 NOT_FOUND`.
+  - Более `10` уникальных навыков, пустая строка, длина `< 2` или `> 40`, управляющие символы или строка только из пунктуации → `422 VALIDATION_ERROR`.
+  - Фильтр `?skill=%` или `?skill=_` (или несуществующий навык) → `total: 0, items: []` без wildcard-обхода.
+  - Ответ `coordinator` на `GET /api/v1/volunteers?skill=...` физически не содержит ключ `pii` (`email`/`phone`/`age`).
+
+### `UC-34` — Социальные ссылки мероприятий, штаба, админов и волонтёров (`feat/v5-social-links`, branch-local)
 - **Публичные ссылки мероприятий:** `admin` и назначенный `organizer` редактируют опциональные `website`/`instagram`/`facebook`/`linkedin`/`telegram` (`https://` only) в `EventEditorModal`. Отображаются на `/events/:id` через `SocialLinksRow` (`rel="noopener noreferrer"`), а в каталоге `/events` показывается компактный бейдж количества ссылок.
 - **Публичные ссылки штаба и админов:** `admin`, `organizer` и `coordinator` редактируют свои ссылки через `EditMyProfileModal` (`PATCH /api/v1/staff/me/profile`); также доступно админу в `AccountCrudModal` для любой роли. Публично читаются на `/staff/:accountId` (аккаунты волонтёров остаются `404 ACCOUNT_NOT_FOUND`).
 - **Приватные ссылки волонтёров:** волонтёр управляет своими ссылками в блоке `My Social Links` на `/my-schedule` (`PUT /api/v1/volunteer/me/social-links`). Ссылки видны только самому волонтёру, назначенному `organizer` и `admin` в досье; полностью скрыты из `/schedule`, координаторских экранов, `/staff/:accountId` и peer-досье.
