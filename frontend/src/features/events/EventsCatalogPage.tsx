@@ -107,7 +107,9 @@ export function EventsCatalogPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
-  const [coverFailures, setCoverFailures] = useState<Record<string, 1 | 2>>({});
+  const [coverFailures, setCoverFailures] = useState<
+    Record<string, 1 | 2 | undefined>
+  >({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -660,7 +662,7 @@ export function EventsCatalogPage() {
                   event.category
                 );
                 const coverKey = `${event.id}:${primaryCoverUrl}`;
-                const failStage = coverFailures[coverKey] ?? 0;
+                const failStage: 0 | 1 | 2 = coverFailures[coverKey] ?? 0;
                 const coverUrl =
                   failStage === 0
                     ? primaryCoverUrl
