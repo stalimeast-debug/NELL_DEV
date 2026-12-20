@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 from app.domain.errors import (
@@ -51,9 +51,17 @@ def _caller_key(caller: CallerContext) -> str:
 class V3TrainingsService:
     """Framework-free service for anonymous voluntary trainings, reminders, and confirmations."""
 
-    def __init__(self, store: V3TrainingsStore, m2_live_store: M2LiveStore) -> None:
+    def __init__(
+        self,
+        store: V3TrainingsStore,
+        m2_live_store: M2LiveStore,
+        events_store: Optional[Any] = None,
+        email_service: Optional[Any] = None,
+    ) -> None:
         self._store = store
         self._m2_live_store = m2_live_store
+        self._events_store = events_store
+        self._email_service = email_service
 
     def _serialize_summary(
         self,
@@ -515,33 +523,86 @@ class V3TrainingsService:
                     },
                 )
 
-            self._store.update_assignment_confirmation_in_tx(
-                event_id=active_event_id,
-                shift_id=shift.id,
-                volunteer_id=volunteer_id,
-                status=payload.status,
-                confirmed_at=now,
-            )
+            if self._events_store is not None:
+                ev = self._events_store.get_event(active_event_id)
+                if ev is not None and ev.get("end_date") and str(ev["end_date"]) < date.today().isoformat():
+                    raise ConfirmationLockedError(
+                        f"Cannot change confirmation status because the event has already ended ({ev['end_date']}).",
+                        {"shift_id": shift.id, "end_date": str(ev["end_date"])},
+                    )
 
+            clean_reason = (payload.reason or "").strip() or None
+            reason_suffix = f" Reason: {clean_reason}" if clean_reason else ""
+            slot_released = False
             alert_emitted = False
-            if payload.status == "declined":
+
+            if payload.status == "declined" and payload.release_slot:
+                self._store.delete_assignment_in_tx(
+                    event_id=active_event_id,
+                    shift_id=shift.id,
+                    volunteer_id=volunteer_id,
+                )
+                slot_released = True
                 alert_emitted = True
-                alert_title = f"Volunteer declined shift {shift.id}"
+                event_log_id = self._m2_live_store.insert_event_log(
+                    event_type="shift_decline_release",
+                    shift_id=shift.id,
+                    actor_role="volunteer",
+                    actor_id=caller.user_id,
+                    subject_volunteer_id=volunteer_id,
+                    related_volunteer_id=None,
+                    summary=(
+                        f"Volunteer declined and released shift {shift.id} "
+                        f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time})."
+                        f"{reason_suffix}"
+                    ),
+                    metadata={
+                        "reason": clean_reason,
+                        "release_slot": True,
+                    },
+                )
+                alert_title = f"Volunteer declined and released shift {shift.id}"
                 alert_message = (
                     f"A volunteer declined shift {shift.id} "
-                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}). "
-                    f"Consider using Quick Swap to arrange coverage."
+                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}) "
+                    f"and reopened the slot.{reason_suffix}"
                 )
                 for role_name in ("organizer", "coordinator"):
                     self._m2_live_store.insert_notification(
                         recipient_role=role_name,
                         recipient_volunteer_id=None,
-                        event_log_id=None,
+                        event_log_id=event_log_id,
                         title=alert_title,
                         message=alert_message,
                         category="staffing_alert",
                         shift_id=shift.id,
                     )
+            else:
+                self._store.update_assignment_confirmation_in_tx(
+                    event_id=active_event_id,
+                    shift_id=shift.id,
+                    volunteer_id=volunteer_id,
+                    status=payload.status,
+                    confirmed_at=now,
+                )
+                if payload.status == "declined":
+                    alert_emitted = True
+                    alert_title = f"Volunteer declined shift {shift.id}"
+                    alert_message = (
+                        f"A volunteer declined shift {shift.id} "
+                        f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}). "
+                        f"Consider using Quick Swap to arrange coverage.{reason_suffix}"
+                    )
+                    for role_name in ("organizer", "coordinator"):
+                        self._m2_live_store.insert_notification(
+                            recipient_role=role_name,
+                            recipient_volunteer_id=None,
+                            event_log_id=None,
+                            title=alert_title,
+                            message=alert_message,
+                            category="staffing_alert",
+                            shift_id=shift.id,
+                        )
 
         return {
             "shift_id": shift.id,
@@ -549,4 +610,5 @@ class V3TrainingsService:
             "confirmation_status": payload.status,
             "confirmed_at": now,
             "alert_emitted": alert_emitted,
+            "slot_released": slot_released,
         }

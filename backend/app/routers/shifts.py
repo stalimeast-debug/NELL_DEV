@@ -83,12 +83,19 @@ async def assign_volunteer(
 async def unassign_volunteer(
     shift_id: str,
     volunteer_id: str,
+    reason: Optional[str] = Query(default=None, max_length=500),
     _user: UserContext = Depends(require_roles(Role.ORGANIZER)),
     scheduler: SchedulerServicePort = Depends(get_scheduler_service),
 ) -> dict[str, Any]:
-    coverage = scheduler.unassign(shift_id=shift_id, volunteer_id=volunteer_id)
+    coverage = scheduler.unassign(
+        shift_id=shift_id,
+        volunteer_id=volunteer_id,
+        reason=reason,
+    )
+    clean_reason = reason.strip() if reason is not None else None
     return {
         "shift_id": shift_id,
         "volunteer_id": volunteer_id,
+        "reason": clean_reason,
         "shift_coverage": coverage_to_dict(coverage),
     }

@@ -47,7 +47,12 @@ class SchedulerServicePort(Protocol):
 
     def assign(self, shift_id: str, volunteer_id: str) -> AssignmentMutationResult: ...
 
-    def unassign(self, shift_id: str, volunteer_id: str) -> CoverageInfo: ...
+    def unassign(
+        self,
+        shift_id: str,
+        volunteer_id: str,
+        reason: Optional[str] = None,
+    ) -> CoverageInfo: ...
 
     def auto_assign(self, reset_existing: bool = True) -> AutoAssignSummary: ...
 
