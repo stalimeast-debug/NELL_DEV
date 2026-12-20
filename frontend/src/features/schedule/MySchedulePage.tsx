@@ -112,12 +112,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
+  invited: "Invited",
   unconfirmed: "Unconfirmed",
   confirmed: "Confirmed",
   declined: "Declined",
 };
 
 const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
+  invited:
+    "border-[var(--info-border)] bg-[var(--info-bg)] text-[var(--info-fg)]",
   unconfirmed:
     "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]",
   confirmed:

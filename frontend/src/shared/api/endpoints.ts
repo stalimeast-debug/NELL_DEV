@@ -31,6 +31,8 @@ import type {
   DemoVolunteersResponse,
   DropShiftRequest,
   DropShiftResponse,
+  EmailOutboxItem,
+  EmailOutboxListResponse,
   EventApproveRequest,
   EventCreateRequest,
   EventDeleteResponse,
@@ -212,11 +214,15 @@ export function assignVolunteer(
 
 export function unassignVolunteer(
   shiftId: string,
-  volunteerId: string
+  volunteerId: string,
+  reason?: string
 ): Promise<UnassignResponse> {
   return apiRequest<UnassignResponse>(
     `/shifts/${encodeURIComponent(shiftId)}/assignments/${encodeURIComponent(volunteerId)}`,
-    { method: "DELETE" }
+    {
+      method: "DELETE",
+      query: reason ? { reason } : undefined,
+    }
   );
 }
 
@@ -234,8 +240,13 @@ export function checkin(
   );
 }
 
-export function getPublicSchedule(): Promise<PublicScheduleResponse> {
-  return apiRequest<PublicScheduleResponse>("/public/schedule");
+export function getPublicSchedule(params?: {
+  event_id?: string;
+  all_events?: boolean;
+}): Promise<PublicScheduleResponse> {
+  return apiRequest<PublicScheduleResponse>("/public/schedule", {
+    query: params ? { ...params } : undefined,
+  });
 }
 
 export function getMySchedule(): Promise<MyScheduleResponse> {
@@ -589,6 +600,7 @@ export interface ListEventsParams {
   location?: string;
   day?: DayCode;
   category?: string;
+  post?: string;
   beginner_friendly?: boolean;
   status?: EventStatus;
 }
@@ -940,5 +952,47 @@ export function completeDailyPuzzle(
       method: "POST",
       json: payload,
     }
+  );
+}
+
+// --- V4: Event Covers & Admin Email Outbox ---
+
+export function uploadEventCover(
+  eventId: string,
+  file: File
+): Promise<EventDetail> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiRequest<EventDetail>(
+    `/events/${encodeURIComponent(eventId)}/cover`,
+    {
+      method: "POST",
+      formData,
+    }
+  );
+}
+
+export function deleteEventCover(eventId: string): Promise<EventDetail> {
+  return apiRequest<EventDetail>(
+    `/events/${encodeURIComponent(eventId)}/cover`,
+    { method: "DELETE" }
+  );
+}
+
+export function listEmailOutbox(params?: {
+  status?: string;
+  category?: string;
+  event_id?: string;
+  limit?: number;
+}): Promise<EmailOutboxListResponse> {
+  return apiRequest<EmailOutboxListResponse>("/admin/email-outbox", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function resendEmailOutbox(emailId: number): Promise<EmailOutboxItem> {
+  return apiRequest<EmailOutboxItem>(
+    `/admin/email-outbox/${encodeURIComponent(String(emailId))}/resend`,
+    { method: "POST" }
   );
 }

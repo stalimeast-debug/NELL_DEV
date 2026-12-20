@@ -29,6 +29,7 @@ export interface User {
 export interface LoginRequest {
   username: string;
   password: string;
+  volunteer_id?: string | null;
 }
 
 export interface LoginResponse {
@@ -79,6 +80,8 @@ export interface Assignment {
 }
 
 export interface ShiftWithAssignments extends Shift, ShiftCoverage {
+  event_id?: string;
+  event_title?: string;
   absent_count?: number;
   active_count?: number;
   is_understaffed_live?: boolean;
@@ -195,6 +198,7 @@ export interface UnassignResponse {
   shift_id: string;
   volunteer_id: string;
   shift_coverage: ShiftCoverage;
+  reason?: string | null;
 }
 
 export interface CheckinRequest {
@@ -219,6 +223,7 @@ export interface PublicScheduleSummary {
 
 export interface PublicScheduleResponse {
   generated_at: string;
+  roster_redacted?: boolean;
   summary: PublicScheduleSummary;
   shifts: ShiftWithAssignments[];
 }
@@ -699,6 +704,7 @@ export interface EventSummary {
   assembly_point?: string | null;
   start_date?: string | null;
   end_date?: string | null;
+  cover_image_url?: string;
   beginner_friendly: boolean;
   status: EventStatus;
   completeness_percent: number;
@@ -731,6 +737,7 @@ export interface EventCreateRequest {
   assembly_point?: string | null;
   start_date?: string | null;
   end_date?: string | null;
+  cover_image_url?: string;
   beginner_friendly?: boolean;
   status?: EventStatus;
 }
@@ -747,6 +754,7 @@ export interface EventUpdateRequest {
   assembly_point?: string | null;
   start_date?: string | null;
   end_date?: string | null;
+  cover_image_url?: string;
   beginner_friendly?: boolean;
 }
 
@@ -812,6 +820,8 @@ export interface AccountUpdateRequest {
   role?: Role;
   status?: AccountStatus;
   display_name?: string;
+  email?: string | null;
+  phone?: string | null;
   bio?: string | null;
   avatar_url?: string | null;
 }
@@ -1082,7 +1092,11 @@ export interface TrainingCompleteResponse {
   completion_count: number;
 }
 
-export type ConfirmationStatus = "unconfirmed" | "confirmed" | "declined";
+export type ConfirmationStatus =
+  | "invited"
+  | "unconfirmed"
+  | "confirmed"
+  | "declined";
 
 export type ReminderKind = "confirmation_72h" | "reminder_24h";
 
@@ -1105,6 +1119,8 @@ export interface ShiftReminderResponse {
 
 export interface ShiftConfirmRequest {
   status: "confirmed" | "declined";
+  reason?: string;
+  release_slot?: boolean;
 }
 
 export interface ShiftConfirmResponse {
@@ -1117,6 +1133,8 @@ export interface ShiftConfirmResponse {
 
 export type NotificationCategory =
   | "shift"
+  | "shift_invitation"
+  | "shift_removed"
   | "confirmation"
   | "staffing_alert"
   | "swap"
@@ -1285,4 +1303,27 @@ export interface PuzzleCompleteResponse {
   moves_count: number;
   duration_sec: number;
   completed_at: string;
+}
+
+// --- V4 Types: Email Outbox ---
+
+export type EmailOutboxStatus = "outbox" | "queued" | "sent" | "failed";
+
+export interface EmailOutboxItem {
+  id: number;
+  event_id: string | null;
+  recipient_email: string;
+  recipient_name: string;
+  category: string;
+  subject: string;
+  body: string;
+  status: EmailOutboxStatus;
+  error_message: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface EmailOutboxListResponse {
+  total: number;
+  items: EmailOutboxItem[];
 }
