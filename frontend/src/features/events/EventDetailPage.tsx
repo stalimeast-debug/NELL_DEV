@@ -96,6 +96,11 @@ export function EventDetailPage() {
   );
   const [deleting, setDeleting] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
+  const [coverBroken, setCoverBroken] = useState(false);
+
+  useEffect(() => {
+    setCoverBroken(false);
+  }, [event?.cover_image_url]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -334,6 +339,17 @@ export function EventDetailPage() {
       </WinterGarlandHero>
 
       <PageContainer className="mt-6 space-y-6">
+        {event.cover_image_url && !coverBroken && (
+          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]">
+            <img
+              src={event.cover_image_url}
+              alt={`${event.title} cover`}
+              className="aspect-[16/9] max-h-[380px] w-full object-cover"
+              onError={() => setCoverBroken(true)}
+            />
+          </div>
+        )}
+
         <ErrorBanner
           error={error}
           onDismiss={() => setError(null)}

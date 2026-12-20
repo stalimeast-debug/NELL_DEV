@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="Conference editorial cover illustration">
+  <defs>
+    <linearGradient id="conf-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#16352b"/>
+      <stop offset="55%" stop-color="#1f473a"/>
+      <stop offset="100%" stop-color="#16352b"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#conf-bg)"/>
+  <!-- Almanac architectural grid -->
+  <g stroke="#e7decb" stroke-opacity="0.1" stroke-width="1.2">
+    <line x1="120" y1="0" x2="120" y2="675"/><line x1="360" y1="0" x2="360" y2="675"/>
+    <line x1="600" y1="0" x2="600" y2="675"/><line x1="840" y1="0" x2="840" y2="675"/>
+    <line x1="1080" y1="0" x2="1080" y2="675"/>
+    <line x1="0" y1="120" x2="1200" y2="120"/><line x1="0" y1="300" x2="1200" y2="300"/>
+    <line x1="0" y1="480" x2="1200" y2="480"/>
+  </g>
+  <!-- Editorial colonnade arches -->
+  <g fill="#2f6150" fill-opacity="0.55">
+    <path d="M120 675 L120 265 A120 120 0 0 1 360 265 L360 675 Z"/>
+    <path d="M420 675 L420 215 A180 180 0 0 1 780 215 L780 675 Z"/>
+    <path d="M840 675 L840 265 A120 120 0 0 1 1080 265 L1080 675 Z"/>
+  </g>
+  <!-- Crisp warm brass arch outlines -->
+  <g fill="none" stroke="#d99b43" stroke-width="2" stroke-opacity="0.65">
+    <path d="M150 675 L150 280 A90 90 0 0 1 330 280 L330 675"/>
+    <path d="M460 675 L460 235 A140 140 0 0 1 740 235 L740 675"/>
+    <path d="M870 675 L870 280 A90 90 0 0 1 1050 280 L1050 675"/>
+  </g>
+  <!-- Stage beacon & lectern geometry -->
+  <circle cx="600" cy="235" r="76" fill="#d99b43" fill-opacity="0.24"/>
+  <circle cx="600" cy="235" r="34" fill="#d99b43"/>
+  <circle cx="600" cy="235" r="14" fill="#f3ece0"/>
+  <rect x="490" y="480" width="220" height="195" fill="#16352b"/>
+  <line x1="460" y1="480" x2="740" y2="480" stroke="#f3ece0" stroke-width="4" stroke-opacity="0.88"/>
+  <!-- Seating tiers -->
+  <g stroke="#e7decb" stroke-opacity="0.32" stroke-width="3">
+    <line x1="120" y1="540" x2="430" y2="540"/><line x1="770" y1="540" x2="1080" y2="540"/>
+    <line x1="120" y1="585" x2="430" y2="585"/><line x1="770" y1="585" x2="1080" y2="585"/>
+    <line x1="120" y1="630" x2="430" y2="630"/><line x1="770" y1="630" x2="1080" y2="630"/>
+  </g>
+</svg>
