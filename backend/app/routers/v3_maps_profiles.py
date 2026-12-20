@@ -8,7 +8,10 @@ from fastapi import APIRouter, Depends
 
 from app.dependencies import get_v3_maps_profiles_service, require_v3_roles
 from app.v3_events.auth_compat import ADMIN_ROLE_VALUE, CallerContext
-from app.v3_maps_profiles.schemas import PostLocationUpdateRequest
+from app.v3_maps_profiles.schemas import (
+    PostLocationUpdateRequest,
+    StaffProfileUpdateRequest,
+)
 from app.v3_maps_profiles.service import V3MapsProfilesService
 
 router = APIRouter(tags=["v3-maps-profiles"])
@@ -31,3 +34,21 @@ async def upsert_post_location(
     service: V3MapsProfilesService = Depends(get_v3_maps_profiles_service),
 ) -> dict[str, Any]:
     return service.upsert_post_location(event_id, post_key, payload, caller)
+
+
+# Register static /staff/me/profile BEFORE dynamic /staff/{account_id}/profile.
+@router.patch("/staff/me/profile")
+async def update_my_staff_profile(
+    payload: StaffProfileUpdateRequest,
+    caller: CallerContext = Depends(require_v3_roles("organizer", "coordinator")),
+    service: V3MapsProfilesService = Depends(get_v3_maps_profiles_service),
+) -> dict[str, Any]:
+    return service.update_my_staff_profile(payload, caller)
+
+
+@router.get("/staff/{account_id}/profile")
+async def get_staff_profile(
+    account_id: str,
+    service: V3MapsProfilesService = Depends(get_v3_maps_profiles_service),
+) -> dict[str, Any]:
+    return service.get_staff_profile(account_id)

@@ -6,21 +6,39 @@ Zero FastAPI/Starlette imports; raises existing DomainError subclasses only.
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import quote_plus, urlparse
 
-from app.domain.errors import ValidationDomainError
+from app.domain.errors import ForbiddenError, ValidationDomainError
 from app.v3_accounts.errors import AccountNotFoundError
 from app.v3_events.auth_compat import CallerContext
 from app.v3_events.errors import EventAccessDeniedError, EventNotFoundError
-from app.v3_maps_profiles.schemas import PostLocationUpdateRequest
+from app.v3_maps_profiles.schemas import (
+    PostLocationUpdateRequest,
+    StaffProfileUpdateRequest,
+)
 from app.v3_maps_profiles.store import V3MapsProfilesStore
 
 MAX_AVATAR_URL_LEN = 512
 MAX_POST_KEY_LEN = 64
 MAX_POST_NAME_LEN = 120
+MAX_DISPLAY_NAME_LEN = 120
 MAX_DESCRIPTION_LEN = 1000
+MAX_BIO_LEN = 1000
 MAX_LOCATION_FIELD_LEN = 255
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _staff_alias_ids(account_id: str) -> tuple[str, ...]:
+    if account_id == "acc_demo_organizer":
+        return (account_id, "organizer")
+    if account_id == "acc_demo_coordinator":
+        return (account_id, "coordinator")
+    return (account_id,)
 
 
 def _validate_max_len(
@@ -348,3 +366,94 @@ class V3MapsProfilesService:
             "open_url": open_url,
             "coordinator_account_id": saved["coordinator_account_id"],
         }
+
+    def _build_staff_profile(self, account: dict[str, Any]) -> dict[str, Any]:
+        alias_ids = _staff_alias_ids(account["id"])
+        curated_events = self._store.list_curated_events(alias_ids)
+        post_keys: set[str] = set()
+        for ev in curated_events:
+            pk = ev.get("post_key")
+            if pk:
+                post_keys.add(str(pk))
+        for pk in self._store.list_coordinator_post_keys(alias_ids):
+            if pk:
+                post_keys.add(str(pk))
+        return {
+            "account_id": account["id"],
+            "display_name": account["display_name"],
+            "role": account["role"],
+            "avatar_url": account["avatar_url"],
+            "bio": account["bio"],
+            "curated_events": curated_events,
+            "curated_posts": sorted(post_keys),
+        }
+
+    def get_staff_profile(self, account_id: str) -> dict[str, Any]:
+        account = self._store.get_staff_account(account_id)
+        if account is None:
+            raise AccountNotFoundError(
+                f"Staff profile '{account_id}' was not found.",
+                {"account_id": account_id},
+            )
+        return self._build_staff_profile(account)
+
+    def update_my_staff_profile(
+        self,
+        payload: StaffProfileUpdateRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        if caller.role not in ("organizer", "coordinator"):
+            raise ForbiddenError(
+                "Only organizers and coordinators can update a staff profile.",
+                {"role": caller.role},
+            )
+
+        account = self._store.find_staff_account_by_candidates(
+            caller.staff_candidate_ids()
+        )
+        if account is None:
+            raise AccountNotFoundError(
+                "Staff account for caller was not found.",
+                {"account_id": caller.account_id or caller.user_id},
+            )
+
+        fields_set = payload.model_fields_set
+        updates: dict[str, Any] = {}
+
+        if "display_name" in fields_set:
+            if payload.display_name is None:
+                raise ValidationDomainError(
+                    "display_name cannot be null.",
+                    {"field": "display_name"},
+                )
+            display_name = payload.display_name.strip()
+            if not display_name:
+                raise ValidationDomainError(
+                    "display_name cannot be empty.",
+                    {"field": "display_name"},
+                )
+            if len(display_name) > MAX_DISPLAY_NAME_LEN:
+                raise ValidationDomainError(
+                    f"display_name must not exceed {MAX_DISPLAY_NAME_LEN} characters.",
+                    {"field": "display_name", "max_length": MAX_DISPLAY_NAME_LEN},
+                )
+            updates["display_name"] = display_name
+
+        if "avatar_url" in fields_set:
+            updates["avatar_url"] = validate_avatar_url(payload.avatar_url)
+
+        if "bio" in fields_set:
+            updates["bio"] = _validate_max_len(payload.bio, "bio", MAX_BIO_LEN)
+
+        if not updates:
+            return self._build_staff_profile(account)
+
+        updated = self._store.update_staff_profile(
+            account["id"], updates, _utc_now_iso()
+        )
+        if updated is None:
+            raise AccountNotFoundError(
+                f"Staff account '{account['id']}' was not found.",
+                {"account_id": account["id"]},
+            )
+        return self._build_staff_profile(updated)
