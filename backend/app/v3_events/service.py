@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import quote_plus
 
 from app.domain.errors import (
+    DomainError,
     ForbiddenError,
+    NotFoundError,
     ValidationDomainError,
     VolunteerNotFoundError,
 )
@@ -57,6 +60,33 @@ _WEEKDAY_TO_DAYCODE: tuple[str, ...] = (
     DayCode.SUN.value,
 )
 _VALID_DAYCODES: frozenset[str] = frozenset(_WEEKDAY_TO_DAYCODE)
+
+
+MAX_COVER_BYTES = 2 * 1024 * 1024
+_COVER_EXTENSIONS: tuple[tuple[str, str], ...] = (
+    ("jpg", "image/jpeg"),
+    ("png", "image/png"),
+    ("webp", "image/webp"),
+)
+_SAFE_FILE_ID_RE = re.compile(r"[^A-Za-z0-9_-]")
+
+
+class InvalidInputError(DomainError):
+    code = "INVALID_INPUT"
+    http_status = 400
+
+
+def _detect_image_type(content: bytes) -> tuple[str, str]:
+    if content.startswith(b"\xff\xd8\xff"):
+        return ("jpg", "image/jpeg")
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ("png", "image/png")
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ("webp", "image/webp")
+    raise InvalidInputError(
+        "Unsupported image format. Upload a valid JPEG, PNG, or WebP image.",
+        {"allowed_types": ["image/jpeg", "image/png", "image/webp"]},
+    )
 
 
 def _normalize_text(text: str) -> str:
@@ -295,6 +325,7 @@ class V3EventsService:
         category: Optional[str] = None,
         beginner_friendly: Optional[bool] = None,
         status: Optional[str] = None,
+        post: Optional[str] = None,
     ) -> dict[str, Any]:
         events = self._store.list_events()
 
@@ -317,6 +348,7 @@ class V3EventsService:
         search_norm = _normalize_text(search) if search else ""
         location_norm = _normalize_text(location) if location else ""
         category_norm = _normalize_text(category) if category else ""
+        post_norm = _normalize_text(post).replace("_", " ").strip() if post else ""
         day_raw = day.strip().lower() if day else ""
         day_iso = _parse_iso_date_safe(day_raw) if day_raw else None
         status_filter = status.strip().lower() if status else None
@@ -364,6 +396,16 @@ class V3EventsService:
                     )
                 )
                 if search_norm not in haystack:
+                    continue
+
+            if post_norm:
+                shift_posts = self._store.get_event_shift_posts(event["id"])
+                matched_post = any(
+                    post_norm in _normalize_text(pname).replace("_", " ")
+                    or post_norm in _normalize_text(pkey).replace("_", " ")
+                    for pname, pkey in shift_posts
+                )
+                if not matched_post:
                     continue
 
             metrics = self._store.get_event_operational_metrics(event["id"])
@@ -491,6 +533,7 @@ class V3EventsService:
                 "end_date": payload.end_date,
                 "beginner_friendly": bool(payload.beginner_friendly),
                 "status": status,
+                "cover_image_url": payload.cover_image_url or "",
                 "created_by_account_id": creator_account_id,
                 "created_at": now,
                 "updated_at": now,
@@ -556,6 +599,9 @@ class V3EventsService:
             if "beginner_friendly" in fields_set and payload.beginner_friendly is not None:
                 updates["beginner_friendly"] = bool(payload.beginner_friendly)
 
+            if "cover_image_url" in fields_set:
+                updates["cover_image_url"] = payload.cover_image_url or ""
+
             if "status" in fields_set and payload.status is not None:
                 if not caller.is_admin and payload.status == "published":
                     raise ForbiddenError(
@@ -606,6 +652,7 @@ class V3EventsService:
                 }
 
             self._store.delete_event_cascade_in_tx(event_id)
+            self._remove_cover_files(event_id)
             return {
                 "event_id": event_id,
                 "deleted": True,
@@ -613,6 +660,107 @@ class V3EventsService:
                 "status": "deleted",
                 "preserved_checkins": 0,
             }
+
+    # ------------------------------------------------------------------
+    # Event cover upload / serve / delete helpers
+    # ------------------------------------------------------------------
+
+    def _safe_cover_stem(self, event_id: str) -> str:
+        return _SAFE_FILE_ID_RE.sub("_", event_id)
+
+    def _cover_events_dir(self):
+        return self._store.resolve_uploads_dir() / "events"
+
+    def _remove_cover_files(self, event_id: str) -> None:
+        events_dir = self._cover_events_dir()
+        safe_id = self._safe_cover_stem(event_id)
+        for ext, _mime in _COVER_EXTENSIONS:
+            candidate = events_dir / f"{safe_id}.{ext}"
+            if candidate.exists():
+                candidate.unlink(missing_ok=True)
+
+    def upload_event_cover(
+        self,
+        event_id: str,
+        content: bytes,
+        *,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        event = self._store.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(
+                f"Event '{event_id}' was not found.",
+                {"event_id": event_id},
+            )
+        self.require_event_access(caller, event_id, allow_coordinator=False)
+
+        if not content:
+            raise InvalidInputError(
+                "Uploaded cover image is empty.",
+                {"field": "file"},
+            )
+        if len(content) > MAX_COVER_BYTES:
+            raise InvalidInputError(
+                "Cover image exceeds the 2 MB maximum size limit.",
+                {"field": "file", "max_bytes": MAX_COVER_BYTES, "size_bytes": len(content)},
+            )
+        ext, _media_type = _detect_image_type(content)
+        events_dir = self._cover_events_dir()
+        events_dir.mkdir(parents=True, exist_ok=True)
+        self._remove_cover_files(event_id)
+        target_path = events_dir / f"{self._safe_cover_stem(event_id)}.{ext}"
+        target_path.write_bytes(content)
+
+        cover_url = f"/api/v1/events/{event_id}/cover?v={int(time.time())}"
+        with self._store.transaction():
+            self._store.update_event(
+                event_id,
+                {"cover_image_url": cover_url, "updated_at": _utc_now_iso()},
+            )
+        updated = self._store.get_event(event_id)
+        assert updated is not None
+        return self._serialize_event_detail(updated, caller=caller)
+
+    def get_event_cover(self, event_id: str) -> tuple[bytes, str]:
+        event = self._store.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(
+                f"Event '{event_id}' was not found.",
+                {"event_id": event_id},
+            )
+        events_dir = self._cover_events_dir()
+        safe_id = self._safe_cover_stem(event_id)
+        for ext, media_type in _COVER_EXTENSIONS:
+            candidate = events_dir / f"{safe_id}.{ext}"
+            if candidate.is_file():
+                return (candidate.read_bytes(), media_type)
+        raise NotFoundError(
+            f"Event '{event_id}' does not have an uploaded cover image.",
+            {"event_id": event_id},
+        )
+
+    def delete_event_cover(
+        self,
+        event_id: str,
+        *,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        event = self._store.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(
+                f"Event '{event_id}' was not found.",
+                {"event_id": event_id},
+            )
+        self.require_event_access(caller, event_id, allow_coordinator=False)
+        self._remove_cover_files(event_id)
+        with self._store.transaction():
+            self._store.update_event(
+                event_id,
+                {"cover_image_url": "", "updated_at": _utc_now_iso()},
+            )
+        updated = self._store.get_event(event_id)
+        assert updated is not None
+        return self._serialize_event_detail(updated, caller=caller)
 
     # ------------------------------------------------------------------
     # 6. POST /api/v1/admin/events/{event_id}/approve

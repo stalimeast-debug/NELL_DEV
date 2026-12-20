@@ -2,14 +2,46 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Literal, Optional
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
 EventStatusLiteral = Literal["draft", "published", "archived"]
 ApproveStatusLiteral = Literal["published", "draft", "archived"]
 StaffRoleLiteral = Literal["organizer", "coordinator"]
+
+_LOCAL_SVG_COVER_RE = re.compile(r"^/events/covers/[a-z0-9_-]+\.svg$")
+_API_EVENT_COVER_RE = re.compile(r"^/api/v1/events/[A-Za-z0-9_-]+/cover(?:\?v=[0-9]+)?$")
+
+
+def _validate_cover_image_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if ".." in cleaned:
+        raise ValueError("cover_image_url must not contain path traversal segments ('..').")
+    if any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        raise ValueError("cover_image_url must not contain whitespace or control characters.")
+    lowered = cleaned.lower()
+    if lowered.startswith(("javascript:", "data:", "http://")):
+        raise ValueError(
+            "Invalid cover_image_url scheme. Only https://, /events/covers/<name>.svg, "
+            "or /api/v1/events/<event_id>/cover are allowed."
+        )
+    if _LOCAL_SVG_COVER_RE.fullmatch(cleaned) or _API_EVENT_COVER_RE.fullmatch(cleaned):
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme == "https" and bool(parsed.netloc):
+        return cleaned
+    raise ValueError(
+        "Invalid cover_image_url. Use https://, /events/covers/<name>.svg, "
+        "or /api/v1/events/<event_id>/cover."
+    )
 
 
 def _validate_iso_date(value: Optional[str]) -> Optional[str]:
@@ -41,6 +73,12 @@ class EventCreateRequest(BaseModel):
     end_date: Optional[str] = None
     beginner_friendly: bool = True
     status: Optional[EventStatusLiteral] = None
+    cover_image_url: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("cover_image_url")
+    @classmethod
+    def _validate_cover(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_cover_image_url(value)
 
     @field_validator("title")
     @classmethod
@@ -70,6 +108,12 @@ class EventUpdateRequest(BaseModel):
     end_date: Optional[str] = None
     beginner_friendly: Optional[bool] = None
     status: Optional[EventStatusLiteral] = None
+    cover_image_url: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("cover_image_url")
+    @classmethod
+    def _validate_cover(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_cover_image_url(value)
 
     @field_validator("title")
     @classmethod

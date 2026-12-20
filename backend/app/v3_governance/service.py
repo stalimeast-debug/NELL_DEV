@@ -82,8 +82,13 @@ def _caller_identity_ids(caller: CallerContext) -> set[str]:
 class V3GovernanceService:
     """Framework-free service implementing Charter and Anonymous Complaints."""
 
-    def __init__(self, store: V3GovernanceStore) -> None:
+    def __init__(
+        self,
+        store: V3GovernanceStore,
+        email_service: Optional[Any] = None,
+    ) -> None:
         self._store = store
+        self._email_service = email_service
 
     # ------------------------------------------------------------------
     # Charter
@@ -274,13 +279,44 @@ class V3GovernanceService:
                     "Administrators cannot view or moderate complaints targeting themselves.",
                     {"complaint_id": complaint_id},
                 )
-            return self._store.update_complaint_in_tx(
+            updated = self._store.update_complaint_in_tx(
                 complaint_id,
                 status=payload.status,
                 update_resolution_note=update_resolution_note,
                 resolution_note=resolution_note,
                 reviewed_by_account_id=caller.account_id or caller.user_id,
             )
+
+        # Optional email update to target account — strictly ZERO reporter_hash/reporter_id.
+        if self._email_service is not None:
+            target_account_id = updated.get("target_account_id")
+            if target_account_id and self._store._table_exists("accounts"):
+                with self._store.lock:
+                    row = self._store._conn.execute(
+                        "SELECT email_norm, display_name FROM accounts WHERE id = ? LIMIT 1",
+                        (str(target_account_id),),
+                    ).fetchone()
+                if row is not None and row["email_norm"]:
+                    note_line = (
+                        f"\nResolution note: {updated['resolution_note']}"
+                        if updated.get("resolution_note")
+                        else ""
+                    )
+                    self._email_service.queue_email(
+                        event_id=updated.get("event_id"),
+                        recipient_email=str(row["email_norm"]),
+                        recipient_name=str(row["display_name"] or ""),
+                        category="complaint_status",
+                        subject=(
+                            f"[Governance] Complaint #{complaint_id} status updated: "
+                            f"{updated['status']}"
+                        ),
+                        body=(
+                            f"A governance complaint in category '{updated['category']}' "
+                            f"has been updated to status '{updated['status']}'.{note_line}\n"
+                        ),
+                    )
+        return updated
 
     # ------------------------------------------------------------------
     # Cross-Event Volunteer Dossier & Hours Certificate

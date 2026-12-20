@@ -66,8 +66,13 @@ def _parse_bool(raw: str) -> bool:
 class V3AccountsService:
     """Implements exclusive admin account management and Variant A roster linking."""
 
-    def __init__(self, store: V3AccountsStore) -> None:
+    def __init__(
+        self,
+        store: V3AccountsStore,
+        email_service: Optional[Any] = None,
+    ) -> None:
         self._store = store
+        self._email_service = email_service
 
     def list_accounts(
         self,
@@ -142,6 +147,21 @@ class V3AccountsService:
                 status="active",
             )
             self._store.link_volunteers_to_accounts_in_tx(reset_unmatched=False)
+        if self._email_service is not None and account.get("email_norm"):
+            self._email_service.queue_email(
+                event_id=None,
+                recipient_email=str(account["email_norm"]),
+                recipient_name=str(account["display_name"]),
+                category="account_created",
+                subject="Your Volunteer Event Coordinator account is ready",
+                body=(
+                    f"Hello {account['display_name']},\n\n"
+                    f"An account has been created for you.\n"
+                    f"Username: {account['username']}\n"
+                    f"Role: {account['role']}\n\n"
+                    f"Please contact your administrator for your initial sign-in credentials.\n"
+                ),
+            )
         return account
 
     def update_account(
@@ -204,6 +224,44 @@ class V3AccountsService:
                 updated = self._store.update_account_fields(account_id, updates)
             else:
                 updated = self._store.update_account_fields(account_id, {})
+
+            if contact_changed:
+                vol_cols = self._store._table_columns("volunteers")
+                if "account_id" in vol_cols:
+                    vol_sets: list[str] = []
+                    vol_params: list[Any] = []
+                    if "email_norm" in updates:
+                        new_email = updates["email_norm"]
+                        if "pii_email" in vol_cols:
+                            vol_sets.append("pii_email = ?")
+                            vol_params.append(new_email)
+                        if "pii_email_norm" in vol_cols:
+                            vol_sets.append("pii_email_norm = ?")
+                            vol_params.append(new_email.lower() if new_email else None)
+                        if "pii_all_emails_json" in vol_cols:
+                            emails_list = [new_email] if new_email else []
+                            vol_sets.append("pii_all_emails_json = ?")
+                            vol_params.append(json.dumps(emails_list))
+                        if "pii_all_emails_norm" in vol_cols:
+                            vol_sets.append("pii_all_emails_norm = ?")
+                            vol_params.append(new_email.lower() if new_email else None)
+                    if "phone_norm" in updates:
+                        new_phone = updates["phone_norm"]
+                        if "pii_phone" in vol_cols:
+                            vol_sets.append("pii_phone = ?")
+                            vol_params.append(new_phone)
+                        if "pii_phone_norm" in vol_cols:
+                            vol_sets.append("pii_phone_norm = ?")
+                            vol_params.append(new_phone.lower() if new_phone else None)
+                    if vol_sets and "pii_present" in vol_cols:
+                        if updates.get("email_norm") or updates.get("phone_norm"):
+                            vol_sets.append("pii_present = 1")
+                    if vol_sets:
+                        vol_params.append(account_id)
+                        self._store._conn.execute(
+                            f"UPDATE volunteers SET {', '.join(vol_sets)} WHERE account_id = ?",
+                            vol_params,
+                        )
 
             if updates.get("status") == "suspended":
                 self._store.delete_sessions_for_account(account_id)
@@ -477,6 +535,22 @@ class V3AccountsService:
                 status="active",
             )
             self._store.link_volunteer_row(volunteer_id, account_id)
+
+        if self._email_service is not None and account.get("email_norm"):
+            self._email_service.queue_email(
+                event_id=event_id,
+                recipient_email=str(account["email_norm"]),
+                recipient_name=str(account["display_name"]),
+                category="account_created",
+                subject="Your volunteer platform account has been created",
+                body=(
+                    f"Hello {account['display_name']},\n\n"
+                    f"Your volunteer profile has been linked to a platform account.\n"
+                    f"Username: {account['username']}\n"
+                    f"Role: {account['role']}\n\n"
+                    f"Please contact your administrator for your initial sign-in credentials.\n"
+                ),
+            )
 
         return {
             "account": account,

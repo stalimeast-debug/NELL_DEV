@@ -172,6 +172,26 @@ class V3TrainingsStore:
             self._ensure_column("assignments", "reminder_72h_sent_at", "TEXT")
             self._ensure_column("assignments", "reminder_24h_sent_at", "TEXT")
 
+            # V4 chronological fixture confirmation defaults (idempotent)
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'confirmed',
+                    confirmed_at = COALESCE(confirmed_at, checked_in_at, ?)
+                WHERE checkin_status != 'pending'
+                  AND (confirmation_status != 'confirmed' OR confirmed_at IS NULL)
+                """,
+                (now,),
+            )
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'invited'
+                WHERE checkin_status = 'pending'
+                  AND confirmation_status = 'unconfirmed'
+                """
+            )
+
             count = int(
                 self._conn.execute("SELECT COUNT(*) FROM trainings").fetchone()[0]
             )
@@ -423,11 +443,13 @@ class V3TrainingsStore:
         shift_id: str,
         volunteer_id: str,
         status: str,
-        confirmed_at: str,
+        confirmed_at: Optional[str],
     ) -> None:
         scoped_shift = scope_entity_id(shift_id, event_id)
         scoped_vol = scope_entity_id(volunteer_id, event_id)
         assign_cols = self._table_columns("assignments")
+        if "confirmation_status" not in assign_cols or "confirmed_at" not in assign_cols:
+            return
         if "event_id" in assign_cols:
             self._conn.execute(
                 "UPDATE assignments SET confirmation_status = ?, confirmed_at = ? "
@@ -440,6 +462,74 @@ class V3TrainingsStore:
                 "WHERE shift_id = ? AND volunteer_id = ?",
                 (status, confirmed_at, scoped_shift, scoped_vol),
             )
+
+    def set_assignment_confirmation(
+        self,
+        *,
+        event_id: str,
+        shift_id: str,
+        volunteer_id: str,
+        status: str,
+        confirmed_at: Optional[str],
+    ) -> None:
+        with self.transaction():
+            self.update_assignment_confirmation_in_tx(
+                event_id=event_id,
+                shift_id=shift_id,
+                volunteer_id=volunteer_id,
+                status=status,
+                confirmed_at=confirmed_at,
+            )
+
+    def delete_assignment_in_tx(
+        self,
+        *,
+        event_id: str,
+        shift_id: str,
+        volunteer_id: str,
+    ) -> bool:
+        scoped_shift = scope_entity_id(shift_id, event_id)
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
+        assign_cols = self._table_columns("assignments")
+        if "event_id" in assign_cols:
+            cur = self._conn.execute(
+                "DELETE FROM assignments WHERE event_id = ? AND shift_id = ? AND volunteer_id = ?",
+                (event_id, scoped_shift, scoped_vol),
+            )
+        else:
+            cur = self._conn.execute(
+                "DELETE FROM assignments WHERE shift_id = ? AND volunteer_id = ?",
+                (scoped_shift, scoped_vol),
+            )
+        return cur.rowcount > 0
+
+    def get_volunteer_contact(
+        self,
+        event_id: str,
+        volunteer_id: str,
+    ) -> tuple[str, str]:
+        """Return (email, full_name) strictly for internal email delivery (never HTTP JSON)."""
+        scoped_vol = scope_entity_id(volunteer_id, event_id)
+        vol_cols = self._table_columns("volunteers")
+        email_expr = "pii_email" if "pii_email" in vol_cols else "NULL"
+        with self.lock:
+            if "event_id" in vol_cols:
+                row = self._conn.execute(
+                    f"SELECT {email_expr} AS email, full_name FROM volunteers "
+                    "WHERE event_id = ? AND id = ? LIMIT 1",
+                    (event_id, scoped_vol),
+                ).fetchone()
+            else:
+                row = self._conn.execute(
+                    f"SELECT {email_expr} AS email, full_name FROM volunteers "
+                    "WHERE id = ? LIMIT 1",
+                    (scoped_vol,),
+                ).fetchone()
+        if row is None:
+            return ("", volunteer_id)
+        email = str(row["email"]).strip() if row["email"] else ""
+        full_name = str(row["full_name"] or volunteer_id)
+        return (email, full_name)
 
     def find_volunteer_id_for_caller(
         self,

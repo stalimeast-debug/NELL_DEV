@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 
 from app.dependencies import (
     get_optional_v3_caller,
@@ -31,6 +31,7 @@ async def list_events(
     category: Optional[str] = Query(default=None),
     beginner_friendly: Optional[bool] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    post: Optional[str] = Query(default=None),
     caller: Optional[CallerContext] = Depends(get_optional_v3_caller),
     service: V3EventsService = Depends(get_v3_events_service),
 ) -> dict[str, Any]:
@@ -42,6 +43,7 @@ async def list_events(
         category=category,
         beginner_friendly=beginner_friendly,
         status=status,
+        post=post,
     )
 
 
@@ -118,3 +120,36 @@ async def unenroll_from_event(
     service: V3EventsService = Depends(get_v3_events_service),
 ) -> dict[str, Any]:
     return service.unenroll_volunteer(event_id, caller=caller)
+
+
+@router.post("/events/{event_id}/cover")
+async def upload_event_cover(
+    event_id: str,
+    file: UploadFile = File(...),
+    caller: CallerContext = Depends(require_v3_roles(ADMIN_ROLE_VALUE, "organizer")),
+    service: V3EventsService = Depends(get_v3_events_service),
+) -> dict[str, Any]:
+    content = await file.read()
+    return service.upload_event_cover(event_id, content, caller=caller)
+
+
+@router.get("/events/{event_id}/cover")
+async def get_event_cover(
+    event_id: str,
+    service: V3EventsService = Depends(get_v3_events_service),
+) -> Response:
+    data, media_type = service.get_event_cover(event_id)
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@router.delete("/events/{event_id}/cover")
+async def delete_event_cover(
+    event_id: str,
+    caller: CallerContext = Depends(require_v3_roles(ADMIN_ROLE_VALUE, "organizer")),
+    service: V3EventsService = Depends(get_v3_events_service),
+) -> dict[str, Any]:
+    return service.delete_event_cover(event_id, caller=caller)

@@ -24,6 +24,8 @@ from app.routers import v3_trainings
 from app.routers import v3_maps_profiles
 # V3 W3 Community
 from app.routers import v3_community
+# V4 Email Outbox & SMTP
+from app.routers import v4_email
 
 app = FastAPI(
     title="Volunteer Event Coordinator API",
@@ -71,3 +73,5 @@ app.include_router(v3_trainings.router, prefix=API_PREFIX)
 app.include_router(v3_maps_profiles.router, prefix=API_PREFIX)
 # V3 W3 Community
 app.include_router(v3_community.router, prefix=API_PREFIX)
+# V4 Email Outbox & SMTP
+app.include_router(v4_email.router, prefix=API_PREFIX)

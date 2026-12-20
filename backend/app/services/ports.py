@@ -47,7 +47,12 @@ class SchedulerServicePort(Protocol):
 
     def assign(self, shift_id: str, volunteer_id: str) -> AssignmentMutationResult: ...
 
-    def unassign(self, shift_id: str, volunteer_id: str) -> CoverageInfo: ...
+    def unassign(
+        self,
+        shift_id: str,
+        volunteer_id: str,
+        reason: Optional[str] = None,
+    ) -> CoverageInfo: ...
 
     def auto_assign(self, reset_existing: bool = True) -> AutoAssignSummary: ...
 
@@ -91,13 +96,24 @@ class ScheduleViewServicePort(Protocol):
         only_uncovered: bool = False,
     ) -> dict[str, Any]: ...
 
-    def get_public_schedule(self) -> dict[str, Any]: ...
+    def get_public_schedule(
+        self,
+        *,
+        include_roster: bool = False,
+        event_id: Optional[str] = None,
+        all_events: bool = False,
+    ) -> dict[str, Any]: ...
 
     def get_volunteer_schedule(self, volunteer_id: Optional[str]) -> dict[str, Any]: ...
 
 
 class SecurityServicePort(Protocol):
-    def login(self, username: str, password: str) -> tuple[str, UserContext]: ...
+    def login(
+        self,
+        username: str,
+        password: str,
+        volunteer_id: Optional[str] = None,
+    ) -> tuple[str, UserContext]: ...
 
     def resolve_user(self, token: Optional[str]) -> UserContext: ...
 
