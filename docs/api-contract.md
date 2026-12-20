@@ -301,12 +301,12 @@ Additive endpoints introduced by `feat/m2-be-live`. All existing M0/M1 endpoints
 
 Additive target contract for transitioning to a multi-event platform with a 4th governance role (`admin`) under **Variant A** (exclusive platform account control by `admin`, while `organizer` retains event-scoped roster import and PII for their curated events).
 
-> **Status:** Wave 1 implemented on `main @ 49fec9e` (`85 passed` backend tests + frontend build green); Waves 2–3 are target contracts ready for future execution contracts. Existing M0/M1/M2 endpoints remain 100% backward compatible.
+> **Status:** Waves 1–2 implemented on `main @ 7c2ca82` (PR #7–#12; `98 passed` backend tests + frontend build green); Wave 3 is the remaining target contract ready for execution contracts. Existing M0/M1/M2 endpoints remain 100% backward compatible.
 
 ### V3 Conventions, Backward Compatibility & PII Matrix
 - **Default Event Scoping:** All existing M0/M1/M2 routes accept an optional `?event_id=` query parameter (or `X-Event-Id` header override where noted). When omitted, they transparently resolve to `evt_default` so the 70 existing tests and hackathon mentor checks run unmodified.
 - **Extended Role Enum:** `Role = "admin" | "organizer" | "coordinator" | "volunteer"`. Demo `admin` account: `admin` / `admin123`, static dev token `demo-admin-token`.
-- **Reserved Volunteer Link Metadata:** `Volunteer` objects on `GET /api/v1/volunteers` and `GET /api/v1/volunteers/{id}` reserve optional non-PII fields `account_id: string | null` and `account_link_status: "linked" | "unlinked"` (populated in SQLite by Wave 1; serializer exposure scheduled for Wave 2).
+- **Volunteer Link Metadata:** `Volunteer` objects on `GET /api/v1/volunteers` and `GET /api/v1/volunteers/{id}` expose non-PII fields `account_id: string | null` and `account_link_status: "linked" | "unlinked"` (populated in SQLite by Wave 1 and serialized since Wave 2).
 - **Optional String Nullability Rule:** All optional string fields in V3 `POST`/`PATCH`/`PUT` request bodies MUST accept `null` (coerced to `""` for non-null text columns or `null` for nullable columns — never rejected with `422 VALIDATION_ERROR`). Explicit `null` in `PATCH` clears the field rather than being silently ignored.
 - **Global (Non-Event-Scoped) Route Prefixes:** Routes under `/admin/*`, `/auth/*`, `/events` & `/events/*` (except `/events/log`), `/public/schedule`, `/export/schedule.csv`, `/health`, `/charter`, `/complaints` & `/complaints/*`, `/trainings` & `/trainings/*`, `/staff/*`, `/community/*`, and `/volunteer/me/certificate` are global and MUST be exempt from `EventScopeMiddleware`'s `event_staff` check and from automatic `?event_id=` attachment on the frontend. (`/volunteers/{volunteer_id}/dossier` enforces `organizer` event scoping inside the endpoint itself.)
 - **PII Matrix (Variant A):**

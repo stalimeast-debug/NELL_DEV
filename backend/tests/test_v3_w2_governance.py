@@ -768,3 +768,95 @@ def test_governance_ast_purity() -> None:
                 assert not node.module.startswith("app.repositories"), (
                     f"{router_file} imports repository module {node.module}"
                 )
+
+
+def test_demo_volunteer_me_dossier_matches_certificate_badges(tmp_path: Path) -> None:
+    db_file = tmp_path / "demo_dossier_me.db"
+    with _wired_governance_client(db_file) as (client, repo, _acc_store, _events_store, _gov_store):
+        # Simulate fixture volunteer row v_001 without a persisted account_id link
+        with repo._transaction():
+            repo._conn.execute(
+                "UPDATE volunteers SET account_id = NULL, account_link_status = 'unlinked' WHERE id = 'v_001'"
+            )
+            repo._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS trainings (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT,
+                    category TEXT NOT NULL,
+                    duration_minutes INTEGER NOT NULL,
+                    content_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    author_account_id TEXT NOT NULL,
+                    author_role TEXT NOT NULL,
+                    review_note TEXT,
+                    reviewed_by_account_id TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            repo._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS training_completions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    training_id TEXT NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
+                    completion_hash TEXT NOT NULL,
+                    account_id TEXT,
+                    show_badge INTEGER NOT NULL DEFAULT 0,
+                    completed_at TEXT NOT NULL,
+                    UNIQUE (training_id, completion_hash)
+                )
+                """
+            )
+            repo._conn.execute(
+                """
+                INSERT INTO trainings (
+                    id, title, description, category, duration_minutes, content_json,
+                    status, author_account_id, author_role, created_at, updated_at
+                ) VALUES (
+                    'trn_demo_me', 'Demo Orientation', NULL, 'orientation', 5, '{}',
+                    'published', 'acc_demo_admin', 'admin',
+                    '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00+00:00'
+                )
+                """
+            )
+            repo._conn.execute(
+                """
+                INSERT INTO training_completions (
+                    training_id, completion_hash, account_id, show_badge, completed_at
+                ) VALUES (
+                    'trn_demo_me', 'hash-demo-me', 'acc_demo_volunteer', 1,
+                    '2026-12-20T00:01:00+00:00'
+                )
+                """
+            )
+
+        vol_tok = _login(client, "volunteer", "volunteer123")
+        coord_tok = _login(client, "coordinator", "coordinator123")
+
+        dossier_me = client.get("/api/v1/volunteers/me/dossier", headers=_auth(vol_tok))
+        assert dossier_me.status_code == 200, dossier_me.text
+        cert = client.get("/api/v1/volunteer/me/certificate", headers=_auth(vol_tok))
+        assert cert.status_code == 200, cert.text
+
+        assert dossier_me.json()["account_id"] == "acc_demo_volunteer"
+        assert [t["training_id"] for t in dossier_me.json()["opted_in_trainings"]] == ["trn_demo_me"]
+        assert [t["training_id"] for t in cert.json()["opted_in_trainings"]] == ["trn_demo_me"]
+
+        # Viewing the unlinked guest row by concrete ID as another user does NOT leak caller account
+        dossier_other = client.get("/api/v1/volunteers/v_001/dossier", headers=_auth(coord_tok))
+        assert dossier_other.status_code == 200, dossier_other.text
+        assert dossier_other.json()["account_id"] is None
+        assert dossier_other.json()["opted_in_trainings"] == []
+
+        # When show_badge is turned off (0), neither /dossier/me nor /certificate includes it
+        with repo._transaction():
+            repo._conn.execute(
+                "UPDATE training_completions SET show_badge = 0, account_id = NULL WHERE training_id = 'trn_demo_me'"
+            )
+        dossier_off = client.get("/api/v1/volunteers/me/dossier", headers=_auth(vol_tok))
+        cert_off = client.get("/api/v1/volunteer/me/certificate", headers=_auth(vol_tok))
+        assert dossier_off.json()["opted_in_trainings"] == []
+        assert cert_off.json()["opted_in_trainings"] == []

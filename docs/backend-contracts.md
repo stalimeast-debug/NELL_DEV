@@ -1,4 +1,4 @@
-# Backend Inter-Module Contracts (As-Is V3 Wave 1 @ `49fec9e` & Target V3 Waves 2–3)
+# Backend Inter-Module Contracts (As-Is V3 Waves 1–2 @ `7c2ca82` & Target V3 Wave 3)
 
 Архитектурный документ описывает **межмодульные контракты бэкенда** (границы слоёв, протоколы, схему SQLite, правила конкурентности и иерархию ошибок). Это **не** исполнительный контракт для AI-агента — на его основе позже нарезаются отдельные исполнительные контракты волн V3.
 
@@ -6,9 +6,9 @@
 
 ---
 
-## 1. Текущая архитектура — As-Is V3 Wave 1 (`main @ 49fec9e`)
+## 1. Текущая архитектура — As-Is V3 Waves 1–2 (`main @ 7c2ca82`)
 
-> **Baseline:** На `main @ 49fec9e` (PR #7 `feat/v3-w1-accounts`, PR #8 `feat/v3-w1-events`, PR #9 `feat/v3-w1-frontend`) реализованы M0/M1/M2 и **V3 Волна 1** (`85 passed` backend tests + frontend build green).
+> **Baseline:** На `main @ 7c2ca82` (PR #7–#9 Волна 1, PR #10–#12 Волна 2) реализованы M0/M1/M2 и **V3 Волны 1–2** (`98 passed` backend tests + frontend build green).
 
 ### 1.1. Карта модулей и архитектурные границы
 
@@ -45,12 +45,18 @@ backend/app/
 │   ├── errors.py, schemas.py, store.py, service.py
 ├── v3_events/                    # V3 Волна 1: events, event_staff, completeness, ASGI middleware
 │   ├── errors.py, schemas.py, store.py, service.py, auth_compat.py, middleware.py
+├── v3_governance/                # V3 Волна 2: charter, anonymous complaints, dossier, certificate
+│   ├── errors.py, schemas.py, store.py, service.py
+├── v3_trainings/                 # V3 Волна 2: trainings, completions, 72h/24h reminders, confirmations
+│   ├── errors.py, schemas.py, store.py, service.py
 └── routers/                      # Тонкий HTTP-слой (НИКОГДА не импортирует repositories)
     ├── auth.py, imports.py, volunteers.py, shifts.py, checkin.py, schedule.py, dev.py
     ├── m2_organizer.py
     ├── m2_live.py
     ├── v3_accounts.py
-    └── v3_events.py
+    ├── v3_events.py
+    ├── v3_governance.py
+    └── v3_trainings.py
 ```
 
 **AST-инварианты (проверяются `backend/tests/test_m02_architecture.py`):**
