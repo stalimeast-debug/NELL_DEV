@@ -97,7 +97,12 @@ class ScheduleViewServicePort(Protocol):
 
 
 class SecurityServicePort(Protocol):
-    def login(self, username: str, password: str) -> tuple[str, UserContext]: ...
+    def login(
+        self,
+        username: str,
+        password: str,
+        volunteer_id: Optional[str] = None,
+    ) -> tuple[str, UserContext]: ...
 
     def resolve_user(self, token: Optional[str]) -> UserContext: ...
 

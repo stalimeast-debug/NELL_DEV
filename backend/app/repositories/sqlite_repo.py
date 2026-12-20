@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import unicodedata
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -312,6 +312,53 @@ class SQLiteRepository:
         self._upsert_shifts_in_tx(shifts)
         self._upsert_volunteers_in_tx(volunteers)
         self._insert_assignments_in_tx(assignments)
+        self._sync_seeded_confirmations_in_tx(event_id)
+
+    def _sync_seeded_confirmations_in_tx(self, event_id: str) -> None:
+        cols = {
+            str(row["name"])
+            for row in self._conn.execute("PRAGMA table_info(assignments)").fetchall()
+        }
+        if not {"confirmation_status", "confirmed_at"}.issubset(cols):
+            return
+        now_iso = datetime.now(timezone.utc).isoformat()
+        if "event_id" in cols:
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'confirmed',
+                    confirmed_at = COALESCE(checked_in_at, ?)
+                WHERE event_id = ? AND checkin_status != 'pending'
+                """,
+                (now_iso, event_id),
+            )
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'invited',
+                    confirmed_at = NULL
+                WHERE event_id = ? AND checkin_status = 'pending'
+                """,
+                (event_id,),
+            )
+        else:
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'confirmed',
+                    confirmed_at = COALESCE(checked_in_at, ?)
+                WHERE checkin_status != 'pending'
+                """,
+                (now_iso,),
+            )
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'invited',
+                    confirmed_at = NULL
+                WHERE checkin_status = 'pending'
+                """,
+            )
 
     # ------------------------------------------------------------------
     # Internal serialization / deserialization helpers

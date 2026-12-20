@@ -172,6 +172,26 @@ class V3TrainingsStore:
             self._ensure_column("assignments", "reminder_72h_sent_at", "TEXT")
             self._ensure_column("assignments", "reminder_24h_sent_at", "TEXT")
 
+            # V4 chronological fixture confirmation defaults (idempotent)
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'confirmed',
+                    confirmed_at = COALESCE(confirmed_at, checked_in_at, ?)
+                WHERE checkin_status != 'pending'
+                  AND (confirmation_status != 'confirmed' OR confirmed_at IS NULL)
+                """,
+                (now,),
+            )
+            self._conn.execute(
+                """
+                UPDATE assignments
+                SET confirmation_status = 'invited'
+                WHERE checkin_status = 'pending'
+                  AND confirmation_status = 'unconfirmed'
+                """
+            )
+
             count = int(
                 self._conn.execute("SELECT COUNT(*) FROM trainings").fetchone()[0]
             )

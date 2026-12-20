@@ -10,6 +10,7 @@ from app.domain.errors import (
     ForbiddenError,
     InvalidCredentialsError,
     UnauthorizedError,
+    VolunteerNotFoundError,
 )
 from app.domain.models import Role, UserContext, Volunteer
 from app.repositories.event_scope import DEFAULT_EVENT_ID, get_active_event_id
@@ -82,7 +83,46 @@ class SecurityService:
                 )
         return _account_to_context(account)
 
-    def login(self, username: str, password: str) -> tuple[str, UserContext]:
+    def login(
+        self,
+        username: str,
+        password: str,
+        volunteer_id: Optional[str] = None,
+    ) -> tuple[str, UserContext]:
+        requested_vol_id = (volunteer_id or "").strip() or None
+        if (
+            self._allow_demo_accounts
+            and username == "volunteer"
+            and requested_vol_id is not None
+        ):
+            verified = False
+            if self._account_lookup is not None:
+                db_user = self._account_lookup.authenticate(username, password)
+                if db_user is not None:
+                    verified = True
+            if not verified:
+                account = ACCOUNTS_BY_USERNAME.get(username)
+                if account is None or account.password != password:
+                    raise InvalidCredentialsError(
+                        "Invalid username or password. Please check your credentials and try again."
+                    )
+            vol = self._repo.get_volunteer(requested_vol_id)
+            if vol is None:
+                raise VolunteerNotFoundError(
+                    f"Volunteer '{requested_vol_id}' was not found.",
+                    {"volunteer_id": requested_vol_id},
+                )
+            token = secrets.token_urlsafe(24)
+            user = UserContext(
+                id=f"volunteer:{vol.id}",
+                display_name=vol.full_name,
+                role=Role.VOLUNTEER,
+                volunteer_id=vol.id,
+                account_id=None,
+            )
+            self._repo.save_session(token, user)
+            return token, user
+
         if self._account_lookup is not None:
             db_user = self._account_lookup.authenticate(username, password)
             if db_user is not None:

@@ -205,6 +205,44 @@ class V3AccountsService:
             else:
                 updated = self._store.update_account_fields(account_id, {})
 
+            if contact_changed:
+                vol_cols = self._store._table_columns("volunteers")
+                if "account_id" in vol_cols:
+                    vol_sets: list[str] = []
+                    vol_params: list[Any] = []
+                    if "email_norm" in updates:
+                        new_email = updates["email_norm"]
+                        if "pii_email" in vol_cols:
+                            vol_sets.append("pii_email = ?")
+                            vol_params.append(new_email)
+                        if "pii_email_norm" in vol_cols:
+                            vol_sets.append("pii_email_norm = ?")
+                            vol_params.append(new_email.lower() if new_email else None)
+                        if "pii_all_emails_json" in vol_cols:
+                            emails_list = [new_email] if new_email else []
+                            vol_sets.append("pii_all_emails_json = ?")
+                            vol_params.append(json.dumps(emails_list))
+                        if "pii_all_emails_norm" in vol_cols:
+                            vol_sets.append("pii_all_emails_norm = ?")
+                            vol_params.append(new_email.lower() if new_email else None)
+                    if "phone_norm" in updates:
+                        new_phone = updates["phone_norm"]
+                        if "pii_phone" in vol_cols:
+                            vol_sets.append("pii_phone = ?")
+                            vol_params.append(new_phone)
+                        if "pii_phone_norm" in vol_cols:
+                            vol_sets.append("pii_phone_norm = ?")
+                            vol_params.append(new_phone.lower() if new_phone else None)
+                    if vol_sets and "pii_present" in vol_cols:
+                        if updates.get("email_norm") or updates.get("phone_norm"):
+                            vol_sets.append("pii_present = 1")
+                    if vol_sets:
+                        vol_params.append(account_id)
+                        self._store._conn.execute(
+                            f"UPDATE volunteers SET {', '.join(vol_sets)} WHERE account_id = ?",
+                            vol_params,
+                        )
+
             if updates.get("status") == "suspended":
                 self._store.delete_sessions_for_account(account_id)
             elif contact_changed or updates.get("status") == "active":
