@@ -705,6 +705,7 @@ export interface EventSummary {
   start_date?: string | null;
   end_date?: string | null;
   cover_image_url?: string;
+  social_links?: SocialLinks;
   beginner_friendly: boolean;
   status: EventStatus;
   completeness_percent: number;
@@ -738,6 +739,7 @@ export interface EventCreateRequest {
   start_date?: string | null;
   end_date?: string | null;
   cover_image_url?: string;
+  social_links?: SocialLinks;
   beginner_friendly?: boolean;
   status?: EventStatus;
 }
@@ -755,6 +757,7 @@ export interface EventUpdateRequest {
   start_date?: string | null;
   end_date?: string | null;
   cover_image_url?: string;
+  social_links?: SocialLinks;
   beginner_friendly?: boolean;
 }
 
@@ -795,6 +798,7 @@ export interface PlatformAccount {
   avatar_url?: string | null;
   bio?: string | null;
   experience_tier?: ExperienceTier;
+  social_links?: SocialLinks;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -814,6 +818,7 @@ export interface AccountCreateRequest {
   bio?: string | null;
   avatar_url?: string | null;
   is_super_admin?: boolean;
+  social_links?: SocialLinks;
 }
 
 export interface AccountUpdateRequest {
@@ -824,6 +829,7 @@ export interface AccountUpdateRequest {
   phone?: string | null;
   bio?: string | null;
   avatar_url?: string | null;
+  social_links?: SocialLinks;
 }
 
 export interface AccountsImportConflict {
@@ -971,6 +977,7 @@ export interface OrganizerEventContext {
 
 export interface VolunteerDossier extends PeerDossier {
   organizer_event_context?: OrganizerEventContext;
+  social_links?: SocialLinks;
 }
 
 export interface CertificateEventBreakdown {
@@ -1210,9 +1217,10 @@ export interface StaffCuratedEvent {
 export interface StaffProfile {
   account_id: string;
   display_name: string;
-  role: "organizer" | "coordinator";
+  role: "admin" | "organizer" | "coordinator";
   avatar_url: string | null;
   bio: string | null;
+  social_links?: SocialLinks;
   curated_events: StaffCuratedEvent[];
   curated_posts: string[];
 }
@@ -1221,6 +1229,7 @@ export interface StaffProfileUpdateRequest {
   display_name?: string;
   avatar_url?: string | null;
   bio?: string | null;
+  social_links?: SocialLinks;
 }
 
 export interface SwapRequestItem {
@@ -1326,4 +1335,20 @@ export interface EmailOutboxItem {
 export interface EmailOutboxListResponse {
   total: number;
   items: EmailOutboxItem[];
+}
+
+// --- V5 Stretch Types: Social Links ---
+
+export type SocialLinkKey =
+  | "website"
+  | "instagram"
+  | "facebook"
+  | "linkedin"
+  | "telegram";
+
+export type SocialLinks = Partial<Record<SocialLinkKey, string>>;
+
+export interface VolunteerSocialLinksResponse {
+  volunteer_id: string;
+  social_links: SocialLinks;
 }
