@@ -235,3 +235,6 @@ backend/data/*.db-shm
 
 # Demo video recording outputs
 scripts/demo/output/
+
+# V4 runtime uploaded event covers
+backend/data/uploads/

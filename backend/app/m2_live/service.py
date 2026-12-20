@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 import secrets
 import unicodedata
+from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional
 
 from app.domain.errors import (
@@ -42,6 +43,7 @@ from app.m2_live.errors import (
 )
 from app.m2_live.schemas import AvailabilitySlotInput, WalkInApplyRequest
 from app.m2_live.store import M2LiveStore
+from app.repositories.event_scope import get_active_event_id
 from app.services.parser.availability import (
     DEFAULT_EVENT_DAYS,
     merge_slots,
@@ -69,6 +71,8 @@ MAX_AGE = 120
 VALID_NOTIFICATION_CATEGORIES: frozenset[str] = frozenset(
     {
         "shift",
+        "shift_invitation",
+        "shift_removed",
         "confirmation",
         "staffing_alert",
         "swap",
@@ -126,10 +130,14 @@ class M2LiveService:
         store: M2LiveStore,
         scheduler: SchedulerServicePort,
         on_volunteers_changed: Optional[Callable[[], Any]] = None,
+        confirmation_store: Optional[Any] = None,
+        events_store: Optional[Any] = None,
     ) -> None:
         self._store = store
         self._scheduler = scheduler
         self._on_volunteers_changed = on_volunteers_changed
+        self._confirmation_store = confirmation_store
+        self._events_store = events_store
 
     # ------------------------------------------------------------------
     # Workstream 1: Quick Swap & PII-free Swap Candidates
@@ -452,6 +460,14 @@ class M2LiveService:
                 checked_in_at=None,
             )
             self._store.insert_assignment(assignment)
+            if self._confirmation_store is not None:
+                self._confirmation_store.update_assignment_confirmation_in_tx(
+                    event_id=get_active_event_id(),
+                    shift_id=shift.id,
+                    volunteer_id=volunteer.id,
+                    status="confirmed",
+                    confirmed_at=datetime.now(timezone.utc).isoformat(),
+                )
             coverage = self._scheduler.compute_coverage(shift, len(shift_assignments) + 1)
 
             summary = (
@@ -531,6 +547,14 @@ class M2LiveService:
                         "checkin_status": assignment.checkin_status.value,
                     },
                 )
+
+            if self._events_store is not None:
+                ev = self._events_store.get_event(get_active_event_id())
+                if ev is not None and ev.get("end_date") and str(ev["end_date"]) < date.today().isoformat():
+                    raise CheckinLockedError(
+                        f"Cannot release shift {shift.id} because the event has already ended ({ev['end_date']}).",
+                        {"shift_id": shift.id, "end_date": str(ev["end_date"])},
+                    )
 
             self._store.delete_assignment(shift.id, volunteer.id)
             remaining = len(self._store.list_assignments(shift_id=shift.id))

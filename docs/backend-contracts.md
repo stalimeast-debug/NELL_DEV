@@ -242,3 +242,24 @@ backend/app/
   - `POST /api/v1/dev/reset` и `GET /api/v1/auth/demo-volunteers` возвращают `403 FORBIDDEN`.
 - **Публичный эндпоинт режима:** `backend/app/routers/system.py` (`GET /api/v1/system/mode`) возвращает `{ mode, demo_enabled, db_kind }` (без импортов `app.repositories` и `sqlite3`, без секретов и путей на диске).
 - **Детерминированный офлайн seed CLI:** `backend/scripts/seed_demo.py` (`--db`, `--shifts-csv`, `--volunteers-csv`, `--auto-assign`, `--reset`) открывает SQLite через `with SQLiteRepository(..., seed_fixtures_if_empty=False) as repo:` (гарантированное закрытие соединения на Windows), не перезаписывает непустую БД без `--reset` (`status: "skipped_non_empty"`), импортирует CSV или фикстуры через реальные `ImportService` / `SchedulerService` и печатает JSON-сводку без PII.
+
+---
+
+## 6. V4 Hardening, Opt-In Shifts, Event Covers & Email Outbox (`feat/v4-backend-hardening`)
+
+### 6.1. Обновлённые сигнатуры `backend/app/services/ports.py`
+- `SecurityServicePort.login(self, username: str, password: str, volunteer_id: Optional[str] = None) -> tuple[str, UserContext]`
+- `ScheduleViewServicePort.get_public_schedule(self, *, include_roster: bool = False, event_id: Optional[str] = None, all_events: bool = False) -> dict[str, Any]`
+- `SchedulerServicePort.unassign(self, shift_id: str, volunteer_id: str, reason: Optional[str] = None) -> CoverageInfo`
+
+### 6.2. Пакет `backend/app/v4_email/` и таблица `email_outbox`
+- `backend/app/v4_email/{__init__,schemas,store,service}.py` (zero `fastapi`/`starlette`, pure Python stdlib `smtplib`, `email.message.EmailMessage`, `threading`).
+- `backend/app/routers/v4_email.py` (тонкий admin-only роутер `/api/v1/admin/email-outbox*`, zero `app.repositories`/`sqlite3`).
+- Таблица `email_outbox`: `id PK AUTOINCREMENT`, `event_id NULL`, `recipient_email NOT NULL`, `recipient_name NOT NULL DEFAULT ''`, `category NOT NULL`, `subject NOT NULL`, `body NOT NULL`, `status NOT NULL` (`outbox | queued | sent | failed`), `error_message NULL`, `created_at NOT NULL`, `sent_at NULL`.
+- Конфигурация в `backend/app/config.py`: `get_email_mode()` (по умолчанию `"outbox"`, без сетевого I/O) и `get_smtp_settings()` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_USE_TLS`).
+- 5 точек подключения `EmailService.queue_email(...)`: `SchedulerService.assign`/`auto_assign` (`shift_invitation`), `SchedulerService.unassign` (`shift_removed`), `V3TrainingsService.send_shift_reminders` (`reminder_72h`/`reminder_24h`), `V3GovernanceService.update_admin_complaint` (`complaint_status`, без `reporter_hash`/`reporter_id`), `V3AccountsService.create_account`/`promote_volunteer_to_account` (`account_created`, без plaintext-пароля).
+
+### 6.3. Обложки мероприятий (`events.cover_image_url`) и хранение файлов
+- Идемпотентная миграция `ALTER TABLE events ADD COLUMN cover_image_url TEXT NOT NULL DEFAULT ''` в `V3EventsStore._init_schema()`.
+- Разрешение директории загрузок (`V3EventsStore.resolve_uploads_dir()`): `<db_dir>/uploads/events/` для файловой SQLite БД (игнорируется через `.gitignore`: `backend/data/uploads/`), либо изолированная временная папка (`tempfile.mkdtemp(prefix="nell_uploads_")`) при `db_path == ":memory:"`.
+- Ошибка `InvalidInputError` (`400 INVALID_INPUT`) в `backend/app/v3_events/service.py` (наследник `DomainError`) для пустых/неподдерживаемых/>2MB файлов обложек.

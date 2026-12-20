@@ -6,11 +6,15 @@ optional columns/tables introduced by parallel Wave 1 branch `feat/v3-w1-account
 
 from __future__ import annotations
 
+import atexit
+import shutil
 import sqlite3
+import tempfile
 import threading
 import unicodedata
 from contextlib import AbstractContextManager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from app.repositories.event_scope import DEFAULT_EVENT_ID, scope_entity_id
@@ -60,6 +64,11 @@ def _row_to_event(row: sqlite3.Row) -> dict[str, Any]:
         "end_date": str(row["end_date"]) if row["end_date"] is not None else None,
         "beginner_friendly": bool(row["beginner_friendly"]),
         "status": str(row["status"]),
+        "cover_image_url": (
+            str(row["cover_image_url"] or "")
+            if "cover_image_url" in row.keys()
+            else ""
+        ),
         "created_by_account_id": (
             str(row["created_by_account_id"])
             if row["created_by_account_id"] is not None
@@ -80,7 +89,23 @@ class V3EventsStore:
         seed_demo_staff: bool = True,
     ) -> None:
         self._repo = repo
+        self._temp_uploads_dir: Optional[Path] = None
         self._init_schema(seed_demo_staff=seed_demo_staff)
+
+    def resolve_uploads_dir(self) -> Path:
+        """Resolve uploads directory beside active SQLite DB, or temp dir for :memory:."""
+        db_path_str = getattr(self._repo, "_db_path_str", ":memory:")
+        if db_path_str == ":memory:":
+            if self._temp_uploads_dir is None:
+                tmp_dir = Path(tempfile.mkdtemp(prefix="nell_uploads_"))
+                self._temp_uploads_dir = tmp_dir
+                atexit.register(shutil.rmtree, tmp_dir, True)
+            return self._temp_uploads_dir
+        return Path(db_path_str).resolve().parent / "uploads"
+
+    def _ensure_column(self, table: str, column: str, ddl: str) -> None:
+        if column not in self._table_columns(table):
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
     @property
     def lock(self) -> threading.RLock:
@@ -126,12 +151,14 @@ class V3EventsStore:
                     end_date TEXT,
                     beginner_friendly INTEGER NOT NULL DEFAULT 1,
                     status TEXT NOT NULL DEFAULT 'draft',
+                    cover_image_url TEXT NOT NULL DEFAULT '',
                     created_by_account_id TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
                 """
             )
+            self._ensure_column("events", "cover_image_url", "TEXT NOT NULL DEFAULT ''")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_events_status ON events(status)"
             )
@@ -248,8 +275,9 @@ class V3EventsStore:
             INSERT INTO events (
                 id, slug, title, description, category, location_name, address,
                 lat, lng, maps_query, assembly_point, start_date, end_date,
-                beginner_friendly, status, created_by_account_id, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                beginner_friendly, status, cover_image_url, created_by_account_id,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 event["id"],
@@ -267,11 +295,29 @@ class V3EventsStore:
                 event.get("end_date"),
                 1 if event.get("beginner_friendly", True) else 0,
                 event["status"],
+                event.get("cover_image_url", ""),
                 event.get("created_by_account_id"),
                 event["created_at"],
                 event["updated_at"],
             ),
         )
+
+    def get_event_shift_posts(self, event_id: str) -> list[tuple[str, str]]:
+        """Return (post_name, post_key) pairs for non-archived shifts of an event."""
+        with self.lock:
+            shift_cols = self._table_columns("shifts")
+            if not shift_cols:
+                return []
+            where = ["archived = 0"] if "archived" in shift_cols else []
+            params: list[Any] = []
+            if "event_id" in shift_cols:
+                where.append("event_id = ?")
+                params.append(event_id)
+            sql = "SELECT post_name, post_key FROM shifts"
+            if where:
+                sql += " WHERE " + " AND ".join(where)
+            rows = self._conn.execute(sql, params).fetchall()
+            return [(str(r["post_name"] or ""), str(r["post_key"] or "")) for r in rows]
 
     def update_event(self, event_id: str, updates: dict[str, Any]) -> None:
         if not updates:

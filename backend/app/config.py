@@ -2,7 +2,7 @@
 
 import os
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 from app.domain.models import Role
 
@@ -25,6 +25,32 @@ def get_app_mode() -> str:
 def is_demo_mode() -> bool:
     """Return True when runtime APP_MODE is 'demo' (the default)."""
     return get_app_mode() == APP_MODE_DEMO
+
+
+def get_email_mode() -> str:
+    """Return normalized email delivery mode: 'smtp' if exact match, else 'outbox'."""
+    raw = os.environ.get("EMAIL_MODE", "outbox").strip().lower()
+    return "smtp" if raw == "smtp" else "outbox"
+
+
+def get_smtp_settings() -> dict[str, Any]:
+    """Read optional stdlib SMTP configuration from environment variables."""
+    raw_port = os.environ.get("SMTP_PORT", "587").strip()
+    try:
+        port = int(raw_port)
+    except ValueError:
+        port = 587
+    raw_tls = os.environ.get("SMTP_USE_TLS", "true").strip().lower()
+    use_tls = raw_tls not in {"0", "false", "no", "off"}
+    return {
+        "host": os.environ.get("SMTP_HOST", "").strip(),
+        "port": port,
+        "user": os.environ.get("SMTP_USER", ""),
+        "password": os.environ.get("SMTP_PASS", ""),
+        "from_addr": os.environ.get("SMTP_FROM", "noreply@winter-almanac.local").strip()
+        or "noreply@winter-almanac.local",
+        "use_tls": use_tls,
+    }
 
 
 @dataclass(frozen=True)

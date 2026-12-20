@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Optional
 
 from app.domain.errors import (
     AlreadyAssignedError,
@@ -13,6 +14,7 @@ from app.domain.errors import (
     ShiftFullError,
     ShiftNotFoundError,
     ShiftOverlapError,
+    ValidationDomainError,
     VolunteerNotFoundError,
 )
 from app.domain.models import (
@@ -26,6 +28,8 @@ from app.domain.models import (
     Shift,
     Volunteer,
 )
+from app.m2_live.errors import CheckinLockedError
+from app.repositories.event_scope import get_active_event_id
 from app.repositories.port import StoragePort
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
@@ -56,8 +60,46 @@ def _matches_preferred_post(volunteer: Volunteer, shift: Shift) -> bool:
 class SchedulerService:
     """Deterministic MRV + 1-step swap + balanced top-up SchedulerServicePort."""
 
-    def __init__(self, repo: StoragePort) -> None:
+    def __init__(
+        self,
+        repo: StoragePort,
+        confirmation_store: Optional[Any] = None,
+        live_store: Optional[Any] = None,
+        email_service: Optional[Any] = None,
+    ) -> None:
         self._repo = repo
+        self._confirmation_store = confirmation_store
+        self._live_store = live_store
+        self._email_service = email_service
+
+    def _emit_invitation(self, shift: Shift, volunteer: Volunteer) -> None:
+        event_id = get_active_event_id()
+        title = f"Invited to shift {shift.id}"
+        message = (
+            f"You have been invited to shift {shift.id} "
+            f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time}). "
+            f"Please confirm or decline in My Schedule."
+        )
+        if self._live_store is not None:
+            with self._live_store.transaction():
+                self._live_store.insert_notification(
+                    recipient_role="volunteer",
+                    recipient_volunteer_id=volunteer.id,
+                    event_log_id=None,
+                    title=title,
+                    message=message,
+                    category="shift_invitation",
+                    shift_id=shift.id,
+                )
+        if self._email_service is not None and volunteer.pii and volunteer.pii.email:
+            self._email_service.queue_email(
+                event_id=event_id,
+                recipient_email=volunteer.pii.email,
+                recipient_name=volunteer.full_name,
+                category="shift_invitation",
+                subject=f"[Invitation] Shift {shift.id} — {shift.post_name}",
+                body=f"Hello {volunteer.full_name},\n\n{message}\n",
+            )
 
     def compute_coverage(self, shift: Shift, assigned_count: int) -> CoverageInfo:
         is_uncovered = assigned_count < shift.min_volunteers
@@ -196,6 +238,15 @@ class SchedulerService:
             checked_in_at=None,
         )
         self._repo.upsert_assignment(assignment)
+        if self._confirmation_store is not None:
+            self._confirmation_store.set_assignment_confirmation(
+                event_id=get_active_event_id(),
+                shift_id=shift.id,
+                volunteer_id=volunteer.id,
+                status="invited",
+                confirmed_at=None,
+            )
+        self._emit_invitation(shift, volunteer)
         coverage = self.compute_coverage(shift, len(shift_assignments) + 1)
         return AssignmentMutationResult(
             assignment=assignment,
@@ -203,7 +254,21 @@ class SchedulerService:
             shift_coverage=coverage,
         )
 
-    def unassign(self, shift_id: str, volunteer_id: str) -> CoverageInfo:
+    def unassign(
+        self,
+        shift_id: str,
+        volunteer_id: str,
+        reason: Optional[str] = None,
+    ) -> CoverageInfo:
+        clean_reason: Optional[str] = None
+        if reason is not None:
+            clean_reason = reason.strip()
+            if len(clean_reason) < 5:
+                raise ValidationDomainError(
+                    "Removal reason must be at least 5 characters long.",
+                    {"field": "reason", "min_length": 5},
+                )
+
         shift = self._repo.get_shift(shift_id)
         if shift is None:
             raise ShiftNotFoundError(
@@ -211,6 +276,25 @@ class SchedulerService:
                 {"shift_id": shift_id},
             )
 
+        existing = self._repo.get_assignment(shift.id, volunteer_id)
+        if existing is None:
+            raise AssignmentNotFoundError(
+                f"Volunteer '{volunteer_id}' is not assigned to shift '{shift.id}'.",
+                {"shift_id": shift.id, "volunteer_id": volunteer_id},
+            )
+
+        if existing.checkin_status in (CheckinStatus.PRESENT, CheckinStatus.LATE):
+            raise CheckinLockedError(
+                f"Cannot remove volunteer '{volunteer_id}' from shift '{shift.id}' "
+                f"after check-in status is '{existing.checkin_status.value}'.",
+                {
+                    "shift_id": shift.id,
+                    "volunteer_id": volunteer_id,
+                    "checkin_status": existing.checkin_status.value,
+                },
+            )
+
+        volunteer = self._repo.get_volunteer(volunteer_id)
         deleted = self._repo.delete_assignment(shift.id, volunteer_id)
         if not deleted:
             raise AssignmentNotFoundError(
@@ -219,7 +303,58 @@ class SchedulerService:
             )
 
         remaining = len(self._repo.list_assignments(shift_id=shift.id))
-        return self.compute_coverage(shift, remaining)
+        coverage = self.compute_coverage(shift, remaining)
+        vol_name = volunteer.full_name if volunteer is not None else volunteer_id
+        reason_suffix = f" Reason: {clean_reason}" if clean_reason else ""
+
+        if self._live_store is not None:
+            with self._live_store.transaction():
+                event_log_id = self._live_store.insert_event_log(
+                    event_type="shift_unassign",
+                    shift_id=shift.id,
+                    actor_role="organizer",
+                    actor_id="organizer",
+                    subject_volunteer_id=volunteer_id,
+                    related_volunteer_id=None,
+                    summary=(
+                        f"Organizer removed {vol_name} from shift {shift.id} "
+                        f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time})."
+                        f"{reason_suffix}"
+                    ),
+                    metadata={
+                        "volunteer_name": vol_name,
+                        "reason": clean_reason,
+                    },
+                )
+                self._live_store.insert_notification(
+                    recipient_role="volunteer",
+                    recipient_volunteer_id=volunteer_id,
+                    event_log_id=event_log_id,
+                    title=f"Removed from shift {shift.id}",
+                    message=(
+                        f"You were removed from shift {shift.id} "
+                        f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time})."
+                        f"{reason_suffix}"
+                    ),
+                    category="shift_removed",
+                    shift_id=shift.id,
+                )
+
+        if self._email_service is not None and volunteer is not None and volunteer.pii and volunteer.pii.email:
+            self._email_service.queue_email(
+                event_id=get_active_event_id(),
+                recipient_email=volunteer.pii.email,
+                recipient_name=vol_name,
+                category="shift_removed",
+                subject=f"[Removed] Shift {shift.id} — {shift.post_name}",
+                body=(
+                    f"Hello {vol_name},\n\n"
+                    f"You were removed from shift {shift.id} "
+                    f"({shift.post_name}, {shift.day.value} {shift.start_time}-{shift.end_time})."
+                    f"{reason_suffix}\n"
+                ),
+            )
+        return coverage
 
     def auto_assign(self, reset_existing: bool = True) -> AutoAssignSummary:
         shifts = sorted(self._repo.list_shifts(), key=lambda s: s.id)
@@ -444,7 +579,102 @@ class SchedulerService:
                     )
                 )
 
+        active_event_id = get_active_event_id()
+        prev_confirmations: dict[tuple[str, str], tuple[str, Optional[str]]] = (
+            self._confirmation_store.get_confirmations_map(active_event_id)
+            if self._confirmation_store is not None
+            else {}
+        )
+        vols_by_id = {v.id: v for v in volunteers}
+        now_iso = datetime.now(timezone.utc).isoformat()
+
         self._repo.replace_assignments(final_assignments)
+
+        new_invitations: list[tuple[Shift, Volunteer]] = []
+        if self._confirmation_store is not None:
+            with self._confirmation_store.transaction():
+                for assignment in final_assignments:
+                    key = (assignment.shift_id, assignment.volunteer_id)
+                    if key in existing_map:
+                        if assignment.checkin_status != CheckinStatus.PENDING:
+                            prev_at = prev_confirmations.get(key, ("confirmed", None))[1]
+                            confirmed_at = prev_at or (
+                                assignment.checked_in_at.isoformat()
+                                if assignment.checked_in_at is not None
+                                else now_iso
+                            )
+                            self._confirmation_store.update_assignment_confirmation_in_tx(
+                                event_id=active_event_id,
+                                shift_id=assignment.shift_id,
+                                volunteer_id=assignment.volunteer_id,
+                                status="confirmed",
+                                confirmed_at=confirmed_at,
+                            )
+                        elif key in prev_confirmations:
+                            prev_status, prev_at = prev_confirmations[key]
+                            self._confirmation_store.update_assignment_confirmation_in_tx(
+                                event_id=active_event_id,
+                                shift_id=assignment.shift_id,
+                                volunteer_id=assignment.volunteer_id,
+                                status=prev_status,
+                                confirmed_at=prev_at,
+                            )
+                    else:
+                        self._confirmation_store.update_assignment_confirmation_in_tx(
+                            event_id=active_event_id,
+                            shift_id=assignment.shift_id,
+                            volunteer_id=assignment.volunteer_id,
+                            status="invited",
+                            confirmed_at=None,
+                        )
+                        shift_obj = shifts_by_id.get(assignment.shift_id)
+                        vol_obj = vols_by_id.get(assignment.volunteer_id)
+                        if shift_obj is not None and vol_obj is not None:
+                            new_invitations.append((shift_obj, vol_obj))
+        else:
+            for assignment in final_assignments:
+                key = (assignment.shift_id, assignment.volunteer_id)
+                if key not in existing_map:
+                    shift_obj = shifts_by_id.get(assignment.shift_id)
+                    vol_obj = vols_by_id.get(assignment.volunteer_id)
+                    if shift_obj is not None and vol_obj is not None:
+                        new_invitations.append((shift_obj, vol_obj))
+
+        if new_invitations:
+            if self._live_store is not None:
+                with self._live_store.transaction():
+                    for shift_obj, vol_obj in new_invitations:
+                        self._live_store.insert_notification(
+                            recipient_role="volunteer",
+                            recipient_volunteer_id=vol_obj.id,
+                            event_log_id=None,
+                            title=f"Invited to shift {shift_obj.id}",
+                            message=(
+                                f"You have been invited to shift {shift_obj.id} "
+                                f"({shift_obj.post_name}, {shift_obj.day.value} "
+                                f"{shift_obj.start_time}-{shift_obj.end_time}). "
+                                f"Please confirm or decline in My Schedule."
+                            ),
+                            category="shift_invitation",
+                            shift_id=shift_obj.id,
+                        )
+            if self._email_service is not None:
+                for shift_obj, vol_obj in new_invitations:
+                    if vol_obj.pii and vol_obj.pii.email:
+                        self._email_service.queue_email(
+                            event_id=active_event_id,
+                            recipient_email=vol_obj.pii.email,
+                            recipient_name=vol_obj.full_name,
+                            category="shift_invitation",
+                            subject=f"[Invitation] Shift {shift_obj.id} — {shift_obj.post_name}",
+                            body=(
+                                f"Hello {vol_obj.full_name},\n\n"
+                                f"You have been invited to shift {shift_obj.id} "
+                                f"({shift_obj.post_name}, {shift_obj.day.value} "
+                                f"{shift_obj.start_time}-{shift_obj.end_time}). "
+                                f"Please confirm or decline in My Schedule.\n"
+                            ),
+                        )
 
         uncovered_ids = sorted(
             s.id

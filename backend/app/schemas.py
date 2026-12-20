@@ -13,6 +13,7 @@ from app.domain.models import CheckinStatus
 class LoginRequest(BaseModel):
     username: str
     password: str
+    volunteer_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class AutoAssignRequest(BaseModel):
