@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calendar,
-  CheckCircle2,
-  Clock,
   Download,
   Printer,
   RefreshCw,
   Search,
-  Users,
+  ShieldCheck,
 } from "lucide-react";
 import { getPublicSchedule } from "../../shared/api/endpoints";
 import type {
@@ -19,26 +17,27 @@ import type {
   ShiftWithAssignments,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
-import { Card, type CardAccent } from "../../shared/ui/Card";
+import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner } from "../../shared/ui/ErrorBanner";
-import { Input, Select } from "../../shared/ui/Input";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
+import { Input, SelectField } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
-import { Mascot } from "../../shared/ui/Mascot";
-import { MetricCard } from "../../shared/ui/MetricCard";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
+import { WinterGarlandHero } from "../../shared/ui/WinterGarlandHero";
 import { downloadCsv } from "../../shared/utils/exportCsv";
 import { formatHours, formatRelativeTime } from "../../shared/utils/format";
 
 function checkinDotTone(status: CheckinStatus): string {
   switch (status) {
     case "present":
-      return "bg-[var(--success)]";
+      return "bg-[var(--success-solid)]";
     case "late":
-      return "bg-[var(--warning)]";
+      return "bg-[var(--warning-solid)]";
     case "absent":
-      return "bg-[var(--danger)]";
+      return "bg-[var(--danger-solid)]";
     case "pending":
       return "bg-[var(--border-strong)]";
   }
@@ -47,22 +46,11 @@ function checkinDotTone(status: CheckinStatus): string {
 function coverageBarTone(status: CoverageStatus): string {
   switch (status) {
     case "full":
-      return "bg-[var(--info)]";
+      return "bg-[var(--info-solid)]";
     case "covered":
-      return "bg-[var(--success)]";
+      return "bg-[var(--accent)]";
     case "uncovered":
-      return "bg-[var(--danger)]";
-  }
-}
-
-function coverageAccent(status: CoverageStatus): CardAccent {
-  switch (status) {
-    case "full":
-      return "info";
-    case "covered":
-      return "success";
-    case "uncovered":
-      return "danger";
+      return "bg-[var(--danger-solid)]";
   }
 }
 
@@ -249,292 +237,140 @@ export function PublicSchedulePage() {
   );
 
   return (
-    <div className="animate-ui-in space-y-6">
-      {/* Showcase Header Band */}
-      <Card padding="lg" className="space-y-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
-            <Mascot
-              pose={
-                summary &&
-                summary.total_shifts > 0 &&
-                summary.uncovered_shifts === 0
-                  ? "success"
-                  : "welcome"
-              }
-              size="md"
-              interactive
-              tipAlign="left"
-              tips={[
-                summary
-                  ? `${summary.covered_shifts} of ${summary.total_shifts} shifts covered right now!`
-                  : "Live volunteer schedule is active!",
-                summary
-                  ? `${formatHours(summary.total_worked_hours)} logged across ${summary.unique_assigned_volunteers} volunteers.`
-                  : "Every volunteer shift counts!",
-                "Use Export CSV or Print to share the schedule (zero PII).",
-                "Sign in as Volunteer to get your personal QR Pass.",
-              ]}
-            />
-            <div className="min-w-0 space-y-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-                <span
-                  className="h-2 w-2 rounded-full bg-[var(--success)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Live Operations Board
-                  {data?.generated_at
-                    ? ` · Updated ${formatRelativeTime(data.generated_at)}`
-                    : ""}
-                </span>
-              </div>
-              <h1 className="text-2xl font-bold tracking-tight text-[var(--text)] sm:text-3xl">
-                Public Schedule
-              </h1>
-              <p className="max-w-2xl text-sm text-[var(--text-muted)] sm:text-base">
-                Real-time shift coverage, assigned volunteer roster, and logged
-                event hours across all posts.
-              </p>
-            </div>
+    <div className="animate-ui-in pb-12">
+      <WinterGarlandHero compact fullBleed>
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl space-y-2">
+            <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--hero-fg)]">
+              Public Schedule
+            </h1>
+            <p className="text-sm leading-relaxed text-[var(--hero-muted)] sm:text-base">
+              Real-time shift coverage, assigned volunteer roster, and logged event hours across all posts.
+              {data?.generated_at ? ` Updated ${formatRelativeTime(data.generated_at)}.` : ""}
+            </p>
           </div>
 
           <div className="no-print flex flex-wrap items-center gap-2">
             <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
+              variant="hero-outline"
+              size="md"
+              leftIcon={<Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               disabled={filteredShifts.length === 0}
               onClick={handleExportCsv}
             >
               Export CSV
             </Button>
             <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Printer className="h-4 w-4" aria-hidden="true" />}
+              variant="lantern"
+              size="md"
+              leftIcon={<Printer className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => window.print()}
             >
               Print
             </Button>
             <Button
-              variant="secondary"
-              size="sm"
+              variant="hero-outline"
+              size="md"
               loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
               onClick={() => void load(true)}
             >
               Refresh
             </Button>
           </div>
         </div>
+      </WinterGarlandHero>
 
-        {/* Summary KPI Strip */}
+      <PageContainer className="mt-6 space-y-6">
         {summary && (
-          <section
-            aria-label="Event schedule summary"
-            className="grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-5 lg:grid-cols-4"
-          >
-            <MetricCard
-              label="Total worked hours"
-              value={formatHours(summary.total_worked_hours)}
-              tone="success"
-              icon={<Clock className="h-4 w-4" />}
-              footer={
-                <div className="space-y-1">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--success)] transition-all"
-                      style={{ width: `${hoursPct}%` }}
-                    />
-                  </div>
-                  <p className="text-[11px] font-medium tabular-nums text-[var(--text-subtle)]">
-                    {hoursPct}% of planned hours
-                  </p>
-                </div>
-              }
-            />
-            <MetricCard
-              label="Total planned hours"
-              value={formatHours(summary.total_planned_hours)}
-              hint="Across scheduled shifts"
-              icon={<Calendar className="h-4 w-4" />}
-            />
-            <MetricCard
-              label="Covered / Total shifts"
-              value={`${summary.covered_shifts}/${summary.total_shifts}`}
-              hint={
-                summary.uncovered_shifts > 0
-                  ? `${summary.uncovered_shifts} still uncovered`
-                  : "All shifts covered"
-              }
-              tone={summary.uncovered_shifts > 0 ? "warning" : "success"}
-              icon={<CheckCircle2 className="h-4 w-4" />}
-            />
-            <MetricCard
-              label="Assigned volunteers"
-              value={summary.unique_assigned_volunteers}
-              hint="Unique people scheduled"
-              tone="info"
-              icon={<Users className="h-4 w-4" />}
-            />
-          </section>
+          <dl className="almanac-ledger" aria-label="Event schedule summary">
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Shifts covered</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--text)]">
+                {summary.covered_shifts} / {summary.total_shifts}
+              </dd>
+              {summary.uncovered_shifts > 0 && (
+                <p className="mt-0.5 text-xs font-medium text-[var(--warning-fg)]">
+                  {summary.uncovered_shifts} uncovered
+                </p>
+              )}
+            </div>
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Assigned volunteers</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--text)]">
+                {summary.unique_assigned_volunteers}
+              </dd>
+            </div>
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Hours worked</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--accent)]">
+                {formatHours(summary.total_worked_hours)}
+              </dd>
+              <p className="mt-0.5 text-xs tabular-nums text-[var(--text-muted)]">
+                {hoursPct}% of planned
+              </p>
+            </div>
+            <div className="px-4 py-3.5">
+              <dt className="text-xs font-medium text-[var(--text-muted)]">Total planned</dt>
+              <dd className="mt-1 font-display text-2xl font-semibold tabular-nums text-[var(--text)]">
+                {formatHours(summary.total_planned_hours)}
+              </dd>
+            </div>
+          </dl>
         )}
-      </Card>
 
-      <ErrorBanner
-        error={error}
-        onDismiss={() => setError(null)}
-        onRetry={() => void load()}
-      />
+        <ErrorBanner
+          error={error}
+          onDismiss={() => setError(null)}
+          onRetry={() => void load()}
+        />
 
-      {liveUnderstaffedCount > 0 && (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 text-sm text-[var(--text)]"
-        >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
-            aria-hidden="true"
-          />
-          <p>
-            <strong>
-              {liveUnderstaffedCount} shift
-              {liveUnderstaffedCount === 1 ? "" : "s"} currently understaffed live
-            </strong>{" "}
-            due to reported absences. Active counts are shown on each shift card below.
-          </p>
-        </div>
-      )}
+        {liveUnderstaffedCount > 0 && (
+          <InlineAlert
+            tone="danger"
+            title={`${liveUnderstaffedCount} shift${liveUnderstaffedCount === 1 ? "" : "s"} currently understaffed live`}
+          >
+            Reported absences dropped active coverage below minimum. Live counts are shown on each shift card below.
+          </InlineAlert>
+        )}
 
-      {/* Filter Bar (hidden in print) */}
-      <Card padding="sm" className="no-print space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedDay("")}
-              className={`min-h-[44px] rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
-                selectedDay === ""
-                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                  : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
-              }`}
-            >
-              All days
-            </button>
-            {days.map((d) => (
+        {/* Filter Bar (hidden in print) */}
+        <div className="no-print space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by day">
               <button
-                key={d.code}
                 type="button"
-                onClick={() => setSelectedDay(d.code)}
-                className={`min-h-[44px] rounded-[var(--radius-md)] border px-3.5 text-sm font-semibold transition-colors ${
-                  selectedDay === d.code
+                aria-pressed={selectedDay === ""}
+                onClick={() => setSelectedDay("")}
+                className={`min-h-[44px] rounded-full border px-4 text-sm font-semibold transition-colors ${
+                  selectedDay === ""
                     ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                    : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
                 }`}
               >
-                {d.label}
+                All days
               </button>
-            ))}
-          </div>
-
-          {hasFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSelectedDay("");
-                setSelectedPost("");
-                setSelectedCoverage("");
-                setSearch("");
-              }}
-            >
-              Clear filters
-            </Button>
-          )}
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-12">
-          <div className="sm:col-span-6">
-            <Input
-              id="public-schedule-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search post, shift ID, or volunteer name..."
-              aria-label="Search public schedule"
-              leftIcon={<Search className="h-4 w-4" />}
-            />
-          </div>
-          <div className="sm:col-span-3">
-            <Select
-              id="public-schedule-post"
-              aria-label="Filter by post"
-              value={selectedPost}
-              onChange={(e) => setSelectedPost(e.target.value)}
-            >
-              <option value="">All posts</option>
-              {posts.map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.name}
-                </option>
+              {days.map((d) => (
+                <button
+                  key={d.code}
+                  type="button"
+                  aria-pressed={selectedDay === d.code}
+                  onClick={() => setSelectedDay(d.code)}
+                  className={`min-h-[44px] rounded-full border px-4 text-sm font-semibold transition-colors ${
+                    selectedDay === d.code
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                      : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
+                  }`}
+                >
+                  {d.label}
+                </button>
               ))}
-            </Select>
-          </div>
-          <div className="sm:col-span-3">
-            <Select
-              id="public-schedule-status"
-              aria-label="Filter by coverage status"
-              value={selectedCoverage}
-              onChange={(e) =>
-                setSelectedCoverage(e.target.value as CoverageStatus | "")
-              }
-            >
-              <option value="">All statuses</option>
-              <option value="uncovered">Uncovered</option>
-              <option value="covered">Covered</option>
-              <option value="full">Full</option>
-            </Select>
-          </div>
-        </div>
-      </Card>
+            </div>
 
-      {/* Subtle Attendance Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--text-muted)]">
-        <span className="font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
-          Showing {filteredShifts.length} shift
-          {filteredShifts.length === 1 ? "" : "s"}
-        </span>
-        <div className="flex flex-wrap items-center gap-3">
-          {(
-            [
-              ["present", "Present"],
-              ["late", "Late"],
-              ["absent", "Absent"],
-              ["pending", "Pending"],
-            ] as Array<[CheckinStatus, string]>
-          ).map(([status, label]) => (
-            <span key={status} className="inline-flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${checkinDotTone(status)}`}
-                aria-hidden="true"
-              />
-              <span>{label}</span>
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {/* Shifts Timeline Grouped by Day */}
-      {groupedShifts.length === 0 ? (
-        <EmptyState
-          icon={<Calendar className="h-5 w-5" />}
-          title="No shifts match your filters"
-          description="Try resetting search or choosing all days and posts."
-          action={
-            hasFilters ? (
+            {hasFilters && (
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setSelectedDay("");
                   setSelectedPost("");
@@ -542,142 +378,247 @@ export function PublicSchedulePage() {
                   setSearch("");
                 }}
               >
-                Reset filters
+                Clear filters
               </Button>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="space-y-6">
-          {groupedShifts.map((group) => (
-            <section key={group.day} className="space-y-3">
-              <div className="flex items-center gap-3">
-                <h2 className="shrink-0 text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
-                  {group.dayLabel} · {group.shifts.length} shift
-                  {group.shifts.length === 1 ? "" : "s"}
-                </h2>
-                <div
-                  className="h-px flex-1 bg-[var(--border)]"
-                  aria-hidden="true"
+            )}
+          </div>
+
+          <Card padding="sm" variant="operate">
+            <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
+              <div className="sm:col-span-6">
+                <Input
+                  id="public-schedule-search"
+                  type="search"
+                  label="Search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Post, shift ID, or volunteer name..."
+                  aria-label="Search public schedule"
+                  leftIcon={<Search className="h-4 w-4" strokeWidth={1.75} />}
                 />
               </div>
-
-              <div className="space-y-3">
-                {group.shifts.map((shift) => (
-                  <Card
-                    key={shift.id}
-                    padding="md"
-                    accent={coverageAccent(shift.coverage_status)}
-                    className="print-break-avoid"
-                  >
-                    <div className="flex flex-col gap-4 sm:flex-row">
-                      {/* Time Dispatch Column */}
-                      <div className="flex shrink-0 items-center justify-between gap-2 sm:w-36 sm:flex-col sm:items-start sm:justify-start sm:border-r sm:border-[var(--border)] sm:pr-4">
-                        <div className="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-1">
-                          <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text)]">
-                            {shift.start_time}–{shift.end_time}
-                          </span>
-                          <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--text-muted)]">
-                            {shift.id} · {formatHours(shift.duration_hours)}
-                          </span>
-                        </div>
-                        <div className="sm:hidden">
-                          <StatusBadge status={shift.coverage_status} />
-                        </div>
-                      </div>
-
-                      {/* Shift Content Column */}
-                      <div className="min-w-0 flex-1 space-y-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-base font-bold text-[var(--text)]">
-                              {shift.post_name}
-                            </h3>
-                            <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--text-muted)]">
-                              Coverage: {shift.assigned_count} /{" "}
-                              {shift.min_volunteers}–{shift.max_volunteers}{" "}
-                              volunteers ({shift.coverage_percent}%)
-                              {(shift.absent_count ?? 0) > 0 && (
-                                <>
-                                  {" "}
-                                  · Active:{" "}
-                                  <strong
-                                    className={
-                                      shift.is_understaffed_live
-                                        ? "text-[var(--danger)]"
-                                        : "text-[var(--text)]"
-                                    }
-                                  >
-                                    {shift.active_count ??
-                                      Math.max(
-                                        0,
-                                        shift.assigned_count -
-                                          (shift.absent_count ?? 0)
-                                      )}
-                                  </strong>
-                                  {" "}({shift.absent_count} absent)
-                                </>
-                              )}
-                            </p>
-                          </div>
-                          <div className="hidden items-center gap-1.5 sm:flex">
-                            {Boolean(shift.is_understaffed_live) &&
-                              (shift.absent_count ?? 0) > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--danger)]">
-                                  <AlertTriangle
-                                    className="h-3 w-3"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Understaffed live</span>
-                                </span>
-                              )}
-                            <StatusBadge status={shift.coverage_status} />
-                          </div>
-                        </div>
-
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-                          <div
-                            className={`h-full rounded-full transition-all ${coverageBarTone(
-                              shift.coverage_status
-                            )}`}
-                            style={{
-                              width: `${Math.min(100, shift.coverage_percent)}%`,
-                            }}
-                          />
-                        </div>
-
-                        {shift.assignments.length === 0 ? (
-                          <p className="text-xs text-[var(--text-subtle)]">
-                            No volunteers assigned yet.
-                          </p>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {shift.assignments.map((a) => (
-                              <span
-                                key={a.volunteer_id}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
-                                title={`Check-in status: ${a.checkin_status}`}
-                              >
-                                <span
-                                  className={`h-2 w-2 rounded-full ${checkinDotTone(
-                                    a.checkin_status
-                                  )}`}
-                                  aria-hidden="true"
-                                />
-                                <span>{a.volunteer_name}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </Card>
-                ))}
+              <div className="sm:col-span-3">
+                <SelectField
+                  id="public-schedule-post"
+                  label="Post"
+                  value={selectedPost}
+                  onChange={(e) => setSelectedPost(e.target.value)}
+                >
+                  <option value="">All posts</option>
+                  {posts.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.name}
+                    </option>
+                  ))}
+                </SelectField>
               </div>
-            </section>
-          ))}
+              <div className="sm:col-span-3">
+                <SelectField
+                  id="public-schedule-status"
+                  label="Coverage"
+                  value={selectedCoverage}
+                  onChange={(e) =>
+                    setSelectedCoverage(e.target.value as CoverageStatus | "")
+                  }
+                >
+                  <option value="">All statuses</option>
+                  <option value="uncovered">Uncovered</option>
+                  <option value="covered">Covered</option>
+                  <option value="full">Full</option>
+                </SelectField>
+              </div>
+            </div>
+          </Card>
         </div>
-      )}
+
+        {/* Attendance Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-[var(--text-muted)]">
+          <span className="font-semibold tabular-nums text-[var(--text-secondary)]">
+            Showing {filteredShifts.length} shift{filteredShifts.length === 1 ? "" : "s"}
+          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            {(
+              [
+                ["present", "Present"],
+                ["late", "Late"],
+                ["absent", "Absent"],
+                ["pending", "Pending"],
+              ] as Array<[CheckinStatus, string]>
+            ).map(([status, label]) => (
+              <span key={status} className="inline-flex items-center gap-1.5">
+                <span
+                  className={`h-2 w-2 rounded-full ${checkinDotTone(status)}`}
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Shifts Timeline Grouped by Day */}
+        {groupedShifts.length === 0 ? (
+          <EmptyState
+            icon={<Calendar className="h-5 w-5" strokeWidth={1.75} />}
+            title="No shifts match your filters"
+            description="Try resetting search or choosing all days and posts."
+            action={
+              hasFilters ? (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setSelectedDay("");
+                    setSelectedPost("");
+                    setSelectedCoverage("");
+                    setSearch("");
+                  }}
+                >
+                  Reset filters
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="space-y-6">
+            {groupedShifts.map((group) => (
+              <section key={group.day} className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <h2 className="shrink-0 font-display text-lg font-semibold text-[var(--text)]">
+                    {group.dayLabel}
+                  </h2>
+                  <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                    {group.shifts.length}
+                  </span>
+                  <div className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
+                </div>
+
+                <div className="space-y-3">
+                  {group.shifts.map((shift) => {
+                    const liveUnderstaffed =
+                      Boolean(shift.is_understaffed_live) &&
+                      (shift.absent_count ?? 0) > 0;
+                    return (
+                      <Card
+                        key={shift.id}
+                        padding="md"
+                        variant="operate"
+                        className="print-break-avoid"
+                      >
+                        <div className="flex flex-col gap-4 sm:flex-row">
+                          {/* Time Dispatch Column */}
+                          <div className="flex shrink-0 items-center justify-between gap-2 sm:w-36 sm:flex-col sm:items-start sm:justify-start sm:border-r sm:border-[var(--border)] sm:pr-4">
+                            <div className="flex items-center gap-2 sm:flex-col sm:items-start sm:gap-1">
+                              <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text)]">
+                                {shift.start_time}–{shift.end_time}
+                              </span>
+                              <span className="rounded bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs font-medium text-[var(--text-secondary)]">
+                                {shift.id} · {formatHours(shift.duration_hours)}
+                              </span>
+                            </div>
+                            <div className="sm:hidden">
+                              <StatusBadge status={shift.coverage_status} />
+                            </div>
+                          </div>
+
+                          {/* Shift Content Column */}
+                          <div className="min-w-0 flex-1 space-y-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <h3 className="text-base font-bold text-[var(--text)]">
+                                  {shift.post_name}
+                                </h3>
+                                <p className="mt-0.5 text-xs font-medium tabular-nums text-[var(--text-muted)]">
+                                  Coverage: {shift.assigned_count} / {shift.min_volunteers}–{shift.max_volunteers} volunteers ({shift.coverage_percent}%)
+                                  {(shift.absent_count ?? 0) > 0 && (
+                                    <>
+                                      {" "}· Active:{" "}
+                                      <strong
+                                        className={
+                                          shift.is_understaffed_live
+                                            ? "text-[var(--danger-fg)]"
+                                            : "text-[var(--text)]"
+                                        }
+                                      >
+                                        {shift.active_count ??
+                                          Math.max(
+                                            0,
+                                            shift.assigned_count - (shift.absent_count ?? 0)
+                                          )}
+                                      </strong>{" "}
+                                      ({shift.absent_count} absent)
+                                    </>
+                                  )}
+                                </p>
+                              </div>
+                              <div className="hidden items-center gap-1.5 sm:flex">
+                                {liveUnderstaffed && (
+                                  <StatusBadge
+                                    tone="danger"
+                                    icon={<AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />}
+                                  >
+                                    Understaffed live
+                                  </StatusBadge>
+                                )}
+                                <StatusBadge status={shift.coverage_status} />
+                              </div>
+                            </div>
+
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  liveUnderstaffed
+                                    ? "bg-[var(--danger-solid)]"
+                                    : coverageBarTone(shift.coverage_status)
+                                }`}
+                                style={{
+                                  width: `${Math.min(100, shift.coverage_percent)}%`,
+                                }}
+                              />
+                            </div>
+
+                            {shift.assignments.length === 0 ? (
+                              <p className="text-xs text-[var(--text-muted)]">
+                                No volunteers assigned yet.
+                              </p>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {shift.assignments.map((a) => (
+                                  <span
+                                    key={a.volunteer_id}
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text)]"
+                                    title={`Check-in status: ${a.checkin_status}`}
+                                  >
+                                    <span
+                                      className={`h-2 w-2 rounded-full ${checkinDotTone(a.checkin_status)}`}
+                                      aria-hidden="true"
+                                    />
+                                    <span>{a.volunteer_name}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+
+        <p className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <ShieldCheck
+            className="h-4 w-4 shrink-0 text-[var(--accent)]"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          <span>
+            Privacy guarantee: email, phone, and age fields are physically omitted from public schedule responses.
+          </span>
+        </p>
+      </PageContainer>
     </div>
   );
 }

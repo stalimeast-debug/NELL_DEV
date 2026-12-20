@@ -17,7 +17,9 @@ import { Card } from "../../shared/ui/Card";
 import { ErrorBanner } from "../../shared/ui/ErrorBanner";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { MetricCard } from "../../shared/ui/MetricCard";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { formatHours } from "../../shared/utils/format";
 
 const TIER_LABELS: Record<ExperienceTier, string> = {
@@ -58,7 +60,7 @@ export function CertificatePage() {
   if (loading) return <LoadingState label="Generating hours certificate..." />;
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Verified Hours Certificate"
         subtitle="Printable summary of your verified volunteer participation."
@@ -90,32 +92,32 @@ export function CertificatePage() {
       />
 
       {cert && (
-        <Card padding="lg" className="print-break-avoid space-y-6">
-          <div className="border-b border-[var(--border)] pb-5 text-center">
+        <Card padding="lg" variant="ticket" className="print-break-avoid space-y-6">
+          <div className="text-center">
             <div
               className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
               aria-hidden="true"
             >
-              <Award className="h-6 w-6" />
+              <Award className="h-6 w-6" strokeWidth={1.75} />
             </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-[var(--text-subtle)]">
+            <p className="text-xs font-semibold text-[var(--text-muted)]">
               Certificate of Verified Volunteer Service
             </p>
-            <h2 className="mt-2 text-2xl font-bold tracking-tight text-[var(--text)] sm:text-3xl">
+            <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight text-[var(--text)] sm:text-4xl">
               {cert.volunteer_name}
             </h2>
             <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-xs">
-              <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-0.5 font-semibold text-[var(--accent)]">
-                {TIER_LABELS[cert.experience_tier]}
-              </span>
+              <StatusBadge tone="ok">{TIER_LABELS[cert.experience_tier]}</StatusBadge>
               <span className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-0.5 font-mono text-[var(--text-muted)]">
                 ID: {cert.certificate_id}
               </span>
-              <span className="text-[var(--text-subtle)]">
+              <span className="text-[var(--text-muted)]">
                 Issued {formatDate(cert.generated_at)}
               </span>
             </div>
           </div>
+
+          <div className="ticket-divider" aria-hidden="true" />
 
           <section
             aria-label="Certificate totals"
@@ -138,7 +140,7 @@ export function CertificatePage() {
           </section>
 
           <section className="space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)]">
               Event Breakdown ({cert.events.length})
             </h3>
             {cert.events.length === 0 ? (
@@ -185,8 +187,8 @@ export function CertificatePage() {
 
           {cert.opted_in_trainings.length > 0 && (
             <section className="space-y-2.5">
-              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
-                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                 <span>Opted-in Completed Trainings</span>
               </h3>
               <ul className="space-y-1.5">
@@ -198,7 +200,7 @@ export function CertificatePage() {
                     <span className="font-medium text-[var(--text)]">
                       {t.title}
                     </span>
-                    <span className="text-xs text-[var(--text-subtle)]">
+                    <span className="text-xs text-[var(--text-muted)]">
                       {formatDate(t.completed_at)}
                     </span>
                   </li>
@@ -207,8 +209,8 @@ export function CertificatePage() {
             </section>
           )}
 
-          <div className="flex items-center justify-center gap-1.5 border-t border-[var(--border)] pt-4 text-center text-xs text-[var(--text-subtle)]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <div className="flex items-center justify-center gap-1.5 border-t border-[var(--border)] pt-4 text-center text-xs text-[var(--text-muted)]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span>
               Contains zero third-party personal data. Use Print / Save PDF to
               export this certificate.
@@ -216,6 +218,6 @@ export function CertificatePage() {
           </div>
         </Card>
       )}
-    </div>
+    </PageContainer>
   );
 }
