@@ -24,6 +24,7 @@ import type {
   ComplaintTargetsResponse,
   ComplaintUpdateRequest,
   CsvImportMode,
+  DailyPuzzleResponse,
   DayCode,
   DeleteShiftResponse,
   DeleteVolunteerResponse,
@@ -36,6 +37,7 @@ import type {
   EventDetail,
   EventEnrollResponse,
   EventLogResponse,
+  EventMapResponse,
   EventResetRequest,
   EventResetResponse,
   EventsListResponse,
@@ -52,8 +54,12 @@ import type {
   NotificationsResponse,
   OpenShiftsResponse,
   PlatformAccount,
+  PostLocationUpdateRequest,
+  PostLocationUpdateResponse,
   PromoteAccountResponse,
   PublicScheduleResponse,
+  PuzzleCompleteRequest,
+  PuzzleCompleteResponse,
   ReadAllNotificationsResponse,
   Role,
   ShiftConfirmRequest,
@@ -68,9 +74,16 @@ import type {
   ShiftUpdateRequest,
   ShiftUpdateResponse,
   ShiftWithAssignments,
+  StaffProfile,
+  StaffProfileUpdateRequest,
   StatsOverviewResponse,
   SwapCandidatesResponse,
   SwapRequest,
+  SwapRequestAcceptResponse,
+  SwapRequestCancelResponse,
+  SwapRequestCreateRequest,
+  SwapRequestCreateResponse,
+  SwapRequestsListResponse,
   SwapResponse,
   TrainingCompleteRequest,
   TrainingCompleteResponse,
@@ -824,6 +837,100 @@ export function confirmVolunteerShift(
 ): Promise<ShiftConfirmResponse> {
   return apiRequest<ShiftConfirmResponse>(
     `/volunteer/shifts/${encodeURIComponent(shiftId)}/confirm`,
+    {
+      method: "POST",
+      json: payload,
+    }
+  );
+}
+
+// --- V3 Wave 3: Venue & Post Maps and Staff Profiles ---
+
+export function getEventMap(eventId: string): Promise<EventMapResponse> {
+  return apiRequest<EventMapResponse>(
+    `/events/${encodeURIComponent(eventId)}/map`
+  );
+}
+
+export function updatePostLocation(
+  eventId: string,
+  postKey: string,
+  payload: PostLocationUpdateRequest
+): Promise<PostLocationUpdateResponse> {
+  return apiRequest<PostLocationUpdateResponse>(
+    `/events/${encodeURIComponent(eventId)}/posts/${encodeURIComponent(postKey)}/location`,
+    {
+      method: "PUT",
+      json: payload,
+    }
+  );
+}
+
+export function getStaffProfile(accountId: string): Promise<StaffProfile> {
+  return apiRequest<StaffProfile>(
+    `/staff/${encodeURIComponent(accountId)}/profile`
+  );
+}
+
+export function updateMyStaffProfile(
+  payload: StaffProfileUpdateRequest
+): Promise<StaffProfile> {
+  return apiRequest<StaffProfile>("/staff/me/profile", {
+    method: "PATCH",
+    json: payload,
+  });
+}
+
+// --- V3 Wave 3: P2P Swap Board & Daily Route Puzzle ---
+
+export function listSwapRequests(params?: {
+  event_id?: string;
+}): Promise<SwapRequestsListResponse> {
+  return apiRequest<SwapRequestsListResponse>("/volunteer/swap-requests", {
+    query: params ? { ...params } : undefined,
+  });
+}
+
+export function createSwapRequest(
+  shiftId: string,
+  payload?: SwapRequestCreateRequest
+): Promise<SwapRequestCreateResponse> {
+  return apiRequest<SwapRequestCreateResponse>(
+    `/volunteer/shifts/${encodeURIComponent(shiftId)}/swap-request`,
+    {
+      method: "POST",
+      json: payload ?? {},
+    }
+  );
+}
+
+export function cancelSwapRequest(
+  requestId: number
+): Promise<SwapRequestCancelResponse> {
+  return apiRequest<SwapRequestCancelResponse>(
+    `/volunteer/swap-requests/${encodeURIComponent(String(requestId))}`,
+    { method: "DELETE" }
+  );
+}
+
+export function acceptSwapRequest(
+  requestId: number
+): Promise<SwapRequestAcceptResponse> {
+  return apiRequest<SwapRequestAcceptResponse>(
+    `/volunteer/swap-requests/${encodeURIComponent(String(requestId))}/accept`,
+    { method: "POST" }
+  );
+}
+
+export function getDailyPuzzle(): Promise<DailyPuzzleResponse> {
+  return apiRequest<DailyPuzzleResponse>("/community/daily-puzzle");
+}
+
+export function completeDailyPuzzle(
+  payload: PuzzleCompleteRequest
+): Promise<PuzzleCompleteResponse> {
+  return apiRequest<PuzzleCompleteResponse>(
+    "/community/daily-puzzle/complete",
     {
       method: "POST",
       json: payload,
