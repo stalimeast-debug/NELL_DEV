@@ -59,6 +59,9 @@ from app.v3_maps_profiles.store import V3MapsProfilesStore
 # V3 W3 Community
 from app.v3_community.service import V3CommunityService
 from app.v3_community.store import V3CommunityStore
+# V4 Email Outbox & SMTP
+from app.v4_email.service import EmailService
+from app.v4_email.store import V4EmailStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -74,9 +77,15 @@ _repo: SQLiteRepository = SQLiteRepository(
     db_path=_resolve_db_path(),
     seed_fixtures_if_empty=_demo_mode,
 )
+# V4 Email Outbox & SMTP (store/service initialized before services with email hooks)
+_v4_email_store = V4EmailStore(_repo)
+_v4_email_service = EmailService(_v4_email_store)
 # V3 Accounts
 _v3_accounts_store = V3AccountsStore(_repo, seed_demo_accounts=_demo_mode)
-_v3_accounts_service = V3AccountsService(_v3_accounts_store)
+_v3_accounts_service = V3AccountsService(
+    _v3_accounts_store,
+    email_service=_v4_email_service,
+)
 _security = SecurityService(
     _repo,
     account_lookup=_v3_accounts_store,
@@ -92,6 +101,7 @@ _scheduler = SchedulerService(
     _repo,
     confirmation_store=_v3_trainings_store,
     live_store=_m2_live_store,
+    email_service=_v4_email_service,
 )
 _checkin = CheckinService(_repo)
 _import_service = ImportService(
@@ -133,12 +143,16 @@ _m2_live_service = M2LiveService(
 _v3_events_service = V3EventsService(_v3_events_store)
 # V3 W2 Governance
 _v3_governance_store = V3GovernanceStore(_repo)
-_v3_governance_service = V3GovernanceService(_v3_governance_store)
+_v3_governance_service = V3GovernanceService(
+    _v3_governance_store,
+    email_service=_v4_email_service,
+)
 # V3 W2 Trainings & Reminders
 _v3_trainings_service = V3TrainingsService(
     _v3_trainings_store,
     _m2_live_store,
     events_store=_v3_events_store,
+    email_service=_v4_email_service,
 )
 # V3 W3 Maps & Profiles
 _v3_maps_profiles_store = V3MapsProfilesStore(_repo)
@@ -227,6 +241,11 @@ def get_v3_maps_profiles_service() -> V3MapsProfilesService:
 # V3 W3 Community
 def get_v3_community_service() -> V3CommunityService:
     return _v3_community_service
+
+
+# V4 Email Outbox & SMTP
+def get_v4_email_service() -> EmailService:
+    return _v4_email_service
 
 
 def get_system_mode_info() -> dict[str, Any]:
