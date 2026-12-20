@@ -20,13 +20,19 @@ import {
 } from "../../shared/api/endpoints";
 import { homePathForRole, useAuth } from "../../shared/auth/AuthContext";
 import type { DemoVolunteerOption, Role } from "../../shared/types/api";
-import { Button } from "../../shared/ui/Button";
-import { Card } from "../../shared/ui/Card";
-import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
-import { Input, Select } from "../../shared/ui/Input";
-import { LoadingState } from "../../shared/ui/LoadingState";
-import { Mascot } from "../../shared/ui/Mascot";
-import { useToast } from "../../shared/ui/ToastProvider";
+import {
+  Button,
+  Card,
+  ErrorBanner,
+  extractErrorMessage,
+  Input,
+  LoadingState,
+  Mascot,
+  PageContainer,
+  Select,
+  StatusBadge,
+  useToast,
+} from "../../shared/ui";
 import { WalkInApplyModal } from "./WalkInApplyModal";
 
 interface LocationState {
@@ -41,6 +47,7 @@ const DEMO_ROLES = [
     password: "admin123",
     title: "Admin",
     badge: "Governance",
+    tone: "ok" as const,
     description: "Platform accounts, event approvals, staff curation",
     icon: ShieldCheck,
   },
@@ -48,7 +55,8 @@ const DEMO_ROLES = [
     username: "organizer",
     password: "organizer123",
     title: "Organizer",
-    badge: "Full access + PII",
+    badge: "Scoped PII",
+    tone: "warn" as const,
     description: "CSV import, volunteer directory, shift assignment, check-in",
     icon: Shield,
   },
@@ -56,7 +64,8 @@ const DEMO_ROLES = [
     username: "coordinator",
     password: "coordinator123",
     title: "Coordinator",
-    badge: "No PII",
+    badge: "Zero PII",
+    tone: "ok" as const,
     description: "Mobile shift roster, instant 1-tap attendance & QR scan",
     icon: Smartphone,
   },
@@ -65,6 +74,7 @@ const DEMO_ROLES = [
     password: "volunteer123",
     title: "Volunteer",
     badge: "Personal pass",
+    tone: "info" as const,
     description: "My shifts, worked hours, and personal QR check-in pass",
     icon: User,
   },
@@ -77,6 +87,7 @@ export function LoginPage() {
   const location = useLocation();
   const state = location.state as LocationState | null;
 
+  // Initialized false so clean mode never flashes demo controls before /system/mode resolves.
   const [demoEnabled, setDemoEnabled] = useState(false);
   const [modeResolved, setModeResolved] = useState(false);
 
@@ -123,7 +134,7 @@ export function LoginPage() {
         }
       } catch {
         if (active) {
-          setDemoEnabled(true);
+          setDemoEnabled(false);
         }
       } finally {
         if (active) {
@@ -149,7 +160,11 @@ export function LoginPage() {
   }, [authLoading, user, modeResolved, demoEnabled, loadDemoVolunteers]);
 
   if (authLoading) {
-    return <LoadingState label="Checking your session..." variant="inline" />;
+    return (
+      <PageContainer className="py-8">
+        <LoadingState label="Checking your session..." variant="inline" />
+      </PageContainer>
+    );
   }
 
   if (user) {
@@ -186,7 +201,9 @@ export function LoginPage() {
     event.preventDefault();
     const cleaned = contactIdentifier.trim();
     if (!cleaned) {
-      setError("Please enter the email address or phone number on your profile.");
+      setError(
+        "Please enter the email address or phone number on your profile."
+      );
       return;
     }
     setError(null);
@@ -197,7 +214,6 @@ export function LoginPage() {
       toast.success(`Signed in as ${res.user.display_name}.`);
       navigateAfterLogin(res.user.role);
     } catch (err) {
-      // Display uniform error from server without disclosing account existence.
       setError(err);
     } finally {
       setSubmittingRole(null);
@@ -220,174 +236,178 @@ export function LoginPage() {
   };
 
   const isBusy = submittingRole !== null;
-  const noDemoVolunteers = !loadingDemoVolunteers && demoVolunteers.length === 0;
+  const noDemoVolunteers =
+    !loadingDemoVolunteers && demoVolunteers.length === 0;
   const selectedVolunteer = demoVolunteers.find(
     (v) => v.id === selectedDemoVolunteerId
   );
 
   return (
-    <div className="animate-ui-in mx-auto max-w-md space-y-5">
-      {/* Branded Entrance Header with Interactive Volunteer Bee Mascot */}
-      <div className="space-y-3 text-center">
-        <div className="flex justify-center">
+    <PageContainer className="animate-ui-in py-6 md:py-10 md:pb-14">
+      <div className="mx-auto max-w-4xl space-y-8">
+        <div className="flex flex-col items-center gap-4 border-b border-[var(--border)] pb-6 text-center sm:flex-row sm:justify-between sm:text-left">
+          <div className="max-w-lg space-y-2">
+            <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--text)]">
+              Sign in to Volunteer Coordinator
+            </h1>
+            <p className="text-base text-[var(--text-muted)]">
+              {modeResolved && demoEnabled
+                ? "Demo seed mode backed by live SQLite. Pick a role, sign in with credentials, claim your volunteer profile, or apply as a walk-in."
+                : "Sign in with your staff account, claim your volunteer profile by email or phone, or apply as a walk-in."}
+            </p>
+          </div>
           <Mascot pose="welcome" size="lg" interactive />
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">
-          Sign In
-        </h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          {modeResolved && demoEnabled
-            ? "Volunteer Event Coordinator · Demo seed mode backed by live SQLite. Pick a role, claim your profile, or apply as a walk-in."
-            : "Volunteer Event Coordinator · Sign in with your staff account, claim your volunteer profile, or apply as a walk-in."}
-        </p>
-      </div>
 
-      <Card padding="lg" className="space-y-5">
-        <div
-          role="tablist"
-          aria-label="Sign-in method"
-          className="grid grid-cols-2 gap-2"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "demo"}
-            onClick={() => {
-              setError(null);
-              setTab("demo");
-            }}
-            className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 text-sm font-semibold transition-colors ${
-              tab === "demo"
-                ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
-            }`}
-          >
-            {demoEnabled ? "Demo & Staff" : "Staff Sign In"}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "volunteer_contact"}
-            onClick={() => {
-              setError(null);
-              setTab("volunteer_contact");
-            }}
-            className={`min-h-[44px] rounded-[var(--radius-md)] border px-3 text-sm font-semibold transition-colors ${
-              tab === "volunteer_contact"
-                ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
-                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
-            }`}
-          >
-            Volunteer Contact
-          </button>
-        </div>
+        {modeResolved && demoEnabled && (
+          <section aria-labelledby="demo-roles-heading" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="demo-roles-heading"
+                className="text-lg font-semibold text-[var(--text)]"
+              >
+                Demo role accounts
+              </h2>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={resetting}
+                disabled={isBusy}
+                leftIcon={
+                  <RotateCcw
+                    className="h-3.5 w-3.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                }
+                onClick={() => void handleResetDemo()}
+              >
+                Reset demo data
+              </Button>
+            </div>
 
-        <ErrorBanner error={error} onDismiss={() => setError(null)} />
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {DEMO_ROLES.map((role) => {
+                const Icon = role.icon;
+                const loadingThis = submittingRole === role.username;
+                const volunteerBlocked =
+                  role.username === "volunteer" && noDemoVolunteers;
 
-        {tab === "demo" ? (
-          <>
-            {modeResolved && demoEnabled && (
-              <>
-                <section aria-label="Quick demo access" className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
-                      Demo seed accounts · Live SQLite
-                    </p>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={resetting}
-                      disabled={isBusy}
-                      leftIcon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
-                      onClick={() => void handleResetDemo()}
-                      className="px-2 text-xs"
-                    >
-                      Reset demo data
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {DEMO_ROLES.map((role) => {
-                      const Icon = role.icon;
-                      const loadingThis = submittingRole === role.username;
-                      const volunteerBlocked =
-                        role.username === "volunteer" && noDemoVolunteers;
-
-                      return (
-                        <button
-                          key={role.username}
-                          type="button"
-                          disabled={isBusy || volunteerBlocked}
-                          onClick={() =>
-                            void signInWith(role.username, role.password, role.username)
-                          }
-                          className="flex min-h-[64px] w-full items-start gap-3 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-3 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/35 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-                        >
-                          <span
-                            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                return (
+                  <button
+                    key={role.username}
+                    type="button"
+                    disabled={isBusy || volunteerBlocked}
+                    onClick={() =>
+                      void signInWith(
+                        role.username,
+                        role.password,
+                        role.username
+                      )
+                    }
+                    className="flex flex-col justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-55"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--accent)]">
+                          <Icon
+                            className="h-4 w-4"
+                            strokeWidth={1.75}
                             aria-hidden="true"
-                          >
-                            <Icon className="h-4 w-4" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-base font-bold text-[var(--text)]">
-                                {loadingThis
-                                  ? `Signing in as ${role.title}...`
-                                  : role.title}
-                              </span>
-                              <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-0.5 text-xs font-medium text-[var(--neutral)]">
-                                {role.badge}
-                              </span>
-                            </span>
-                            <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
-                              {volunteerBlocked
-                                ? "No active volunteers in the database. Apply as a walk-in or reset demo data."
-                                : role.description}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {demoVolunteers.length > 0 && (
-                    <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3">
-                      <Select
-                        id="demo-volunteer-picker"
-                        label={`Loaded volunteers (${demoVolunteers.length})`}
-                        value={selectedDemoVolunteerId}
-                        onChange={(e) => setSelectedDemoVolunteerId(e.target.value)}
-                      >
-                        {demoVolunteers.map((vol) => (
-                          <option key={vol.id} value={vol.id}>
-                            {vol.full_name} ({vol.id})
-                          </option>
-                        ))}
-                      </Select>
-                      <p className="text-xs text-[var(--text-muted)]">
-                        Demo volunteer login signs in using the first active volunteer profile.
-                        {selectedVolunteer
-                          ? ` To open ${selectedVolunteer.full_name} specifically, use the Volunteer Contact tab with their email or phone.`
-                          : ""}
+                          />
+                        </span>
+                        <StatusBadge tone={role.tone}>{role.badge}</StatusBadge>
+                      </div>
+                      <p className="text-base font-bold text-[var(--text)]">
+                        {loadingThis ? "Signing in..." : role.title}
+                      </p>
+                      <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                        {volunteerBlocked
+                          ? "No active volunteers in the database. Apply as a walk-in or reset demo data."
+                          : role.description}
                       </p>
                     </div>
-                  )}
-                </section>
-
-                <div className="relative">
-                  <div className="absolute inset-0 flex items-center" aria-hidden="true">
-                    <div className="w-full border-t border-[var(--border)]" />
-                  </div>
-                  <div className="relative flex justify-center">
-                    <span className="bg-[var(--surface)] px-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
-                      Or sign in with credentials
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)]">
+                      <span>Enter as {role.title}</span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5"
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
                     </span>
-                  </div>
-                </div>
-              </>
-            )}
+                  </button>
+                );
+              })}
+            </div>
 
+            {demoVolunteers.length > 0 && (
+              <Card variant="subtle" padding="sm" className="max-w-md space-y-2">
+                <Select
+                  id="demo-volunteer-picker"
+                  label={`Loaded volunteers (${demoVolunteers.length})`}
+                  value={selectedDemoVolunteerId}
+                  onChange={(e) => setSelectedDemoVolunteerId(e.target.value)}
+                >
+                  {demoVolunteers.map((vol) => (
+                    <option key={vol.id} value={vol.id}>
+                      {vol.full_name} ({vol.id})
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Demo volunteer sign-in opens the first active volunteer profile.
+                  {selectedVolunteer
+                    ? ` To open ${selectedVolunteer.full_name} specifically, use the Volunteer Contact tab.`
+                    : ""}
+                </p>
+              </Card>
+            )}
+          </section>
+        )}
+
+        <Card variant="operate" padding="lg" className="max-w-md space-y-5">
+          <div
+            role="tablist"
+            aria-label="Sign-in method"
+            className="grid grid-cols-2 gap-2"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "demo"}
+              onClick={() => {
+                setError(null);
+                setTab("demo");
+              }}
+              className={`min-h-[44px] rounded-[var(--radius-sm)] border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                tab === "demo"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+              }`}
+            >
+              {modeResolved && demoEnabled ? "Staff Sign In" : "Staff Sign In"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "volunteer_contact"}
+              onClick={() => {
+                setError(null);
+                setTab("volunteer_contact");
+              }}
+              className={`min-h-[44px] rounded-[var(--radius-sm)] border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+                tab === "volunteer_contact"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+              }`}
+            >
+              Volunteer Contact
+            </button>
+          </div>
+
+          <ErrorBanner error={error} onDismiss={() => setError(null)} />
+
+          {tab === "demo" ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <Input
                 id="username"
@@ -414,12 +434,12 @@ export function LoginPage() {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)]"
                   >
                     {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      <EyeOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
+                      <Eye className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     )}
                   </button>
                 }
@@ -436,65 +456,69 @@ export function LoginPage() {
                 Sign in
               </Button>
             </form>
-          </>
-        ) : (
-          <section aria-label="Volunteer contact login" className="space-y-4">
-            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5 text-sm text-[var(--text-muted)]">
-              Enter the email address or phone number associated with your volunteer profile to access your shifts, availability, and QR pass.
-            </div>
+          ) : (
+            <section aria-label="Volunteer contact login" className="space-y-4">
+              <Card variant="subtle" padding="sm">
+                <p className="text-sm text-[var(--text-secondary)]">
+                  Enter the email address or phone number associated with your volunteer profile to access your shifts, availability, and QR pass.
+                </p>
+              </Card>
 
-            <form
-              onSubmit={(e) => void handleContactSubmit(e)}
-              className="space-y-4"
-            >
-              <Input
-                id="volunteer-contact-identifier"
-                label="Email or phone number"
-                type="text"
-                autoComplete="email"
-                required
-                value={contactIdentifier}
-                onChange={(e) => setContactIdentifier(e.target.value)}
-                placeholder="name@example.com or +373..."
-                leftIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
-              />
-
-              <Button
-                type="submit"
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={submittingRole === "volunteer_contact"}
-                disabled={isBusy}
+              <form
+                onSubmit={(e) => void handleContactSubmit(e)}
+                className="space-y-4"
               >
-                Claim &amp; Sign In
-              </Button>
-            </form>
-          </section>
-        )}
+                <Input
+                  id="volunteer-contact-identifier"
+                  label="Email or phone number"
+                  type="text"
+                  autoComplete="email"
+                  required
+                  value={contactIdentifier}
+                  onChange={(e) => setContactIdentifier(e.target.value)}
+                  placeholder="name@example.com or +373..."
+                  leftIcon={<Mail className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+                />
 
-        <div className="space-y-2 border-t border-[var(--border)] pt-4">
-          <Button
-            variant="secondary"
-            fullWidth
-            disabled={isBusy}
-            leftIcon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
-            onClick={() => setWalkInOpen(true)}
-          >
-            Apply as Walk-in Volunteer
-          </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={submittingRole === "volunteer_contact"}
+                  disabled={isBusy}
+                >
+                  Claim &amp; Sign In
+                </Button>
+              </form>
+            </section>
+          )}
 
-          <div className="text-center">
-            <Link
-              to="/schedule"
-              className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--accent)] hover:underline"
+          <div className="space-y-2 border-t border-[var(--border)] pt-4">
+            <Button
+              variant="secondary"
+              fullWidth
+              disabled={isBusy}
+              leftIcon={
+                <UserPlus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              }
+              onClick={() => setWalkInOpen(true)}
             >
-              <span>View public schedule without signing in</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+              Apply as Walk-in Volunteer
+            </Button>
+
+            <div className="text-center">
+              <Link
+                to="/schedule"
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-[var(--accent)] hover:underline"
+              >
+                <span>View public schedule without signing in</span>
+                <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+      </div>
 
       <WalkInApplyModal
         open={walkInOpen}
@@ -504,6 +528,6 @@ export function LoginPage() {
           navigate("/my-schedule", { replace: true });
         }}
       />
-    </div>
+    </PageContainer>
   );
 }
