@@ -8,19 +8,19 @@ import {
   uploadEventCover,
 } from "../../shared/api/endpoints";
 import { useAuth } from "../../shared/auth/AuthContext";
+import {
+  EVENT_CATEGORIES,
+  EVENT_COVER_PRESETS,
+  formatCategoryLabel,
+  normalizeCategoryValue,
+  resolveEventCoverUrl,
+} from "../../shared/constants/categories";
 import type { EventDetail, EventStatus, EventSummary } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
 import { Input, Select } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
 import { useToast } from "../../shared/ui/ToastProvider";
-
-const COVER_PRESETS = [
-  { id: "festival", label: "Festival", url: "/events/covers/festival.svg" },
-  { id: "community", label: "Community", url: "/events/covers/community.svg" },
-  { id: "outdoors", label: "Outdoors", url: "/events/covers/outdoors.svg" },
-  { id: "conference", label: "Conference", url: "/events/covers/conference.svg" },
-] as const;
 
 const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const ALLOWED_COVER_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -59,7 +59,7 @@ export function EventEditorModal({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState("general");
   const [locationName, setLocationName] = useState("");
   const [address, setAddress] = useState("");
   const [assemblyPoint, setAssemblyPoint] = useState("");
@@ -101,7 +101,10 @@ export function EventEditorModal({
     if (event) {
       setTitle(event.title);
       setDescription(event.description ?? "");
-      setCategory(event.category ?? "");
+      const rawCat = (event.category ?? "").trim();
+      const normCat = normalizeCategoryValue(rawCat);
+      const isCanonical = EVENT_CATEGORIES.some((c) => c.value === normCat);
+      setCategory(!rawCat ? "general" : isCanonical ? normCat : rawCat);
       setLocationName(event.location_name ?? "");
       setAddress(event.address ?? "");
       setAssemblyPoint(event.assembly_point ?? "");
@@ -116,7 +119,7 @@ export function EventEditorModal({
     } else {
       setTitle("");
       setDescription("");
-      setCategory("");
+      setCategory("general");
       setLocationName("");
       setAddress("");
       setAssemblyPoint("");
@@ -130,6 +133,14 @@ export function EventEditorModal({
       setCoverImageUrl("");
     }
   }, [open, event]);
+
+  const hasCustomCategoryOption =
+    Boolean(category.trim()) &&
+    !EVENT_CATEGORIES.some((c) => c.value === category);
+  const hasExplicitCover = Boolean(pendingPreviewUrl || coverImageUrl.trim());
+  const effectivePreviewUrl =
+    pendingPreviewUrl || resolveEventCoverUrl(coverImageUrl, category);
+  const isDefaultCoverPreview = !hasExplicitCover;
 
   const busy = submitting || uploadingCover || removingCover;
 
@@ -379,13 +390,24 @@ export function EventEditorModal({
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Input
+          <Select
             id="event-editor-category"
             label="Category"
             value={category}
+            disabled={busy}
             onChange={(e) => setCategory(e.target.value)}
-            placeholder="e.g. Community, Tech, Festival"
-          />
+          >
+            {EVENT_CATEGORIES.map((cat) => (
+              <option key={cat.value} value={cat.value}>
+                {cat.label}
+              </option>
+            ))}
+            {hasCustomCategoryOption && (
+              <option value={category}>
+                {formatCategoryLabel(category)} (custom)
+              </option>
+            )}
+          </Select>
           {!isEdit && isAdmin && (
             <Select
               id="event-editor-status"
@@ -485,7 +507,7 @@ export function EventEditorModal({
                 Cover image (optional)
               </span>
             </div>
-            {(pendingPreviewUrl || coverImageUrl.trim()) && (
+            {hasExplicitCover && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -505,29 +527,38 @@ export function EventEditorModal({
             )}
           </div>
 
-          {(pendingPreviewUrl || coverImageUrl.trim()) && (
-            <div className="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]">
-              {previewBroken ? (
-                <div className="flex aspect-[16/9] w-full items-center justify-center px-4 text-center text-xs text-[var(--text-muted)]">
-                  Preview could not be loaded from this URL.
-                </div>
-              ) : (
-                <img
-                  src={pendingPreviewUrl || coverImageUrl.trim()}
-                  alt="Selected event cover preview"
-                  className="aspect-[16/9] w-full object-cover"
-                  onError={() => setPreviewBroken(true)}
-                />
-              )}
-            </div>
-          )}
+          <div className="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]">
+            {previewBroken && hasExplicitCover ? (
+              <div className="flex aspect-[16/9] w-full items-center justify-center px-4 text-center text-xs text-[var(--text-muted)]">
+                Preview could not be loaded from this URL.
+              </div>
+            ) : (
+              <img
+                src={effectivePreviewUrl}
+                alt={
+                  isDefaultCoverPreview
+                    ? `Default ${formatCategoryLabel(category)} category cover preview`
+                    : "Selected event cover preview"
+                }
+                className="aspect-[16/9] w-full object-cover"
+                onError={() => {
+                  if (hasExplicitCover) setPreviewBroken(true);
+                }}
+              />
+            )}
+            {isDefaultCoverPreview && (
+              <div className="border-t border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-muted)]">
+                Default category cover ({formatCategoryLabel(category)})
+              </div>
+            )}
+          </div>
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-[var(--text-muted)]">
               Built-in presets (offline SVG)
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {COVER_PRESETS.map((preset) => {
+              {EVENT_COVER_PRESETS.map((preset) => {
                 const active =
                   !pendingPreviewUrl && coverImageUrl.trim() === preset.url;
                 return (

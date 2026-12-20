@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 675" width="1200" height="675" role="img" aria-label="Education workshop cover illustration">
+  <defs>
+    <linearGradient id="edu-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f3ece0"/>
+      <stop offset="100%" stop-color="#e7decb"/>
+    </linearGradient>
+    <radialGradient id="edu-glow" cx="50%" cy="42%" r="40%">
+      <stop offset="0%" stop-color="#d99b43" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#d99b43" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="675" fill="url(#edu-bg)"/>
+  <rect width="1200" height="675" fill="url(#edu-glow)"/>
+  <!-- Almanac editorial grid -->
+  <g stroke="#1f473a" stroke-opacity="0.08" stroke-width="1">
+    <line x1="0" y1="135" x2="1200" y2="135"/><line x1="0" y1="270" x2="1200" y2="270"/>
+    <line x1="0" y1="405" x2="1200" y2="405"/><line x1="0" y1="540" x2="1200" y2="540"/>
+    <line x1="150" y1="0" x2="150" y2="675"/><line x1="375" y1="0" x2="375" y2="675"/>
+    <line x1="600" y1="0" x2="600" y2="675"/><line x1="825" y1="0" x2="825" y2="675"/>
+    <line x1="1050" y1="0" x2="1050" y2="675"/>
+  </g>
+  <!-- Study lantern halo -->
+  <circle cx="600" cy="185" r="78" fill="#d99b43" fill-opacity="0.2"/>
+  <circle cx="600" cy="185" r="36" fill="#d99b43"/>
+  <circle cx="600" cy="185" r="15" fill="#f3ece0"/>
+  <line x1="600" y1="0" x2="600" y2="149" stroke="#16352b" stroke-width="3"/>
+  <!-- Lantern rays -->
+  <g stroke="#d99b43" stroke-width="2" stroke-opacity="0.55" stroke-linecap="round">
+    <line x1="510" y1="185" x2="478" y2="185"/><line x1="690" y1="185" x2="722" y2="185"/>
+    <line x1="536" y1="121" x2="514" y2="99"/><line x1="664" y1="121" x2="686" y2="99"/>
+    <line x1="536" y1="249" x2="514" y2="271"/><line x1="664" y1="249" x2="686" y2="271"/>
+  </g>
+  <!-- Open almanac book -->
+  <g transform="translate(600,435)">
+    <path d="M-290 85 Q-150 45 0 92 Q150 45 290 85 L290 -105 Q150 -145 0 -98 Q-150 -145 -290 -105 Z" fill="#16352b"/>
+    <path d="M-268 62 Q-140 28 -10 72 L-10 -116 Q-140 -158 -268 -122 Z" fill="#f3ece0"/>
+    <path d="M268 62 Q140 28 10 72 L10 -116 Q140 -158 268 -122 Z" fill="#e7decb"/>
+    <!-- Left page lines -->
+    <g stroke="#1f473a" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round">
+      <line x1="-226" y1="-82" x2="-58" y2="-66"/>
+      <line x1="-226" y1="-50" x2="-78" y2="-36"/>
+      <line x1="-226" y1="-18" x2="-58" y2="-4"/>
+      <line x1="-226" y1="14" x2="-102" y2="26"/>
+    </g>
+    <!-- Right page diagram -->
+    <rect x="64" y="-82" width="154" height="68" rx="4" fill="#2f6150" fill-opacity="0.22"/>
+    <circle cx="141" cy="-48" r="20" fill="#d99b43"/>
+    <g stroke="#1f473a" stroke-opacity="0.45" stroke-width="4" stroke-linecap="round">
+      <line x1="64" y1="8" x2="218" y2="-6"/>
+      <line x1="64" y1="36" x2="184" y2="24"/>
+    </g>
+    <!-- Ribbon bookmark -->
+    <path d="M0 -98 L0 112 L-14 100 L-28 112 L-28 -104 Z" fill="#d99b43"/>
+  </g>
+  <!-- Flanking spruce sprigs -->
+  <g stroke="#1f473a" stroke-width="3.5" stroke-linecap="round" fill="none" stroke-opacity="0.72">
+    <path d="M96 420 Q150 350 185 265"/>
+    <path d="M126 378 L112 346"/><path d="M150 342 L134 312"/><path d="M168 304 L196 318"/>
+    <path d="M1104 420 Q1050 350 1015 265"/>
+    <path d="M1074 378 L1088 346"/><path d="M1050 342 L1066 312"/><path d="M1032 304 L1004 318"/>
+  </g>
+  <!-- Horizon band -->
+  <rect x="0" y="592" width="1200" height="83" fill="#16352b"/>
+  <line x1="72" y1="634" x2="1128" y2="634" stroke="#d99b43" stroke-opacity="0.65" stroke-width="2"/>
+</svg>
