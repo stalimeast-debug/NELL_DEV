@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.domain.errors import (
     ForbiddenError,
+    NotFoundError,
     ValidationDomainError,
     VolunteerNotFoundError,
 )
@@ -24,6 +27,7 @@ from app.v3_governance.schemas import (
     CharterUpdateRequest,
     ComplaintCreateRequest,
     ComplaintUpdateRequest,
+    VolunteerSkillsUpdateRequest,
 )
 from app.v3_governance.store import V3GovernanceStore
 
@@ -32,6 +36,96 @@ _VALID_COMPLAINT_ROLES: frozenset[str] = frozenset({"organizer", "coordinator", 
 _MIN_COMPLAINT_BODY_LEN = 10
 _MAX_COMPLAINT_BODY_LEN = 4000
 _TIER_RANK: dict[str, int] = {"newcomer": 0, "active": 1, "mentor": 2}
+
+# Canonical Volunteer Skills Catalog (V5 Stretch)
+SKILLS_CATALOG: tuple[dict[str, str], ...] = (
+    {"key": "first_aid", "label": "First Aid", "group": "Safety"},
+    {"key": "translation", "label": "Translation", "group": "Communication"},
+    {"key": "it_support", "label": "IT Support", "group": "Technical"},
+    {"key": "photography", "label": "Photography", "group": "Media"},
+    {"key": "logistics", "label": "Logistics", "group": "Operations"},
+    {"key": "hospitality", "label": "Hospitality", "group": "Guest Care"},
+    {"key": "driving", "label": "Driving", "group": "Transport"},
+    {"key": "accessibility_support", "label": "Accessibility Support", "group": "Inclusion"},
+    {"key": "crowd_guidance", "label": "Crowd Guidance", "group": "Operations"},
+    {"key": "sound_stage", "label": "Sound & Stage", "group": "Technical"},
+)
+_SKILLS_CATALOG_BY_KEY: dict[str, str] = {
+    item["key"]: item["label"] for item in SKILLS_CATALOG
+}
+_MAX_VOLUNTEER_SKILLS = 10
+_MIN_SKILL_LABEL_LEN = 2
+_MAX_SKILL_LABEL_LEN = 40
+_RO_TRANSLATION_TABLE = str.maketrans(
+    {
+        "ș": "s",
+        "ş": "s",
+        "ț": "t",
+        "ţ": "t",
+        "ă": "a",
+        "â": "a",
+        "î": "i",
+    }
+)
+
+
+def normalize_skill_key(raw: str) -> str:
+    """Normalize a skill label/key into an ASCII snake_case token."""
+    text = str(raw).strip().lower().translate(_RO_TRANSLATION_TABLE)
+    decomposed = unicodedata.normalize("NFKD", text)
+    ascii_only = "".join(
+        ch for ch in decomposed if unicodedata.category(ch) != "Mn"
+    )
+    collapsed = re.sub(r"[^a-z0-9]+", "_", ascii_only)
+    return collapsed.strip("_")
+
+
+def _validate_and_normalize_skills(raw_skills: list[str]) -> list[tuple[str, str]]:
+    if len(raw_skills) > 50:
+        raise ValidationDomainError(
+            "Too many skill entries supplied.",
+            {"field": "skills", "max_items": _MAX_VOLUNTEER_SKILLS},
+        )
+    deduped: list[tuple[str, str]] = []
+    seen_keys: set[str] = set()
+    for item in raw_skills:
+        if not isinstance(item, str):
+            raise ValidationDomainError(
+                "Skill labels must be strings.",
+                {"field": "skills"},
+            )
+        trimmed = item.strip()
+        if len(trimmed) < _MIN_SKILL_LABEL_LEN or len(trimmed) > _MAX_SKILL_LABEL_LEN:
+            raise ValidationDomainError(
+                f"Each skill must be between {_MIN_SKILL_LABEL_LEN} and {_MAX_SKILL_LABEL_LEN} characters.",
+                {
+                    "field": "skills",
+                    "min_length": _MIN_SKILL_LABEL_LEN,
+                    "max_length": _MAX_SKILL_LABEL_LEN,
+                },
+            )
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in trimmed):
+            raise ValidationDomainError(
+                "Skill labels cannot contain control characters.",
+                {"field": "skills"},
+            )
+        key = normalize_skill_key(trimmed)
+        if not key:
+            raise ValidationDomainError(
+                "Skill must contain at least one letter or digit.",
+                {"field": "skills"},
+            )
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        canonical_label = _SKILLS_CATALOG_BY_KEY.get(key, trimmed)
+        deduped.append((key, canonical_label))
+    if len(deduped) > _MAX_VOLUNTEER_SKILLS:
+        raise ValidationDomainError(
+            f"At most {_MAX_VOLUNTEER_SKILLS} skills are allowed per volunteer.",
+            {"field": "skills", "max_items": _MAX_VOLUNTEER_SKILLS},
+        )
+    return deduped
 
 
 def compute_experience_tier(
@@ -407,6 +501,17 @@ class V3GovernanceService:
             opted_in_trainings = []
 
         linked_vol_ids = [r["id"] for r in linked_rows]
+        skills_map = self._store.get_volunteer_skills_map(linked_vol_ids)
+        aggregated_skills_by_key: dict[str, str] = {}
+        for vid in linked_vol_ids:
+            for label in skills_map.get(vid, []):
+                skey = normalize_skill_key(label)
+                if skey and skey not in aggregated_skills_by_key:
+                    aggregated_skills_by_key[skey] = label
+        aggregated_skills = sorted(
+            aggregated_skills_by_key.values(),
+            key=lambda lbl: (lbl.lower(), lbl),
+        )
         verified_assignments = self._store.list_verified_assignments_for_volunteers(
             linked_vol_ids
         )
@@ -432,6 +537,7 @@ class V3GovernanceService:
             "events_count": events_count,
             "completed_shifts_count": completed_shifts_count,
             "opted_in_trainings": opted_in_trainings,
+            "skills": aggregated_skills,
             "scope": "peer",
         }
 
@@ -567,15 +673,65 @@ class V3GovernanceService:
         }
 
     # ------------------------------------------------------------------
-    # Wave 1 Carryover: Volunteer Account-Link Enrichment
+    # Volunteer Skills (V5 Stretch)
     # ------------------------------------------------------------------
 
-    def enrich_volunteers_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Attach non-PII `account_id` and `account_link_status` to volunteer list items."""
+    def get_skills_catalog(self) -> dict[str, Any]:
+        """Return canonical non-PII volunteer operational skills catalog."""
+        return {"items": [dict(item) for item in SKILLS_CATALOG]}
+
+    def update_my_skills(
+        self,
+        payload: VolunteerSkillsUpdateRequest,
+        caller: CallerContext,
+    ) -> dict[str, Any]:
+        """Replace caller volunteer's declared operational skills in active event."""
+        active_event_id = get_active_event_id()
+        vol_row = self._store.find_volunteer_for_caller(
+            active_event_id,
+            volunteer_id=caller.volunteer_id,
+            account_ids=caller.account_candidate_ids(),
+        )
+        if vol_row is None or vol_row["event_id"] != active_event_id:
+            raise NotFoundError(
+                f"Volunteer profile was not found in event '{active_event_id}'.",
+                {"event_id": active_event_id},
+            )
+        normalized = _validate_and_normalize_skills(payload.skills)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._store.transaction():
+            self._store.replace_volunteer_skills_in_tx(
+                vol_row["id"],
+                normalized,
+                now,
+            )
+        saved_labels = self._store.get_volunteer_skills(vol_row["id"])
+        return {
+            "volunteer_id": vol_row["id"],
+            "skills": saved_labels,
+        }
+
+    # ------------------------------------------------------------------
+    # Wave 1 Carryover: Volunteer Account-Link & Skills Enrichment
+    # ------------------------------------------------------------------
+
+    def enrich_volunteers_payload(
+        self,
+        payload: dict[str, Any],
+        *,
+        skill_filter: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Attach non-PII account links and skills; apply optional exact skill filter."""
         items = payload.get("items")
         if not isinstance(items, list):
             return payload
         links = self._store.get_volunteer_account_links(get_active_event_id())
+        vol_ids = [
+            str(item.get("id", ""))
+            for item in items
+            if isinstance(item, dict) and item.get("id")
+        ]
+        skills_map = self._store.get_volunteer_skills_map(vol_ids)
         for item in items:
             if not isinstance(item, dict):
                 continue
@@ -583,10 +739,29 @@ class V3GovernanceService:
             acc_id, link_status = links.get(vol_id, (None, "unlinked"))
             item["account_id"] = acc_id
             item["account_link_status"] = link_status
+            item["skills"] = list(skills_map.get(vol_id, []))
+
+        if skill_filter is not None and skill_filter.strip():
+            target_key = normalize_skill_key(skill_filter)
+            if not target_key:
+                payload["items"] = []
+                payload["total"] = 0
+                return payload
+            filtered = [
+                item
+                for item in items
+                if isinstance(item, dict)
+                and any(
+                    normalize_skill_key(label) == target_key
+                    for label in (item.get("skills") or [])
+                )
+            ]
+            payload["items"] = filtered
+            payload["total"] = len(filtered)
         return payload
 
     def enrich_volunteer_detail(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Attach non-PII `account_id` and `account_link_status` to a volunteer detail dict."""
+        """Attach non-PII account link and skills to a volunteer detail dict."""
         if not isinstance(payload, dict):
             return payload
         links = self._store.get_volunteer_account_links(get_active_event_id())
@@ -594,4 +769,5 @@ class V3GovernanceService:
         acc_id, link_status = links.get(vol_id, (None, "unlinked"))
         payload["account_id"] = acc_id
         payload["account_link_status"] = link_status
+        payload["skills"] = self._store.get_volunteer_skills(vol_id)
         return payload
