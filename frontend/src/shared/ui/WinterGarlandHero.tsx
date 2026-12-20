@@ -1,5 +1,4 @@
 ﻿import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pause, Play } from "lucide-react";
 import { useTheme } from "./ThemeContext";
 import { PageContainer } from "./PageContainer";
 
@@ -41,7 +40,7 @@ interface Snowflake {
  * Authored Nordic Spruce Almanac showcase hero band.
  * - Renders ONLY on Persuade surfaces (/events, /schedule).
  * - Automatically hides snow & dark canvas inside [data-mode="standard"].
- * - Respects prefers-reduced-motion and global Pause snow toggle.
+ * - Respects prefers-reduced-motion with a single static frame.
  */
 export function WinterGarlandHero({
   children,
@@ -50,7 +49,7 @@ export function WinterGarlandHero({
   fullBleed = false,
   className = "",
 }: WinterGarlandHeroProps) {
-  const { themeMode, snowPaused, setSnowPaused } = useTheme();
+  const { themeMode } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pointerRef = useRef({ x: -999, y: -999, active: false });
@@ -77,21 +76,29 @@ export function WinterGarlandHero({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const shouldAnimate = !snowPaused && !prefersReduced;
+    const shouldAnimate = !prefersReduced;
 
+    let disposed = false;
     let width = 0;
     let height = 0;
     let flakes: Snowflake[] = [];
     let rafId: number | null = null;
     let lastTime = 0;
 
-    // Read theme colors from CSS tokens so any new [data-mode="..."] recolors canvas automatically
-    const styles = getComputedStyle(container);
-    const beaconColor = styles.getPropertyValue("--hero-beacon").trim() || "#e8b25d";
-    const snowPrimary = styles.getPropertyValue("--snow-primary").trim() || "#fff9ee";
-    const snowSecondary = styles.getPropertyValue("--snow-secondary").trim() || "#c9dbd0";
+    let beaconColor = "#e8b25d";
+    let snowPrimary = "#fff9ee";
+    let snowSecondary = "#c9dbd0";
+
+    // Read theme colors from CSS tokens so any [data-mode="..."] recolors canvas automatically
+    const readPalette = () => {
+      const styles = getComputedStyle(container);
+      beaconColor = styles.getPropertyValue("--hero-beacon").trim() || "#e8b25d";
+      snowPrimary = styles.getPropertyValue("--snow-primary").trim() || "#fff9ee";
+      snowSecondary = styles.getPropertyValue("--snow-secondary").trim() || "#c9dbd0";
+    };
 
     const buildScene = () => {
+      readPalette();
       const rect = container.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       width = rect.width;
@@ -218,30 +225,45 @@ export function WinterGarlandHero({
     };
 
     const tick = (now: number) => {
+      if (disposed) return;
       const dt = Math.min((now - (lastTime || now)) / 1000, 0.05);
       lastTime = now;
       draw(dt, now);
       rafId = requestAnimationFrame(tick);
     };
 
-    buildScene();
-    draw(0, 0);
-    if (shouldAnimate) {
+    const startLoop = () => {
+      if (disposed || !shouldAnimate || rafId !== null || width === 0 || height === 0) {
+        return;
+      }
+      lastTime = 0;
       rafId = requestAnimationFrame(tick);
-    }
+    };
 
-    const onResize = () => {
+    // Defer initial scene build to next animation frame after <canvas> mounts
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      if (disposed) return;
       buildScene();
       draw(0, 0);
+      startLoop();
+    });
+
+    const onResize = () => {
+      if (disposed) return;
+      buildScene();
+      draw(0, 0);
+      startLoop();
     };
     const ro = new ResizeObserver(onResize);
     ro.observe(container);
 
     return () => {
+      disposed = true;
       if (rafId !== null) cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [isFestive, snowPaused, prefersReduced, compact, beacons]);
+  }, [isFestive, prefersReduced, compact, beacons]);
 
   return (
     <section
@@ -277,48 +299,6 @@ export function WinterGarlandHero({
         <PageContainer className="relative z-10">{children}</PageContainer>
       ) : (
         <div className="relative z-10 px-5 sm:px-10">{children}</div>
-      )}
-
-      {isFestive && (
-        <div
-          className={
-            fullBleed
-              ? "relative z-10 mx-auto mt-5 flex w-full max-w-[var(--container-max)] justify-end px-4 sm:mt-4 sm:px-6"
-              : "relative z-10 mt-5 flex justify-end px-5 sm:px-10"
-          }
-        >
-          <button
-            type="button"
-            disabled={prefersReduced}
-            onClick={() => setSnowPaused(!snowPaused)}
-            aria-pressed={snowPaused || prefersReduced}
-            aria-label={
-              prefersReduced
-                ? "Snow animation paused by system reduced-motion setting"
-                : snowPaused
-                ? "Resume falling snow"
-                : "Pause falling snow"
-            }
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[var(--hero-border)] bg-[var(--hero-surface-soft)] px-3.5 text-xs font-medium text-[var(--hero-muted)] transition-colors hover:text-[var(--hero-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring-hero)] disabled:cursor-not-allowed disabled:opacity-75 sm:min-h-[36px]"
-          >
-            {prefersReduced ? (
-              <>
-                <Pause className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Snow paused by system</span>
-              </>
-            ) : snowPaused ? (
-              <>
-                <Play className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Resume snow</span>
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                <span>Pause snow</span>
-              </>
-            )}
-          </button>
-        </div>
       )}
     </section>
   );

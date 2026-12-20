@@ -14,6 +14,7 @@ import {
   CheckSquare,
   ClipboardList,
   Compass,
+  Flag,
   HelpCircle,
   LogIn,
   LogOut,
@@ -67,9 +68,9 @@ const NAV_BY_ROLE: Record<Role | "public", NavItem[]> = {
       icon: <Scale className="h-4 w-4" strokeWidth={1.75} />,
     },
     {
-      to: "/schedule",
-      label: "Schedule",
-      icon: <Calendar className="h-4 w-4" strokeWidth={1.75} />,
+      to: "/admin/complaints",
+      label: "Complaints",
+      icon: <Flag className="h-4 w-4" strokeWidth={1.75} />,
     },
   ],
   organizer: [
