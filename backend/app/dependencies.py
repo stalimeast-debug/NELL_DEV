@@ -51,6 +51,9 @@ from app.v3_governance.store import V3GovernanceStore
 # V3 W2 Trainings & Reminders
 from app.v3_trainings.service import V3TrainingsService
 from app.v3_trainings.store import V3TrainingsStore
+# V3 W3 Maps & Profiles
+from app.v3_maps_profiles.service import V3MapsProfilesService
+from app.v3_maps_profiles.store import V3MapsProfilesStore
 
 
 def _resolve_db_path() -> str | Path:
@@ -114,6 +117,9 @@ _v3_governance_store = V3GovernanceStore(_repo)
 _v3_governance_service = V3GovernanceService(_v3_governance_store)
 # V3 W2 Trainings & Reminders
 _v3_trainings_service = V3TrainingsService(_v3_trainings_store, _m2_live_store)
+# V3 W3 Maps & Profiles
+_v3_maps_profiles_store = V3MapsProfilesStore(_repo)
+_v3_maps_profiles_service = V3MapsProfilesService(_v3_maps_profiles_store)
 
 
 def get_repository() -> StoragePort:
@@ -181,6 +187,11 @@ def get_v3_governance_service() -> V3GovernanceService:
 # V3 W2 Trainings & Reminders
 def get_v3_trainings_service() -> V3TrainingsService:
     return _v3_trainings_service
+
+
+# V3 W3 Maps & Profiles
+def get_v3_maps_profiles_service() -> V3MapsProfilesService:
+    return _v3_maps_profiles_service
 
 
 def reset_state() -> None:
