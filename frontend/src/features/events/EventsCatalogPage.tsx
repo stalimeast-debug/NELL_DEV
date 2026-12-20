@@ -100,6 +100,7 @@ export function EventsCatalogPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -580,13 +581,34 @@ export function EventsCatalogPage() {
                 );
                 const missingFields = event.missing_fields ?? [];
 
+                const coverUrl = event.cover_image_url?.trim() || "";
+                const coverKey = `${event.id}:${coverUrl}`;
+                const showCover = Boolean(coverUrl && !brokenCovers[coverKey]);
+
                 return (
                   <Card
                     key={event.id}
                     variant="ticket"
-                    padding="lg"
-                    className="flex flex-col justify-between overflow-hidden hover:-translate-y-0.5"
+                    padding="none"
+                    className="flex flex-col overflow-hidden hover:-translate-y-0.5"
                   >
+                    {showCover && (
+                      <div className="aspect-[16/9] w-full overflow-hidden border-b border-[var(--border)] bg-[var(--surface-subtle)]">
+                        <img
+                          src={coverUrl}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                          onError={() =>
+                            setBrokenCovers((prev) => ({
+                              ...prev,
+                              [coverKey]: true,
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                    <div className="flex flex-1 flex-col justify-between p-6">
                     <div className="space-y-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge tone={STATUS_TONE[event.status]}>
@@ -743,6 +765,7 @@ export function EventsCatalogPage() {
                           )}
                         </div>
                       </div>
+                    </div>
                     </div>
                   </Card>
                 );
