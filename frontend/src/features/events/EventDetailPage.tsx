@@ -205,7 +205,7 @@ export function EventDetailPage() {
     return (
       <PageContainer className="space-y-4 py-6 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-          <h1 className="font-display text-[var(--text-h1)] font-semibold text-[var(--text)]">
+          <h1 className="font-display text-[length:var(--text-h1)] font-semibold text-[var(--text)]">
             Event {eventId}
           </h1>
           <Link
@@ -264,7 +264,7 @@ export function EventDetailPage() {
                 <StatusBadge tone="lantern">Active workspace</StatusBadge>
               )}
             </div>
-            <h1 className="font-display text-[var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--hero-fg)]">
+            <h1 className="font-display text-[length:var(--text-h1)] font-semibold leading-[var(--leading-heading)] tracking-[var(--tracking-heading)] text-[var(--hero-fg)]">
               {event.title}
             </h1>
             <p className="text-sm text-[var(--hero-muted)]">
