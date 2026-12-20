@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Save } from "lucide-react";
+import { CheckCircle2, Save } from "lucide-react";
 import { ApiError } from "../../shared/api/client";
 import { updateVolunteer } from "../../shared/api/endpoints";
 import type { AvailabilitySlot, Volunteer } from "../../shared/types/api";
@@ -7,6 +7,7 @@ import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
@@ -136,23 +137,12 @@ export function ActionRequiredTab({
 
   return (
     <div className="space-y-4">
-      <Card padding="sm" accent="warning">
-        <div className="flex items-start gap-2.5 text-sm">
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-semibold text-[var(--text)]">
-              {pendingVolunteers.length} volunteer
-              {pendingVolunteers.length === 1 ? "" : "s"} need manual availability review
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Tap a preset slot and click &ldquo;Save Availability&rdquo; to promote a volunteer to valid status in two clicks.
-            </p>
-          </div>
-        </div>
-      </Card>
+      <InlineAlert
+        tone="warn"
+        title={`${pendingVolunteers.length} volunteer${pendingVolunteers.length === 1 ? "" : "s"} need manual availability review`}
+      >
+        Tap a preset slot and click &ldquo;Save Availability&rdquo; to promote a volunteer to valid status in two clicks.
+      </InlineAlert>
 
       <div className="space-y-3">
         {pendingVolunteers.map((v) => {
@@ -170,12 +160,12 @@ export function ActionRequiredTab({
                     <span className="text-base font-semibold text-[var(--text)]">
                       {v.full_name}
                     </span>
-                    <span className="font-mono text-xs text-[var(--text-subtle)]">
+                    <span className="font-mono text-xs text-[var(--text-muted)]">
                       {v.id}
                     </span>
                     <StatusBadge status={v.availability_status} />
                     {v.is_minor === true && (
-                      <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--warning)]">
+                      <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--warning-fg)]">
                         &lt; 18
                       </span>
                     )}

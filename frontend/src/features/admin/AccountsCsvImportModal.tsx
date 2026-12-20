@@ -127,10 +127,11 @@ export function AccountsCsvImportModal({
         </div>
 
         {report && (
-          <Card padding="sm" accent="success" className="space-y-3">
+          <Card padding="sm" variant="subtle" className="space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
               <CheckCircle2
-                className="h-4 w-4 text-[var(--success)]"
+                className="h-4 w-4 text-[var(--success-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <span>Import report</span>
@@ -138,7 +139,7 @@ export function AccountsCsvImportModal({
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-[var(--radius-sm)] border border-[var(--success-border)] bg-[var(--success-bg)] p-2">
-                <p className="text-lg font-bold tabular-nums text-[var(--success)]">
+                <p className="text-lg font-bold tabular-nums text-[var(--success-fg)]">
                   {report.created}
                 </p>
                 <p className="text-xs text-[var(--text-muted)]">Created</p>
@@ -150,7 +151,7 @@ export function AccountsCsvImportModal({
                 <p className="text-xs text-[var(--text-muted)]">Skipped</p>
               </div>
               <div className="rounded-[var(--radius-sm)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-2">
-                <p className="text-lg font-bold tabular-nums text-[var(--warning)]">
+                <p className="text-lg font-bold tabular-nums text-[var(--warning-fg)]">
                   {report.conflicts.length}
                 </p>
                 <p className="text-xs text-[var(--text-muted)]">Conflicts</p>
@@ -159,7 +160,7 @@ export function AccountsCsvImportModal({
 
             {report.conflicts.length > 0 && (
               <div className="space-y-1 text-xs">
-                <p className="font-semibold text-[var(--warning)]">Conflicts:</p>
+                <p className="font-semibold text-[var(--warning-fg)]">Conflicts:</p>
                 <ul className="list-disc space-y-0.5 pl-4 text-[var(--text)]">
                   {report.conflicts.map((c, idx) => (
                     <li key={idx}>
@@ -181,8 +182,8 @@ export function AccountsCsvImportModal({
 
             {report.warnings.length > 0 && (
               <div className="rounded-[var(--radius-sm)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-2.5 text-xs text-[var(--text)]">
-                <p className="flex items-center gap-1 font-semibold text-[var(--warning)]">
-                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                <p className="flex items-center gap-1 font-semibold text-[var(--warning-fg)]">
+                  <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>Warnings ({report.warnings.length})</span>
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-4">

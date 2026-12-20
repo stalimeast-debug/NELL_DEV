@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import {
-  AlertTriangle,
   ArrowLeftRight,
   Award,
   Calendar,
   CalendarPlus,
   CheckCircle2,
-  Clock,
   Download,
   FileBadge2,
   LogOut,
@@ -40,7 +38,6 @@ import { useActiveEvent } from "../../shared/auth/EventContext";
 import type {
   AvailabilitySlot,
   AvailabilityStatus,
-  CheckinStatus,
   ConfirmationStatus,
   DayCode,
   MyScheduleResponse,
@@ -48,14 +45,16 @@ import type {
   OpenShiftItem,
 } from "../../shared/types/api";
 import { Button } from "../../shared/ui/Button";
-import { Card, type CardAccent } from "../../shared/ui/Card";
+import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input, Select } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Mascot } from "../../shared/ui/Mascot";
 import { MetricCard } from "../../shared/ui/MetricCard";
 import { Modal } from "../../shared/ui/Modal";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
 import { useToast } from "../../shared/ui/ToastProvider";
@@ -67,7 +66,6 @@ import {
   formatTime,
 } from "../../shared/utils/format";
 import { encodeVolunteerQr } from "../../shared/utils/qrPayload";
-import { NotificationsDrawerButton } from "./NotificationsDrawer";
 
 const PRESET_SLOTS: Array<{ label: string; slot: AvailabilitySlot }> = [
   { label: "Sat 09–13", slot: { day: "sat", start_time: "09:00", end_time: "13:00" } },
@@ -75,19 +73,6 @@ const PRESET_SLOTS: Array<{ label: string; slot: AvailabilitySlot }> = [
   { label: "Sun 09–13", slot: { day: "sun", start_time: "09:00", end_time: "13:00" } },
   { label: "Sun 13–18", slot: { day: "sun", start_time: "13:00", end_time: "18:00" } },
 ];
-
-function shiftAccent(status: CheckinStatus): CardAccent {
-  switch (status) {
-    case "present":
-      return "success";
-    case "late":
-      return "warning";
-    case "absent":
-      return "danger";
-    case "pending":
-      return "neutral";
-  }
-}
 
 function getImpactBadge(workedHours: number): {
   title: string;
@@ -134,11 +119,11 @@ const CONFIRMATION_LABELS: Record<ConfirmationStatus, string> = {
 
 const CONFIRMATION_STYLES: Record<ConfirmationStatus, string> = {
   unconfirmed:
-    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]",
   confirmed:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]",
   declined:
-    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+    "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]",
 };
 
 function readConflictingShiftIds(details: Record<string, unknown>): string[] {
@@ -634,7 +619,7 @@ export function MySchedulePage() {
   const impact = getImpactBadge(data?.total_worked_hours ?? 0);
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="My Shifts"
         subtitle={
@@ -643,18 +628,15 @@ export function MySchedulePage() {
             : "Your assigned event shifts and check-in pass."
         }
         actions={
-          <>
-            <NotificationsDrawerButton />
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={refreshing}
-              leftIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => void load(true)}
-            >
-              Refresh
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={refreshing}
+            leftIcon={<RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => void load(true)}
+          >
+            Refresh
+          </Button>
         }
       />
 
@@ -666,28 +648,16 @@ export function MySchedulePage() {
 
       {/* Upcoming shift notification banner */}
       {nextUpcoming && (
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-[var(--radius-lg)] border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4"
+        <InlineAlert
+          tone="info"
+          title={`Next upcoming shift: ${nextUpcoming.id} · ${nextUpcoming.post_name}`}
         >
-          <Clock
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 text-sm">
-            <p className="font-bold text-[var(--text)]">
-              Next upcoming shift: {nextUpcoming.id} · {nextUpcoming.post_name}
-            </p>
-            <p className="mt-0.5 text-[var(--text-muted)]">
-              {nextUpcoming.day_label} ·{" "}
-              <span className="font-mono font-medium text-[var(--text)]">
-                {nextUpcoming.start_time}–{nextUpcoming.end_time}
-              </span>{" "}
-              ({formatHours(nextUpcoming.duration_hours)}) · Present your
-              Volunteer Pass below at check-in.
-            </p>
-          </div>
-        </div>
+          {nextUpcoming.day_label} ·{" "}
+          <span className="font-mono font-medium">
+            {nextUpcoming.start_time}–{nextUpcoming.end_time}
+          </span>{" "}
+          ({formatHours(nextUpcoming.duration_hours)}) · Present your Volunteer Pass below at check-in.
+        </InlineAlert>
       )}
 
       {/* Volunteer Pass Badge + Hours Summary & Impact Milestone */}
@@ -695,20 +665,21 @@ export function MySchedulePage() {
         <div className="grid gap-4 md:grid-cols-12">
           {/* Festival / Event Volunteer Pass */}
           <Card
+            variant="ticket"
             padding="none"
             className="overflow-hidden md:order-2 md:col-span-5"
           >
             <div className="flex items-center justify-between bg-[var(--accent)] px-4 py-3 text-[var(--accent-fg)]">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
-                <QrCode className="h-4 w-4" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <QrCode className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                 <span>Volunteer Check-in Pass</span>
               </div>
-              <span className="rounded bg-white/15 px-2 py-0.5 font-mono text-xs font-semibold">
+              <span className="rounded bg-[var(--hero-chip-bg)] px-2 py-0.5 font-mono text-xs font-semibold">
                 {data.volunteer_id}
               </span>
             </div>
 
-            <div className="space-y-4 p-5 text-center">
+            <div className="space-y-4 p-5 text-center sm:p-6">
               <div className="flex flex-col items-center gap-2">
                 <Mascot
                   pose={data.total_worked_hours > 0 ? "success" : "welcome"}
@@ -721,7 +692,7 @@ export function MySchedulePage() {
                   ]}
                 />
                 <div>
-                  <p className="text-lg font-bold tracking-tight text-[var(--text)]">
+                  <p className="font-display text-xl font-semibold tracking-tight text-[var(--text)]">
                     {data.full_name}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
@@ -732,7 +703,7 @@ export function MySchedulePage() {
                 </div>
               </div>
 
-              <div className="border-t border-dashed border-[var(--border-strong)] pt-4">
+              <div className="ticket-divider pt-4">
                 {qrDataUrl ? (
                   <img
                     src={qrDataUrl}
@@ -742,14 +713,14 @@ export function MySchedulePage() {
                     className="mx-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-white p-2"
                   />
                 ) : (
-                  <div className="mx-auto flex h-[184px] w-[184px] items-center justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
+                  <div className="mx-auto flex h-[184px] w-[184px] items-center justify-center rounded-[var(--radius-md)] bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
                     Generating QR...
                   </div>
                 )}
               </div>
 
               <div className="space-y-2.5">
-                <p className="inline-block rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text)]">
+                <p className="inline-block rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] px-3 py-1 font-mono text-xs font-semibold text-[var(--text)]">
                   {qrPayload}
                 </p>
 
@@ -759,14 +730,14 @@ export function MySchedulePage() {
                   fullWidth
                   loading={savingPass}
                   disabled={!qrDataUrl}
-                  leftIcon={<Download className="h-4 w-4" aria-hidden="true" />}
+                  leftIcon={<Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
                   onClick={() => void handleSavePassPng()}
                 >
                   Save Pass PNG
                 </Button>
 
-                <p className="flex items-center justify-center gap-1 text-[11px] text-[var(--text-subtle)]">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <p className="flex items-center justify-center gap-1 text-[11px] text-[var(--text-muted)]">
+                  <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>ID-only QR pass · No personal contact data</span>
                 </p>
               </div>
@@ -784,11 +755,11 @@ export function MySchedulePage() {
                   <div className="space-y-1">
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                       <div
-                        className="h-full rounded-full bg-[var(--success)] transition-all"
+                        className="h-full rounded-full bg-[var(--success-solid)] transition-all"
                         style={{ width: `${hoursPct}%` }}
                       />
                     </div>
-                    <p className="text-[11px] font-medium tabular-nums text-[var(--text-subtle)]">
+                    <p className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
                       {hoursPct}% completed
                     </p>
                   </div>
@@ -803,20 +774,16 @@ export function MySchedulePage() {
               />
             </div>
 
-            <Card
-              padding="md"
-              accent="success"
-              className="space-y-3"
-            >
+            <Card padding="md" variant="operate" className="space-y-3">
               <div className="flex items-center gap-3.5">
                 <div
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]"
                   aria-hidden="true"
                 >
-                  <Award className="h-5 w-5" />
+                  <Award className="h-5 w-5" strokeWidth={1.75} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
+                  <p className="text-xs font-semibold text-[var(--text-muted)]">
                     Volunteer Impact Rank
                   </p>
                   <p className="text-base font-bold text-[var(--text)]">
@@ -953,10 +920,12 @@ export function MySchedulePage() {
           {groupedShifts.map((group) => (
             <section key={group.day} className="space-y-3">
               <div className="flex items-center gap-3">
-                <h2 className="shrink-0 text-xs font-bold uppercase tracking-wider text-[var(--text-subtle)]">
-                  {group.dayLabel} · {group.shifts.length} shift
-                  {group.shifts.length === 1 ? "" : "s"}
+                <h2 className="shrink-0 font-display text-lg font-semibold text-[var(--text)]">
+                  {group.dayLabel}
                 </h2>
+                <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                  {group.shifts.length}
+                </span>
                 <div
                   className="h-px flex-1 bg-[var(--border)]"
                   aria-hidden="true"
@@ -976,7 +945,7 @@ export function MySchedulePage() {
                     <Card
                       key={shift.id}
                       padding="md"
-                      accent={shiftAccent(shift.checkin_status)}
+                      variant="operate"
                       className="space-y-3"
                     >
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -985,7 +954,7 @@ export function MySchedulePage() {
                             <span className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-[var(--accent-fg)]">
                               {shift.start_time}–{shift.end_time}
                             </span>
-                            <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                            <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                               {shift.id}
                             </span>
                             <span className="text-xs text-[var(--text-muted)]">
@@ -1113,7 +1082,7 @@ export function MySchedulePage() {
                             </div>
                           </>
                         ) : (
-                          <p className="text-xs text-[var(--text-subtle)]">
+                          <p className="text-xs text-[var(--text-muted)]">
                             Confirmation locked — check-in has already started.
                           </p>
                         )}
@@ -1161,7 +1130,7 @@ export function MySchedulePage() {
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                      <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                         {shift.id}
                       </span>
                       <span className="text-sm font-bold text-[var(--text)]">
@@ -1363,20 +1332,9 @@ export function MySchedulePage() {
           />
 
           {availConflictIds.length > 0 && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]"
-            >
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
-                aria-hidden="true"
-              />
-              <span>
-                Conflicting assigned shift(s):{" "}
-                <strong>{availConflictIds.join(", ")}</strong>. Drop those
-                shifts first before removing their time windows.
-              </span>
-            </div>
+            <InlineAlert tone="warn" title="Conflicting assigned shift(s)">
+              <strong>{availConflictIds.join(", ")}</strong>. Drop those shifts first before removing their time windows.
+            </InlineAlert>
           )}
 
           <div className="flex flex-wrap gap-1.5">
@@ -1521,6 +1479,6 @@ export function MySchedulePage() {
           </label>
         </div>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

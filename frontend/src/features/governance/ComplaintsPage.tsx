@@ -7,7 +7,6 @@ import {
   RefreshCw,
   Scale,
   Send,
-  ShieldAlert,
 } from "lucide-react";
 import { ApiError } from "../../shared/api/client";
 import {
@@ -29,9 +28,11 @@ import { Button } from "../../shared/ui/Button";
 import { Card } from "../../shared/ui/Card";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { ErrorBanner, extractErrorMessage } from "../../shared/ui/ErrorBanner";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { Input, Select } from "../../shared/ui/Input";
 import { LoadingState } from "../../shared/ui/LoadingState";
 import { Modal } from "../../shared/ui/Modal";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
 import { useToast } from "../../shared/ui/ToastProvider";
 
@@ -54,11 +55,11 @@ const STATUS_OPTIONS: Array<{ value: ComplaintStatus; label: string }> = [
 ];
 
 const STATUS_STYLES: Record<ComplaintStatus, string> = {
-  open: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]",
+  open: "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]",
   reviewing:
-    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning)]",
+    "border-[var(--warning-border)] bg-[var(--warning-bg)] text-[var(--warning-fg)]",
   resolved:
-    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success)]",
+    "border-[var(--success-border)] bg-[var(--success-bg)] text-[var(--success-fg)]",
 };
 
 const ROLE_LABELS: Record<ComplaintTargetRole, string> = {
@@ -266,7 +267,7 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
   };
 
   return (
-    <div className="animate-ui-in space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title={tab === "moderation" ? "Complaint Moderation" : "Anonymous Complaints"}
         subtitle={
@@ -322,23 +323,12 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
 
       {tab === "submit" ? (
         <div className="space-y-4">
-          <Card padding="md" accent="info" className="flex items-start gap-3">
-            <Lock
-              className="mt-0.5 h-5 w-5 shrink-0 text-[var(--info)]"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 space-y-1 text-sm">
-              <p className="font-bold text-[var(--text)]">
-                Your submission is anonymous
-              </p>
-              <p className="text-[var(--text-muted)]">
-                Reporter identity is never stored or displayed in review queues.
-                Complaints targeting an <strong>admin</strong> are restricted to
-                organizers, saved <strong>append-only</strong>, and hidden from
-                the targeted admin.
-              </p>
-            </div>
-          </Card>
+          <InlineAlert tone="info" title="Your submission is anonymous">
+            Reporter identity is never stored or displayed in review queues.
+            Complaints targeting an <strong>admin</strong> are restricted to
+            organizers, saved <strong>append-only</strong>, and hidden from
+            the targeted admin.
+          </InlineAlert>
 
           <ErrorBanner
             error={targetsError}
@@ -347,10 +337,11 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
           />
 
           {receipt ? (
-            <Card padding="lg" accent="success" className="space-y-4">
+            <Card padding="lg" variant="operate" className="space-y-4">
               <div className="flex items-start gap-3">
                 <CheckCircle2
-                  className="mt-0.5 h-6 w-6 shrink-0 text-[var(--success)]"
+                  className="mt-0.5 h-6 w-6 shrink-0 text-[var(--success-fg)]"
+                  strokeWidth={1.75}
                   aria-hidden="true"
                 />
                 <div className="min-w-0 space-y-1">
@@ -368,8 +359,8 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
                     </span>
                   </p>
                   {receipt.is_append_only && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning)]">
-                      <Lock className="h-3 w-3" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning-fg)]">
+                      <Lock className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                       Append-only (hidden from targeted admin)
                     </span>
                   )}
@@ -443,20 +434,9 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
                 )}
 
                 {targetRole === "admin" && isOrganizer && (
-                  <div
-                    role="status"
-                    className="flex items-start gap-2 rounded-[var(--radius-md)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--text)]"
-                  >
-                    <ShieldAlert
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
-                      aria-hidden="true"
-                    />
-                    <span>
-                      Admin complaints are <strong>append-only</strong>: they
-                      cannot be deleted or edited after submission, and the
-                      targeted admin cannot view or moderate them.
-                    </span>
-                  </div>
+                  <InlineAlert tone="warn" title="Append-only admin complaint">
+                    Admin complaints cannot be deleted or edited after submission, and the targeted admin cannot view or moderate them.
+                  </InlineAlert>
                 )}
 
                 <Select
@@ -491,9 +471,9 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
                     value={body}
                     onChange={(e) => setBody(e.target.value)}
                     placeholder="Share factual details (what happened, when, and which event/shift if relevant). Do not include your own name if you wish to stay anonymous."
-                    className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+                    className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-base text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
                   />
-                  <p className="mt-1 text-xs tabular-nums text-[var(--text-subtle)]">
+                  <p className="mt-1 text-xs tabular-nums text-[var(--text-muted)]">
                     {body.trim().length} / 4000 characters (minimum 10)
                   </p>
                 </div>
@@ -513,17 +493,10 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          <Card padding="md" accent="warning" className="flex items-start gap-3">
-            <ShieldAlert
-              className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]"
-              aria-hidden="true"
-            />
-            <p className="text-sm text-[var(--text-muted)]">
-              Anti-self-moderation is enforced on the server: any complaint
-              targeting your own admin account is excluded from this queue and
-              returns <code className="font-mono">SELF_MODERATION_FORBIDDEN</code>.
-            </p>
-          </Card>
+          <InlineAlert tone="warn" title="Anti-self-moderation enforced">
+            Any complaint targeting your own admin account is excluded from this queue and returns{" "}
+            <code className="font-mono">SELF_MODERATION_FORBIDDEN</code>.
+          </InlineAlert>
 
           <Card padding="sm" className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-4 sm:items-end">
@@ -590,20 +563,20 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
             />
           ) : (
             <div className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+              <p className="text-xs font-semibold tabular-nums text-[var(--text-muted)]">
                 Showing {complaints.length} of {totalComplaints}
               </p>
               {complaints.map((item) => (
                 <Card
                   key={item.id}
                   padding="md"
-                  accent={item.is_append_only ? "warning" : "neutral"}
+                  variant="operate"
                   className="space-y-3"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-[var(--text-subtle)]">
+                        <span className="font-mono text-xs font-semibold text-[var(--text-muted)]">
                           #{item.id}
                         </span>
                         <span
@@ -615,8 +588,8 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
                           {item.category}
                         </span>
                         {item.is_append_only && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning)]">
-                            <Lock className="h-3 w-3" aria-hidden="true" />
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning-fg)]">
+                            <Lock className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                             Append-only
                           </span>
                         )}
@@ -644,14 +617,14 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
 
                   {item.resolution_note && (
                     <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] p-3 text-xs text-[var(--text)]">
-                      <span className="font-semibold text-[var(--info)]">
+                      <span className="font-semibold text-[var(--info-fg)]">
                         Resolution note:
                       </span>{" "}
                       {item.resolution_note}
                     </div>
                   )}
 
-                  <p className="text-xs text-[var(--text-subtle)]">
+                  <p className="text-xs text-[var(--text-muted)]">
                     Created {formatDateTime(item.created_at)} · Updated{" "}
                     {formatDateTime(item.updated_at)}
                   </p>
@@ -734,11 +707,11 @@ export function ComplaintsPage({ initialTab = "submit" }: ComplaintsPageProps) {
               value={editNote}
               onChange={(e) => setEditNote(e.target.value)}
               placeholder="Leave blank to clear the resolution note."
-              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/15"
+              className="w-full rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--focus-ring)]"
             />
           </div>
         </form>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

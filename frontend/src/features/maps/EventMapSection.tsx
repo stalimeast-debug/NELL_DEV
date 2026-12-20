@@ -114,7 +114,7 @@ export function EventMapSection({
           <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0 space-y-1 text-sm">
-                <p className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+                <p className="text-xs font-semibold text-[var(--text-muted)]">
                   Main Venue
                 </p>
                 <p className="font-semibold text-[var(--text)]">
@@ -129,7 +129,7 @@ export function EventMapSection({
                   </p>
                 )}
                 {venue.lat !== null && venue.lng !== null && (
-                  <p className="font-mono text-xs text-[var(--text-subtle)]">
+                  <p className="font-mono text-xs text-[var(--text-muted)]">
                     {venue.lat}, {venue.lng}
                   </p>
                 )}
@@ -179,7 +179,7 @@ export function EventMapSection({
 
           {/* Per-Post Maps */}
           <div className="space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-subtle)]">
+            <h3 className="text-xs font-semibold text-[var(--text-muted)]">
               Posts ({data.posts.length})
             </h3>
 
@@ -220,7 +220,7 @@ export function EventMapSection({
                           <h4 className="font-bold text-[var(--text)]">
                             {activePost.post_name}
                           </h4>
-                          <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs text-[var(--text-subtle)]">
+                          <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs text-[var(--text-muted)]">
                             {activePost.post_key}
                           </span>
                         </div>
@@ -230,7 +230,7 @@ export function EventMapSection({
                             {activePost.description}
                           </p>
                         ) : (
-                          <p className="text-xs text-[var(--text-subtle)]">
+                          <p className="text-xs text-[var(--text-muted)]">
                             No post description added yet.
                           </p>
                         )}
@@ -243,7 +243,7 @@ export function EventMapSection({
                         )}
 
                         {postUsesFallback && (
-                          <p className="text-xs text-[var(--text-subtle)]">
+                          <p className="text-xs text-[var(--text-muted)]">
                             Showing main venue map (this post does not have a
                             custom map pin yet).
                           </p>

@@ -220,27 +220,27 @@ export function VolunteersDirectory({
                   <span className="text-base font-semibold text-[var(--text)]">
                     {v.full_name}
                   </span>
-                  <span className="font-mono text-xs text-[var(--text-subtle)]">
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
                     {v.id}
                   </span>
                   <StatusBadge status={v.availability_status} />
                   {v.is_minor === true && (
-                    <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--warning)]">
+                    <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--warning-fg)]">
                       &lt; 18
                     </span>
                   )}
                   {v.account_link_status === "linked" && (
-                    <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                    <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2 py-0.5 text-xs font-medium text-[var(--success-fg)]">
                       Linked
                     </span>
                   )}
                   {v.account_link_status === "unlinked" && (
-                    <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-0.5 text-xs font-medium text-[var(--neutral)]">
+                    <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2 py-0.5 text-xs font-medium text-[var(--neutral-fg)]">
                       Guest (unlinked)
                     </span>
                   )}
                   {v.merged_count > 1 && (
-                    <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-medium text-[var(--info)]">
+                    <span className="rounded-full border border-[var(--info-border)] bg-[var(--info-bg)] px-2 py-0.5 text-xs font-medium text-[var(--info-fg)]">
                       Merged ×{v.merged_count}
                     </span>
                   )}
@@ -365,17 +365,17 @@ export function VolunteersDirectory({
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={detail.availability_status} />
               {detail.is_minor === true && (
-                <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning)]">
+                <span className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--warning-fg)]">
                   &lt; 18
                 </span>
               )}
               {detail.account_link_status === "linked" && (
-                <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--success)]">
+                <span className="rounded-full border border-[var(--success-border)] bg-[var(--success-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--success-fg)]">
                   Linked account
                 </span>
               )}
               {detail.account_link_status === "unlinked" && (
-                <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--neutral)]">
+                <span className="rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--neutral-fg)]">
                   Guest (unlinked)
                 </span>
               )}
@@ -391,7 +391,7 @@ export function VolunteersDirectory({
 
             {detail.pii && (
               <div className="rounded-[var(--radius-md)] border border-[var(--info-border)] bg-[var(--info-bg)] p-3.5 text-sm">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--info)]">
+                <p className="text-xs font-semibold text-[var(--info-fg)]">
                   Contact information (Organizer only)
                 </p>
                 <dl className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -450,7 +450,7 @@ export function VolunteersDirectory({
 
               {detail.notes.length > 0 && (
                 <div className="border-t border-[var(--border)] pt-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+                  <p className="text-xs font-semibold text-[var(--text-muted)]">
                     Notes
                   </p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[var(--text)]">
@@ -463,7 +463,7 @@ export function VolunteersDirectory({
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
+              <h3 className="text-xs font-semibold text-[var(--text-muted)]">
                 Assigned shifts ({detail.assignments.length})
               </h3>
               {detail.assignments.length === 0 ? (

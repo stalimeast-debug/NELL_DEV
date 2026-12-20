@@ -2,22 +2,12 @@ import type { HTMLAttributes, ReactNode } from "react";
 
 export type CardVariant = "operate" | "subtle" | "ticket";
 export type CardPadding = "none" | "sm" | "md" | "lg";
-/** @deprecated Kept temporarily during Workstream 1-4 migration; removed in Workstream 5. */
-export type CardAccent =
-  | "none"
-  | "success"
-  | "warning"
-  | "danger"
-  | "info"
-  | "neutral";
 
 export interface CardProps extends HTMLAttributes<HTMLDivElement> {
   variant?: CardVariant;
   padding?: CardPadding;
   /** Compatibility alias mapped to variant="subtle". */
   subtle?: boolean;
-  /** @deprecated One-sided accent stripes are removed in Nordic Spruce Almanac. */
-  accent?: CardAccent;
   children: ReactNode;
 }
 
@@ -46,7 +36,6 @@ export function Card({
   variant,
   padding = "md",
   subtle = false,
-  accent: _accent,
   className = "",
   style,
   children,

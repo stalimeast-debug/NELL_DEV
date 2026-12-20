@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle,
   BellRing,
   ClipboardList,
   Copy,
@@ -31,12 +30,13 @@ import { LoadingState } from "../../shared/ui/LoadingState";
 import { Mascot } from "../../shared/ui/Mascot";
 import { MetricCard } from "../../shared/ui/MetricCard";
 import { Modal } from "../../shared/ui/Modal";
+import { PageContainer } from "../../shared/ui/PageContainer";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { InlineAlert } from "../../shared/ui/InlineAlert";
 import { useToast } from "../../shared/ui/ToastProvider";
 import { CandidatePickerModal } from "./CandidatePickerModal";
 import { QuickSwapModal, type QuickSwapTarget } from "./QuickSwapModal";
 import { ShiftCard } from "./ShiftCard";
-import { NotificationsDrawerButton } from "../schedule/NotificationsDrawer";
 
 export function ShiftsPage() {
   const toast = useToast();
@@ -254,21 +254,18 @@ export function ShiftsPage() {
   );
 
   return (
-    <div className="space-y-5">
+    <PageContainer className="animate-ui-in space-y-5 py-6 sm:py-8">
       <PageHeader
         title="Shifts & Assignments"
         subtitle="Review shift coverage, run auto-assignment, or manually add and swap volunteers."
         actions={
-          <>
-            <NotificationsDrawerButton />
-            <Button
-              variant="primary"
-              leftIcon={<Sparkles className="h-4 w-4" aria-hidden="true" />}
-              onClick={() => setAutoModalOpen(true)}
-            >
-              Auto-Assign
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            leftIcon={<Sparkles className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => setAutoModalOpen(true)}
+          >
+            Auto-Assign
+          </Button>
         }
       />
 
@@ -280,73 +277,44 @@ export function ShiftsPage() {
 
       {/* Live understaffed banner triggered by absences */}
       {liveUnderstaffedShifts.length > 0 && (
-        <div
-          role="alert"
-          className="flex items-start gap-2.5 rounded-[var(--radius-lg)] border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 text-sm text-[var(--text)]"
+        <InlineAlert
+          tone="danger"
+          title={`${liveUnderstaffedShifts.length} shift${liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live due to absences`}
         >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-[var(--danger)]"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-semibold">
-              {liveUnderstaffedShifts.length} shift
-              {liveUnderstaffedShifts.length === 1 ? "" : "s"} understaffed live due to absences
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              Active staffing dropped below minimum on:{" "}
-              {liveUnderstaffedShifts
-                .map(
-                  (s) =>
-                    `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
-                )
-                .join(", ")}
-              .
-            </p>
-          </div>
-        </div>
+          Active staffing dropped below minimum on:{" "}
+          {liveUnderstaffedShifts
+            .map(
+              (s) =>
+                `${s.id} (${s.active_count ?? s.assigned_count}/${s.min_volunteers} active)`
+            )
+            .join(", ")}
+          .
+        </InlineAlert>
       )}
 
       {/* Uncovered shifts alert banner OR All-covered celebration */}
       {summary && uncoveredCount > 0 ? (
-        <div
-          role="status"
-          className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-[var(--warning-border)] bg-[var(--warning-bg)] p-4 sm:flex-row sm:items-center sm:justify-between"
+        <InlineAlert
+          tone="warn"
+          title={`${uncoveredCount} shift${uncoveredCount === 1 ? "" : "s"} below minimum volunteer coverage`}
+          action={
+            <Button
+              variant={onlyUncovered ? "primary" : "secondary"}
+              size="sm"
+              onClick={() => setOnlyUncovered((prev) => !prev)}
+            >
+              {onlyUncovered ? "Showing uncovered" : "Uncovered only"}
+            </Button>
+          }
         >
-          <div className="flex items-center gap-3">
-            <Mascot pose="empty" size="sm" />
-            <div className="min-w-0 text-sm">
-              <p className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
-                <AlertTriangle
-                  className="h-4 w-4 shrink-0 text-[var(--warning)]"
-                  aria-hidden="true"
-                />
-                <span>
-                  {uncoveredCount} shift{uncoveredCount === 1 ? "" : "s"} below
-                  minimum volunteer coverage
-                </span>
-              </p>
-              <p className="mt-0.5 text-[var(--text-muted)]">
-                Assign eligible volunteers or run Auto-Assign to fill remaining
-                gaps.
-              </p>
-            </div>
-          </div>
-          <Button
-            variant={onlyUncovered ? "primary" : "secondary"}
-            size="sm"
-            onClick={() => setOnlyUncovered((prev) => !prev)}
-            className="shrink-0"
-          >
-            {onlyUncovered ? "Showing uncovered" : "Uncovered only"}
-          </Button>
-        </div>
+          Assign eligible volunteers or run Auto-Assign to fill remaining gaps.
+        </InlineAlert>
       ) : (
         summary &&
         summary.total_shifts > 0 && (
           <Card
             padding="sm"
-            accent="success"
+            variant="operate"
             className="flex items-center gap-3.5"
           >
             <Mascot pose="success" size="sm" />
@@ -463,13 +431,13 @@ export function ShiftsPage() {
             onClick={() => setOnlyUncovered((prev) => !prev)}
             className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[var(--radius-md)] border px-4 text-sm font-medium transition-colors ${
               onlyUncovered
-                ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger)]"
-                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-subtle)]"
+                ? "border-[var(--danger-border)] bg-[var(--danger-bg)] text-[var(--danger-fg)]"
+                : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-hover)]"
             }`}
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                onlyUncovered ? "bg-[var(--danger)]" : "bg-[var(--border-strong)]"
+                onlyUncovered ? "bg-[var(--danger-solid)]" : "bg-[var(--border-strong)]"
               }`}
               aria-hidden="true"
             />
@@ -503,10 +471,15 @@ export function ShiftsPage() {
         <div className="space-y-6">
           {groupedByDay.map((group) => (
             <section key={group.day} className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-subtle)]">
-                {group.dayLabel} · {group.shifts.length} shift
-                {group.shifts.length === 1 ? "" : "s"}
-              </h2>
+              <div className="flex items-center gap-3">
+                <h2 className="shrink-0 font-display text-lg font-semibold text-[var(--text)]">
+                  {group.dayLabel}
+                </h2>
+                <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 font-mono text-xs tabular-nums text-[var(--text-muted)]">
+                  {group.shifts.length}
+                </span>
+                <div className="h-px flex-1 bg-[var(--border)]" aria-hidden="true" />
+              </div>
 
               <div className="space-y-3">
                 {group.shifts.map((shift) => (
@@ -692,7 +665,7 @@ export function ShiftsPage() {
 
           {reminderResult && (
             <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--success-border)] bg-[var(--success-bg)] p-3.5 text-sm">
-              <p className="font-semibold text-[var(--success)]">
+              <p className="font-semibold text-[var(--success-fg)]">
                 Sent {reminderResult.sent_count} in-app reminder
                 {reminderResult.sent_count === 1 ? "" : "s"} (
                 {reminderResult.mailto_digest.recipients_count} recipient
@@ -739,6 +712,6 @@ export function ShiftsPage() {
           )}
         </div>
       </Modal>
-    </div>
+    </PageContainer>
   );
 }

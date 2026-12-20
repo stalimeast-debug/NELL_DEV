@@ -57,8 +57,8 @@ function DropzoneSlot({
   return (
     <Card padding="md" className="flex flex-col justify-between gap-4">
       <div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--neutral)]">
-          <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--neutral-border)] bg-[var(--neutral-bg)] px-2.5 py-0.5 text-xs font-medium text-[var(--neutral-fg)]">
+          <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span>{stepLabel}</span>
         </span>
         <h2 className="mt-2 text-base font-semibold text-[var(--text)]">
@@ -77,7 +77,7 @@ function DropzoneSlot({
         className={`flex flex-col gap-3 rounded-[var(--radius-md)] border border-dashed p-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between ${
           dragging
             ? "border-[var(--accent)] bg-[var(--surface-subtle)]"
-            : "border-[var(--border-strong)] bg-[var(--surface-subtle)]/60"
+            : "border-[var(--border-strong)] bg-[var(--surface-subtle)]"
         }`}
       >
         <p className="text-sm text-[var(--text-muted)]">

@@ -143,7 +143,8 @@ export function ManualMergeModal({
           >
             <p className="flex items-center gap-1.5 font-semibold text-[var(--text)]">
               <AlertTriangle
-                className="h-4 w-4 shrink-0 text-[var(--danger)]"
+                className="h-4 w-4 shrink-0 text-[var(--danger-fg)]"
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <span>Conflicting shifts must be resolved first</span>
