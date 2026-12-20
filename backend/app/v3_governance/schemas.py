@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+from app.v3_maps_profiles.social_links import validate_social_links
 
 ComplaintTargetRole = Literal["organizer", "coordinator", "admin"]
 ComplaintCategory = Literal["conduct", "fairness", "safety", "abuse_of_power", "other"]
@@ -27,3 +29,12 @@ class ComplaintCreateRequest(BaseModel):
 class ComplaintUpdateRequest(BaseModel):
     status: ComplaintStatus
     resolution_note: Optional[str] = None
+
+
+class VolunteerSocialLinksUpdateRequest(BaseModel):
+    social_links: dict[str, Optional[str]]
+
+    @field_validator("social_links")
+    @classmethod
+    def _validate_links(cls, value: dict[str, Optional[str]]) -> dict[str, str]:
+        return validate_social_links(value)

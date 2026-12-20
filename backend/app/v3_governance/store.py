@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
 from app.repositories.sqlite_repo import SQLiteRepository
+from app.v3_maps_profiles.social_links import parse_social_links_json
 
 DEFAULT_CHARTER_ID = "default"
 DEFAULT_CHARTER_TITLE = "Volunteer Platform Code of Conduct"
@@ -195,6 +196,15 @@ class V3GovernanceStore:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_complaints_target_role "
                 "ON complaints(target_role)"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS volunteer_social_links (
+                    volunteer_id TEXT PRIMARY KEY,
+                    social_links_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL
+                )
+                """
             )
 
     # ------------------------------------------------------------------
@@ -910,3 +920,51 @@ class V3GovernanceStore:
                 }
                 for r in rows
             ]
+
+    # ------------------------------------------------------------------
+    # Volunteer Private Social Links
+    # ------------------------------------------------------------------
+
+    def get_volunteer_social_links(
+        self, volunteer_id: str
+    ) -> Optional[dict[str, str]]:
+        with self.lock:
+            row = self._conn.execute(
+                "SELECT social_links_json FROM volunteer_social_links "
+                "WHERE volunteer_id = ?",
+                (volunteer_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return parse_social_links_json(row["social_links_json"])
+
+    def upsert_volunteer_social_links_in_tx(
+        self, volunteer_id: str, social_links_json: str
+    ) -> dict[str, str]:
+        now = _utc_now_iso()
+        self._conn.execute(
+            """
+            INSERT INTO volunteer_social_links (volunteer_id, social_links_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(volunteer_id) DO UPDATE SET
+                social_links_json = excluded.social_links_json,
+                updated_at = excluded.updated_at
+            """,
+            (volunteer_id, social_links_json, now),
+        )
+        return parse_social_links_json(social_links_json)
+
+    def get_account_social_links(self, account_id: str) -> dict[str, str]:
+        with self.lock:
+            if not self._table_exists("accounts"):
+                return {}
+            cols = self._table_columns("accounts")
+            if "social_links_json" not in cols:
+                return {}
+            row = self._conn.execute(
+                "SELECT social_links_json FROM accounts WHERE id = ?",
+                (account_id,),
+            ).fetchone()
+        if row is None:
+            return {}
+        return parse_social_links_json(row["social_links_json"])

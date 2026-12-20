@@ -13,9 +13,10 @@ from contextlib import AbstractContextManager
 from typing import Any, Iterable, Optional
 
 from app.repositories.sqlite_repo import SQLiteRepository
+from app.v3_maps_profiles.social_links import parse_social_links_json
 
 _ALLOWED_PROFILE_COLUMNS: frozenset[str] = frozenset(
-    {"display_name", "avatar_url", "bio"}
+    {"display_name", "avatar_url", "bio", "social_links_json"}
 )
 
 
@@ -40,6 +41,11 @@ def _row_to_staff_account(row: sqlite3.Row) -> dict[str, Any]:
         "role": str(row["role"]),
         "avatar_url": row["avatar_url"],
         "bio": row["bio"],
+        "social_links": (
+            parse_social_links_json(row["social_links_json"])
+            if "social_links_json" in row.keys()
+            else {}
+        ),
     }
 
 
@@ -91,6 +97,11 @@ class V3MapsProfilesStore:
                 "CREATE INDEX IF NOT EXISTS idx_event_posts_coord "
                 "ON event_posts(coordinator_account_id)"
             )
+            acc_cols = self._table_columns("accounts")
+            if acc_cols and "social_links_json" not in acc_cols:
+                self._conn.execute(
+                    "ALTER TABLE accounts ADD COLUMN social_links_json TEXT NOT NULL DEFAULT '{}'"
+                )
 
     def get_event_map_row(self, event_id: str) -> Optional[dict[str, Any]]:
         with self.lock:
@@ -274,12 +285,18 @@ class V3MapsProfilesStore:
 
     def get_staff_account(self, account_id: str) -> Optional[dict[str, Any]]:
         with self.lock:
+            acc_cols = self._table_columns("accounts")
+            social_expr = (
+                "social_links_json"
+                if "social_links_json" in acc_cols
+                else "'{}' AS social_links_json"
+            )
             row = self._conn.execute(
-                """
-                SELECT id, display_name, role, avatar_url, bio
+                f"""
+                SELECT id, display_name, role, avatar_url, bio, {social_expr}
                 FROM accounts
                 WHERE id = ?
-                  AND role IN ('organizer', 'coordinator')
+                  AND role IN ('admin', 'organizer', 'coordinator')
                 """,
                 (account_id,),
             ).fetchone()
@@ -314,15 +331,21 @@ class V3MapsProfilesStore:
                     f"""
                     UPDATE accounts
                     SET {", ".join(assignments)}
-                    WHERE id = ? AND role IN ('organizer', 'coordinator')
+                    WHERE id = ? AND role IN ('admin', 'organizer', 'coordinator')
                     """,
                     params,
                 )
+            acc_cols = self._table_columns("accounts")
+            social_expr = (
+                "social_links_json"
+                if "social_links_json" in acc_cols
+                else "'{}' AS social_links_json"
+            )
             row = self._conn.execute(
-                """
-                SELECT id, display_name, role, avatar_url, bio
+                f"""
+                SELECT id, display_name, role, avatar_url, bio, {social_expr}
                 FROM accounts
-                WHERE id = ? AND role IN ('organizer', 'coordinator')
+                WHERE id = ? AND role IN ('admin', 'organizer', 'coordinator')
                 """,
                 (account_id,),
             ).fetchone()
